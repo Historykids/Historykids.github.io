@@ -1,4 +1,4 @@
-import { openRush } from "./sengoku-rush.mjs?v=2";
+import { openRush } from "./sengoku-rush.mjs?v=3";
 import { arcadeSocket, connectHomeChat, createArcadeChat } from "./arcade-chat.mjs?v=2";
 import { playerName } from "./arcade-chat-rules.mjs?v=2";
 import {

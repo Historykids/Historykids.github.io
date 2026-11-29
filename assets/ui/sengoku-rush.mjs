@@ -1,7 +1,7 @@
 import {
-  ENEMY, GROUND, RUSH_FIGHTERS, TRAINING_DURATION, TRAINING_LEVEL_CAP, UPGRADES,
+  ENEMY, GROUND, RUSH_FIGHTERS, UPGRADES,
   advanceTraining, createTraining, orbitPoints, requiredXP, selectUpgrade, warriorRank
-} from "./sengoku-rush-rules.mjs?v=1";
+} from "./sengoku-rush-rules.mjs?v=2";
 
 const rankKey = fighter => "historykids.sengokuRush.xp." + fighter.id;
 const temporaryXP = new Map();
@@ -80,7 +80,7 @@ function drawTraining(ctx, run, view, pixelRatio, orientation) {
       ctx.fillStyle = "#3d2526";
       ctx.fillRect(enemy.x - 26, enemy.y - 41, 52, 4);
       ctx.fillStyle = "#f3a296";
-      ctx.fillRect(enemy.x - 26, enemy.y - 41, 52 * Math.min(1, enemy.hp / (style.hp * (1 + .12 * (run.wave - 1)))), 4);
+      ctx.fillRect(enemy.x - 26, enemy.y - 41, 52 * Math.min(1, enemy.hp / enemy.maxHP), 4);
     }
   }
   for (const bolt of run.bolts) {
@@ -198,8 +198,8 @@ function mountTraining(panel, fighter) {
   function paintHud() {
     const rank = warriorRank(storedXP + ((run?.earned || 0) - savedThisRun));
     el("training-rank").textContent = fighter.name + " Lv." + rank.level;
-    el("training-rank-xp").textContent = rank.level === TRAINING_LEVEL_CAP ? "Lv.MAX" : rank.current + " / " + rank.needed + " 武将経験値";
-    el("training-time").textContent = timeText(TRAINING_DURATION - (run?.time || 0));
+    el("training-rank-xp").textContent = rank.current + " / " + rank.needed + " 武将経験値";
+    el("training-time").textContent = "経過 " + timeText(run?.time || 0);
     el("training-wave").textContent = "第" + (run?.wave || 1) + "波";
     el("training-kills").textContent = (run?.kills || 0) + " 撃破";
     el("training-hp").max = run?.player.maxHP || preview.player.maxHP;
@@ -230,7 +230,7 @@ function mountTraining(panel, fighter) {
     keys.clear();
     drag = null;
     if (status === "ready") {
-      showOverlay("戦国ラッシュ 2D", "移動して敵の群れをかわそう。武将は自動で攻撃し、拾った経験値で技を覚える。", "出陣");
+      showOverlay("戦国ラッシュ 2D", "敵の群れをかわしながら、自動攻撃で経験値を稼ごう。時間制限なしで武将を育てられるよ。", "出陣");
     } else if (status === "paused") {
       showOverlay("一時停止", "", "再開");
     } else if (status === "upgrade") {
@@ -248,7 +248,7 @@ function mountTraining(panel, fighter) {
       choiceList.firstElementChild?.focus({ preventScroll: true });
     } else {
       save();
-      showOverlay(status === "victory" ? "三分間生き残った！" : "戦闘終了",
+      showOverlay("戦闘終了",
         run.kills + "体撃破 · 武将経験値 +" + run.earned, "もう一度");
     }
   }

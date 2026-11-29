@@ -6,7 +6,7 @@ import {
   cpuTurn, createBattle, hitAccuracy, hitWindows, ratingDelta, submitTap, survivalDifficulty
 } from "../assets/ui/busho-pvp-rules.mjs";
 import { DEFAULT_CUSTOM, PARTS, ROSTER, SKILLS, STYLES, ULTIMATES, validFighter } from "../assets/ui/busho-pvp-fighters.mjs";
-import { RUSH_FIGHTERS, TRAINING_DURATION, advanceTraining, createTraining, requiredXP, selectUpgrade, warriorRank } from "../assets/ui/sengoku-rush-rules.mjs";
+import { RUSH_FIGHTERS, advanceTraining, createTraining, requiredXP, selectUpgrade, warriorRank } from "../assets/ui/sengoku-rush-rules.mjs";
 import { ArcadeHomeChat, BushoPvp, arcadeRequest } from "../server/ranking-api/arcade-sockets.mjs";
 
 class TestSocket {
@@ -345,12 +345,29 @@ assert(drill.player.x > oldX);
 drill.time = 59.99;
 advanceTraining(drill, .03, noMove, view);
 assert(drill.enemies.some(enemy => enemy.kind === "banner"));
-drill.time = TRAINING_DURATION - .01;
+drill.time = 179.99;
+drill.bossAt = 180;
+const earnedBefore = drill.earned;
 advanceTraining(drill, .03, noMove, view);
-assert.equal(drill.status, "victory");
-assert(drill.earned >= 100);
+assert(drill.time > 180);
+assert.equal(drill.status, "active");
+assert.equal(drill.bossAt, 240);
+assert.equal(drill.earned, earnedBefore);
+for (const skill of Object.keys(drill.active)) drill.active[skill] = 5;
+drill.xp = requiredXP(drill.lv);
+const powerBefore = drill.power, maxHPBefore = drill.player.maxHP;
+advanceTraining(drill, .03, noMove, view);
+assert.equal(drill.status, "active");
+assert(drill.power > powerBefore && drill.player.maxHP > maxHPBefore);
+drill.player.hp = 0;
+advanceTraining(drill, .03, noMove, view);
+assert.equal(drill.status, "defeat");
 assert.equal(warriorRank(56).level, 2);
-assert.equal(warriorRank(100000).level, 25);
+assert.equal(warriorRank(100000).level, 109);
+assert.equal(warriorRank(5759).level, 24);
+assert.equal(warriorRank(5760).level, 25);
+assert.equal(warriorRank(6199).level, 25);
+assert.equal(warriorRank(6200).level, 26);
 const veteran = createTraining(RUSH_FIGHTERS[0], 2);
-assert(veteran.player.maxHP > drill.player.maxHP && veteran.power > drill.power);
+assert(veteran.player.maxHP > RUSH_FIGHTERS[0].hp && veteran.power > 1);
 console.log("Busho PvP and Sengoku Rush: guard chip damage, Elo, ranked matches, auto-attacks and warrior XP passed");

@@ -13,8 +13,6 @@ const roster = [
 ];
 export const RUSH_FIGHTERS = roster.map(([id, name, color, hp, speed]) => ({ id, name, color, hp, speed }));
 
-export const TRAINING_DURATION = 180;
-export const TRAINING_LEVEL_CAP = 25;
 export const GROUND = { width: 1800, height: 1250 };
 export const UPGRADES = {
   slash: { name: "風切り", text: "斬撃の範囲と威力を上げる" },
@@ -35,17 +33,19 @@ export const ENEMY = {
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const dist2 = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
 export const requiredXP = level => 10 + level * 7;
-const levelCost = level => 48 * (level - 1) + 8 * (level - 1) * (level - 1);
+const levelCost = level => 8 * (level - 1) * (level + 5);
+const wavePressure = wave => Math.min(wave - 1, 11);
 
 export function warriorRank(xp) {
   const amount = Number.isSafeInteger(xp) ? Math.max(0, xp) : 0;
-  let level = 1;
-  while (level < TRAINING_LEVEL_CAP && amount >= levelCost(level + 1)) level++;
+  let level = 1 + Math.floor(Math.sqrt(amount / 8 + 9) - 3);
+  if (amount < levelCost(level)) level--;
+  else if (amount >= levelCost(level + 1)) level++;
   return { level, xp: amount, current: amount - levelCost(level), needed: levelCost(level + 1) - levelCost(level) };
 }
 
 export function createTraining(fighter, permanentLevel = 1, random = Math.random) {
-  const veteran = clamp(permanentLevel - 1, 0, TRAINING_LEVEL_CAP - 1);
+  const veteran = Math.max(0, permanentLevel - 1);
   const hp = fighter.hp + veteran * 2;
   return {
     fighter, random, time: 0, status: "active", enemies: [], orbs: [], bolts: [], effects: [],
@@ -69,7 +69,8 @@ function spawnEnemy(run, view, kind, first = false) {
   const x = clamp(p.x + Math.cos(angle) * r, 24, GROUND.width - 24);
   const y = clamp(p.y + Math.sin(angle) * r, 24, GROUND.height - 24);
   const stats = ENEMY[kind];
-  run.enemies.push({ kind, x, y, hp: Math.round(stats.hp * (1 + .12 * (run.wave - 1))), hurt: 0 });
+  const maxHP = Math.round(stats.hp * (1 + .12 * wavePressure(run.wave)));
+  run.enemies.push({ kind, x, y, hp: maxHP, maxHP, hurt: 0 });
 }
 
 function nearest(run, radius, from = run.player, ignored) {
@@ -208,8 +209,9 @@ function separateCrowd(enemies, dt) {
 export function advanceTraining(run, dt, input, view) {
   if (run.status !== "active") return;
   const p = run.player;
-  run.time = Math.min(TRAINING_DURATION, run.time + dt);
+  run.time += dt;
   run.wave = 1 + Math.floor(run.time / 30);
+  const pressure = wavePressure(run.wave);
   p.hurt = Math.max(0, p.hurt - dt);
   const length = Math.max(1, Math.hypot(input.x, input.y));
   const speed = run.speed + run.active.pace * 15;
@@ -226,9 +228,9 @@ export function advanceTraining(run, dt, input, view) {
     }
     run.spawn = Math.max(.72, 2.45 - run.wave * .24);
   }
-  if (run.time >= run.bossAt && run.bossAt < TRAINING_DURATION) {
+  if (run.time >= run.bossAt && run.enemies.length < 165) {
     spawnEnemy(run, view, "banner");
-    run.bossAt += 60;
+    run.bossAt = (Math.floor(run.time / 60) + 1) * 60;
   }
   autoAttacks(run, dt);
   for (const enemy of run.enemies) {
@@ -238,11 +240,11 @@ export function advanceTraining(run, dt, input, view) {
     enemy.hurt = Math.max(0, enemy.hurt - dt);
     if (distance < stats.radius + 14) {
       if (!p.hurt) {
-        p.hp = Math.max(0, p.hp - stats.damage - (run.wave - 1) * 2);
+        p.hp = Math.max(0, p.hp - stats.damage - pressure * 2);
         p.hurt = .72;
       }
     } else {
-      const stride = (stats.pace + (run.wave - 1) * 5) * dt / Math.max(1, distance);
+      const stride = (stats.pace + pressure * 5) * dt / Math.max(1, distance);
       enemy.x += dx * stride;
       enemy.y += dy * stride;
     }
@@ -262,9 +264,8 @@ export function advanceTraining(run, dt, input, view) {
   });
   for (const effect of run.effects) effect.left -= dt;
   run.effects = run.effects.filter(effect => effect.left > 0);
-  if (!p.hp || run.time >= TRAINING_DURATION) {
-    run.status = p.hp ? "victory" : "defeat";
-    if (p.hp) run.earned += 100;
+  if (!p.hp) {
+    run.status = "defeat";
     return;
   }
   if (run.xp >= requiredXP(run.lv)) {
@@ -272,5 +273,10 @@ export function advanceTraining(run, dt, input, view) {
     run.lv++;
     run.offers = getOffers(run);
     if (run.offers.length) run.status = "upgrade";
+    else {
+      run.power += .08;
+      p.maxHP += 6;
+      p.hp += 6;
+    }
   }
 }

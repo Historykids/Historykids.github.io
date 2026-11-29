@@ -1,4 +1,4 @@
-import { openRush } from "./sengoku-rush.mjs?v=3";
+import { openRush } from "./sengoku-rush.mjs?v=4";
 import { arcadeSocket, connectHomeChat, createArcadeChat } from "./arcade-chat.mjs?v=2";
 import { playerName } from "./arcade-chat-rules.mjs?v=2";
 import {
@@ -321,7 +321,8 @@ function showResult() {
     const explanation = rating ? "レート " + rating.previous + " → " + rating.rating + "（" +
       (rating.change > 0 ? "+" : "") + rating.change + "）" : "対戦開始前の退出なのでレート変動なし";
     detail += (detail ? " · " : "") + explanation;
-    $("lobby-rating").textContent = explanation;
+    if (rating) $("lobby-rating-value").textContent = rating.rating;
+    $("lobby-rating-detail").textContent = explanation;
   }
   if (online?.run) {
     const { wins, canContinue } = online.run;
@@ -401,7 +402,9 @@ function openOnline(mode, { code, create } = {}) {
   $("lobby-title").textContent = MODE_NAMES[mode];
   $("lobby-status").textContent = "接続中…";
   $("lobby-rating").hidden = mode !== "match";
-  $("lobby-rating").textContent = mode === "match" ? "対戦開始後の退出は敗戦になるよ。" : "";
+  $("lobby-spinner").hidden = mode !== "match";
+  $("lobby-rating-value").textContent = "—";
+  $("lobby-rating-detail").textContent = "対戦開始後の退出は敗戦になるよ。";
   $("invite").hidden = $("practice").hidden = true;
   $("invite-url").hidden = true;
   $("copy-status").textContent = "";
@@ -463,6 +466,7 @@ function receiveClock(probe, serverTime) {
 
 function startOnlineMatch(message) {
   online.ended = false;
+  $("lobby-spinner").hidden = true;
   online.id = message.id;
   online.run = message.run;
   $("invite").hidden = $("practice").hidden = true;
@@ -473,7 +477,8 @@ function startOnlineMatch(message) {
   $("lobby-status").textContent = message.run ? (message.run.wins + 1) + "人目に挑戦" : "対戦相手が決まりました。";
   if (online.mode === "match") {
     const [you, opponent] = [message.players[message.side], message.players[1 - message.side]];
-    $("lobby-rating").textContent = "自分 R" + you.rating + " · 相手 R" + opponent.rating + "　開始後の退出は敗戦";
+    $("lobby-rating-value").textContent = you.rating;
+    $("lobby-rating-detail").textContent = "相手のレート " + opponent.rating + " · 開始後の退出は敗戦";
   }
   clearTimeout(online.timeout);
 }
@@ -492,8 +497,9 @@ function onlineMessage(message) {
     receiveClock(message.probe, message.time);
   } else if (message.type === "queue") {
     clearTimeout(online.timeout);
-    $("lobby-status").textContent = "マッチング中　" + message.count + " / " + message.needed + " 人";
-    $("lobby-rating").textContent = "自分のレート " + message.rating + "　開始後の退出は敗戦";
+    $("lobby-spinner").hidden = false;
+    $("lobby-status").textContent = "対戦相手を探しています · " + message.count + " / " + message.needed + " 人";
+    $("lobby-rating-value").textContent = message.rating;
     $("practice").hidden = Boolean(local);
   } else if (message.type === "room") {
     clearTimeout(online.timeout);

@@ -1,23 +1,31 @@
 import {
   ENEMY, GROUND, RUSH_FIGHTERS, UPGRADES,
-  advanceTraining, createTraining, orbitPoints, requiredXP, selectUpgrade, warriorRank
-} from "./sengoku-rush-rules.mjs?v=2";
+  advanceTraining, advanceWarrior, createTraining, orbitPoints, requiredXP, rushFightersAt, selectUpgrade, warriorRank
+} from "./sengoku-rush-rules.mjs?v=3";
 
-const rankKey = fighter => "historykids.sengokuRush.xp." + fighter.id;
-const temporaryXP = new Map();
-function trainingRank(fighter) {
-  const key = rankKey(fighter);
+const progressKey = "historykids.sengokuRush.sharedXP.v1";
+let temporaryXP = 0;
+const safeXP = data => {
+  const xp = Number(data);
+  return Number.isSafeInteger(xp) && xp > 0 ? xp : 0;
+};
+
+function savedXP() {
   try {
-    const data = localStorage.getItem(key) ?? localStorage.getItem("historykids.bushoTraining.xp." + fighter.id);
-    return warriorRank(Math.max(Number(data) || 0, temporaryXP.get(key) || 0));
-  } catch {
-    return warriorRank(temporaryXP.get(key) || 0);
-  }
+    const data = localStorage.getItem(progressKey);
+    if (data !== null) return Math.max(safeXP(data), temporaryXP);
+    const legacyIDs = [...RUSH_FIGHTERS.map(fighter => fighter.id), "custom"];
+    const migrated = legacyIDs.reduce((total, id) => total + safeXP(
+      localStorage.getItem("historykids.sengokuRush.xp." + id) ??
+      localStorage.getItem("historykids.bushoTraining.xp." + id)), 0);
+    saveXP(Math.max(migrated, temporaryXP));
+  } catch {}
+  return temporaryXP;
 }
-function saveRank(fighter, xp) {
-  const key = rankKey(fighter);
-  temporaryXP.set(key, xp);
-  try { localStorage.setItem(key, String(xp)); } catch {}
+
+function saveXP(xp) {
+  temporaryXP = Math.min(Number.MAX_SAFE_INTEGER, xp);
+  try { localStorage.setItem(progressKey, String(temporaryXP)); } catch {}
 }
 
 const keyMap = new Map([
@@ -25,7 +33,6 @@ const keyMap = new Map([
   ["ArrowUp", "up"], ["KeyW", "up"], ["ArrowDown", "down"], ["KeyS", "down"]
 ]);
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
-const timeText = seconds => Math.floor(seconds / 60) + ":" + String(Math.floor(seconds) % 60).padStart(2, "0");
 
 function drawTraining(ctx, run, view, pixelRatio, orientation) {
   const { width, height } = view, p = run.player;
@@ -75,7 +82,7 @@ function drawTraining(ctx, run, view, pixelRatio, orientation) {
   }
   for (const enemy of run.enemies) {
     const style = ENEMY[enemy.kind];
-    drawSoldier(ctx, enemy, style.radius, style.color, Math.atan2(p.y - enemy.y, p.x - enemy.x), enemy.kind === "banner");
+    drawSoldier(ctx, enemy, style.radius, style.color, Math.atan2(p.y - enemy.y, p.x - enemy.x), style.radius >= 21);
     if (enemy.kind === "banner") {
       ctx.fillStyle = "#3d2526";
       ctx.fillRect(enemy.x - 26, enemy.y - 41, 52, 4);
@@ -173,7 +180,7 @@ function drawSoldier(ctx, actor, size, color, angle, banner, player = false) {
   ctx.restore();
 }
 
-function mountTraining(panel, fighter) {
+export function openRush(panel) {
   const el = id => panel.querySelector("#" + id);
   const canvas = el("training-canvas");
   const ctx = canvas.getContext("2d");
@@ -186,20 +193,37 @@ function mountTraining(panel, fighter) {
   const listeners = new AbortController();
   let view, ratio, drag, animation, last = performance.now(), paintedStatus = "";
   let run = null, paused = false, storedXP = 0, savedThisRun = 0;
-  let preview;
+  let rank = warriorRank(0), preview;
+  const announcement = el("training-unlock-announcement");
+
+  function refreshRank() {
+    rank = warriorRank(storedXP);
+    const { fighter, next } = rushFightersAt(rank.level);
+    el("training-rank").textContent = "武将Lv." + rank.level;
+    el("training-rank-xp").textContent = rank.current.toLocaleString() + " / " + rank.needed.toLocaleString() + " XP";
+    el("training-xp").max = rank.needed;
+    el("training-xp").value = rank.current;
+    el("training-unlock-next").textContent = next ? "Lv." + next.unlockLevel + " で " + next.name + " 解放" : "全武将解放";
+    if (run) {
+      const prior = run.fighter;
+      advanceWarrior(run, rank.level, fighter);
+      if (run.fighter !== prior) {
+        announcement.textContent = fighter.name + " 解放！";
+        announcement.hidden = false;
+      }
+    }
+    return fighter;
+  }
 
   function save() {
     if (!run || run.earned <= savedThisRun) return;
     const increase = run.earned - savedThisRun;
-    storedXP = trainingRank(fighter).xp + increase;
-    saveRank(fighter, storedXP);
+    saveXP(savedXP() + increase);
+    storedXP = temporaryXP;
     savedThisRun += increase;
+    refreshRank();
   }
   function paintHud() {
-    const rank = warriorRank(storedXP + ((run?.earned || 0) - savedThisRun));
-    el("training-rank").textContent = fighter.name + " Lv." + rank.level;
-    el("training-rank-xp").textContent = rank.current + " / " + rank.needed + " 武将経験値";
-    el("training-time").textContent = "経過 " + timeText(run?.time || 0);
     el("training-wave").textContent = "第" + (run?.wave || 1) + "波";
     el("training-kills").textContent = (run?.kills || 0) + " 撃破";
     el("training-hp").max = run?.player.maxHP || preview.player.maxHP;
@@ -222,7 +246,6 @@ function mountTraining(panel, fighter) {
     if (status === paintedStatus) return;
     paintedStatus = status;
     pause.disabled = status !== "active" && status !== "paused";
-    el("rush-fighter").disabled = ["active", "paused", "upgrade"].includes(status);
     if (status === "active") {
       overlay.hidden = true;
       return;
@@ -230,7 +253,7 @@ function mountTraining(panel, fighter) {
     keys.clear();
     drag = null;
     if (status === "ready") {
-      showOverlay("戦国ラッシュ 2D", "敵の群れをかわしながら、自動攻撃で経験値を稼ごう。時間制限なしで武将を育てられるよ。", "出陣");
+      showOverlay("戦国ラッシュ 2D", "敵を倒して経験値を稼ごう。武将Lv.50・100と、以降50ごとに新しい武将が出陣するよ。", storedXP ? "続きから出陣" : "出陣");
     } else if (status === "paused") {
       showOverlay("一時停止", "", "再開");
     } else if (status === "upgrade") {
@@ -249,7 +272,7 @@ function mountTraining(panel, fighter) {
     } else {
       save();
       showOverlay("戦闘終了",
-        run.kills + "体撃破 · 武将経験値 +" + run.earned, "もう一度");
+        run.kills + "体撃破 · 武将経験値 +" + run.earned, "続きから出陣");
     }
   }
   function setPause(value) {
@@ -257,9 +280,11 @@ function mountTraining(panel, fighter) {
   }
   begin.onclick = () => {
     if (paused) { paused = false; return; }
-    storedXP = trainingRank(fighter).xp;
+    run = null;
+    storedXP = savedXP();
     savedThisRun = 0;
-    run = createTraining(fighter, warriorRank(storedXP).level);
+    const fighter = refreshRank();
+    run = createTraining(fighter, rank.level);
     canvas.focus({ preventScroll: true });
   };
   pause.onclick = () => setPause(!paused);
@@ -312,15 +337,16 @@ function mountTraining(panel, fighter) {
       const x = drag?.dx ?? Number(keys.has("right")) - Number(keys.has("left"));
       const y = drag?.dy ?? Number(keys.has("down")) - Number(keys.has("up"));
       advanceTraining(run, dt, { x, y }, view);
-      if (run.earned - savedThisRun >= 20) save();
+      save();
     }
     present();
     paintHud();
     if (view) drawTraining(ctx, run || preview, view, ratio, drag);
     animation = requestAnimationFrame(frame);
   }
-  storedXP = trainingRank(fighter).xp;
-  preview = createTraining(fighter, warriorRank(storedXP).level);
+  storedXP = savedXP();
+  announcement.hidden = true;
+  preview = createTraining(refreshRank(), rank.level);
   resize();
   observer.observe(canvas);
   animation = requestAnimationFrame(frame);
@@ -329,27 +355,5 @@ function mountTraining(panel, fighter) {
     observer.disconnect();
     listeners.abort();
     save();
-  };
-}
-
-export function openRush(panel) {
-  const picker = panel.querySelector("#rush-fighter");
-  picker.replaceChildren(...RUSH_FIGHTERS.map(fighter => new Option(fighter.name, fighter.id)));
-  try {
-    const saved = localStorage.getItem("historykids.sengokuRush.fighter");
-    if (RUSH_FIGHTERS.some(fighter => fighter.id === saved)) picker.value = saved;
-  } catch {}
-  let cleanup;
-  function chooseFighter() {
-    cleanup?.();
-    const fighter = RUSH_FIGHTERS.find(entry => entry.id === picker.value) || RUSH_FIGHTERS[0];
-    cleanup = mountTraining(panel, fighter);
-    try { localStorage.setItem("historykids.sengokuRush.fighter", fighter.id); } catch {}
-  }
-  chooseFighter();
-  picker.addEventListener("change", chooseFighter);
-  return () => {
-    picker.removeEventListener("change", chooseFighter);
-    cleanup?.();
   };
 }

@@ -8,10 +8,10 @@
   <title>武将PVP｜歴史キッズ</title>
   <link rel="canonical" href="https://historykids.github.io/busho-pvp.html">
   <link rel="icon" href="./favicon.ico">
-  <link rel="stylesheet" href="./assets/ui/busho-pvp.css?v=7">
+  <link rel="stylesheet" href="./assets/ui/busho-pvp.css?v=8">
   <link rel="stylesheet" href="./assets/ui/arcade-chat.css?v=1">
   <script src="./assets/ui/ranking-config.js"></script>
-  <script type="module" src="./assets/ui/busho-pvp.mjs?v=8"></script>
+  <script type="module" src="./assets/ui/busho-pvp.mjs?v=9"></script>
 </head>
 <body>
   <header class="busho-top">
@@ -126,10 +126,17 @@
         <div class="panel-heading">
           <div>
             <h2 id="lobby-title"></h2>
-            <p id="lobby-status" role="status"></p>
-            <p id="lobby-rating" hidden></p>
+            <div class="lobby-search-status">
+              <span id="lobby-spinner" class="lobby-spinner" hidden aria-hidden="true"></span>
+              <p id="lobby-status" role="status"></p>
+            </div>
           </div>
           <button id="stop-online" type="button">退出</button>
+        </div>
+        <div id="lobby-rating" class="lobby-rating-card" hidden>
+          <span>自分のレート</span>
+          <strong id="lobby-rating-value">—</strong>
+          <small id="lobby-rating-detail"></small>
         </div>
         <div id="invite" hidden>
           <span>部屋コード</span> <strong id="room-code"></strong>
@@ -208,15 +215,20 @@
 
       <section class="training-panel busho-panel" id="training-panel" aria-labelledby="training-title" hidden>
         <div class="panel-heading">
-          <div><h2 id="training-title">戦国ラッシュ <em>2D</em></h2><p id="training-rank"></p><p id="training-rank-xp"></p></div>
-          <div class="rush-actions">
-            <label for="rush-fighter">使用武将</label>
-            <select id="rush-fighter"></select>
-            <button id="training-pause" type="button" disabled>一時停止</button>
+          <h2 id="training-title">戦国ラッシュ <em>2D</em></h2>
+          <button id="training-pause" type="button" disabled>一時停止</button>
+        </div>
+        <div class="training-progression">
+          <div class="training-level-row">
+            <strong id="training-rank">Lv.1</strong>
+            <span id="training-rank-xp"></span>
           </div>
+          <progress id="training-xp" value="0" max="56" aria-label="引き継ぎ経験値"></progress>
+          <p id="training-unlock-next"></p>
+          <p id="training-unlock-announcement" role="status" hidden></p>
         </div>
         <div class="training-hud">
-          <span id="training-wave"></span><b id="training-time"></b><span id="training-kills"></span>
+          <span id="training-wave"></span><span id="training-kills"></span>
         </div>
         <div class="training-meters">
           <label>体力 <progress id="training-hp" max="100"></progress></label>
@@ -231,7 +243,7 @@
             <button id="training-begin" type="button" class="primary" hidden></button>
           </div>
         </div>
-        <p id="training-controls">PCはWASD・矢印キー。スマホは戦場を押したままスライド。武将Lvが上がると次の出陣で攻撃力と体力が上がるよ。</p>
+        <p id="training-controls">PCはWASD・矢印キー。スマホは戦場を押したままスライド。倒して稼いだ武将経験値は次の出陣に引き継がれるよ。</p>
       </section>
 
       <section id="room-chat" hidden></section>

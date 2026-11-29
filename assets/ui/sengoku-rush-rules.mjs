@@ -1,17 +1,24 @@
 const roster = [
   ["nobunaga", "織田信長", "#c75149", 100, 170],
-  ["hideyoshi", "豊臣秀吉", "#cb9b42", 94, 181],
+  ["hideyoshi", "豊臣秀吉", "#cb9b42", 104, 181],
   ["ieyasu", "徳川家康", "#5a9a69", 108, 160],
   ["shingen", "武田信玄", "#b45145", 110, 158],
-  ["kenshin", "上杉謙信", "#79aed4", 103, 169],
-  ["masamune", "伊達政宗", "#737dd5", 99, 177],
-  ["yukimura", "真田幸村", "#cf648a", 102, 172],
-  ["mitsuhide", "明智光秀", "#a37ad2", 94, 185],
-  ["tadakatsu", "本多忠勝", "#8993a0", 109, 161],
-  ["motonari", "毛利元就", "#77af93", 99, 175],
-  ["custom", "遊撃の武者", "#d6a985", 100, 170]
+  ["kenshin", "上杉謙信", "#79aed4", 112, 169],
+  ["masamune", "伊達政宗", "#737dd5", 114, 177],
+  ["yukimura", "真田幸村", "#cf648a", 116, 172],
+  ["mitsuhide", "明智光秀", "#a37ad2", 118, 185],
+  ["tadakatsu", "本多忠勝", "#8993a0", 120, 161],
+  ["motonari", "毛利元就", "#77af93", 122, 175],
+  ["muneshige", "立花宗茂", "#d6a985", 125, 185]
 ];
-export const RUSH_FIGHTERS = roster.map(([id, name, color, hp, speed]) => ({ id, name, color, hp, speed }));
+export const RUSH_FIGHTERS = roster.map(([id, name, color, hp, speed], index) =>
+  ({ id, name, color, hp, speed, unlockLevel: index === 0 ? 1 : index * 50 }));
+
+export function rushFightersAt(level) {
+  const next = RUSH_FIGHTERS.findIndex(fighter => fighter.unlockLevel > level);
+  return next === -1 ? { fighter: RUSH_FIGHTERS.at(-1) }
+    : { fighter: RUSH_FIGHTERS[Math.max(0, next - 1)], next: RUSH_FIGHTERS[next] };
+}
 
 export const GROUND = { width: 1800, height: 1250 };
 export const UPGRADES = {
@@ -25,16 +32,26 @@ export const UPGRADES = {
 };
 export const ENEMY = {
   foot: { radius: 13, hp: 15, pace: 55, damage: 9, xp: 2, color: "#50727d" },
-  scout: { radius: 11, hp: 14, pace: 100, damage: 9, xp: 2, color: "#aa635d" },
-  guard: { radius: 17, hp: 32, pace: 51, damage: 15, xp: 4, color: "#aa865b" },
-  banner: { radius: 29, hp: 180, pace: 58, damage: 23, xp: 25, color: "#d2726a" }
+  scout: { radius: 11, hp: 18, pace: 100, damage: 11, xp: 4, color: "#aa635d" },
+  guard: { radius: 17, hp: 36, pace: 61, damage: 15, xp: 8, color: "#aa865b" },
+  elite: { radius: 21, hp: 75, pace: 77, damage: 21, xp: 16, color: "#ad8adc" },
+  champion: { radius: 24, hp: 126, pace: 87, damage: 26, xp: 28, color: "#ef986d" },
+  banner: { radius: 29, hp: 180, pace: 58, damage: 32, xp: 50, color: "#d2726a" }
 };
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const dist2 = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
 export const requiredXP = level => 10 + level * 7;
 const levelCost = level => 8 * (level - 1) * (level + 5);
-const wavePressure = wave => Math.min(wave - 1, 11);
+const enemyTiers = [
+  ["foot", 1], ["scout", 2], ["guard", 3], ["elite", 6], ["champion", 11]
+];
+
+function enemyKind(threat, roll) {
+  const strongest = enemyTiers.findLastIndex(([, unlock]) => threat >= unlock);
+  const tier = Math.max(0, strongest - (roll < .17 ? 2 : roll < .47 ? 1 : 0));
+  return enemyTiers[tier][0];
+}
 
 export function warriorRank(xp) {
   const amount = Number.isSafeInteger(xp) ? Math.max(0, xp) : 0;
@@ -48,7 +65,7 @@ export function createTraining(fighter, permanentLevel = 1, random = Math.random
   const veteran = Math.max(0, permanentLevel - 1);
   const hp = fighter.hp + veteran * 2;
   return {
-    fighter, random, time: 0, status: "active", enemies: [], orbs: [], bolts: [], effects: [],
+    fighter, permanentLevel, random, time: 0, status: "active", enemies: [], orbs: [], bolts: [], effects: [],
     player: { x: GROUND.width / 2, y: GROUND.height / 2, hp, maxHP: hp, angle: -Math.PI / 2, hurt: 0 },
     power: 1 + veteran * .024, speed: fighter.speed,
     lv: 1, xp: 0, earned: 0, kills: 0, wave: 1, bossAt: 60, spawn: .18,
@@ -58,19 +75,34 @@ export function createTraining(fighter, permanentLevel = 1, random = Math.random
   };
 }
 
+export function advanceWarrior(run, level, fighter) {
+  if (level <= run.permanentLevel) return;
+  const hpGain = Math.max(0, (level - run.permanentLevel) * 2 + fighter.hp - run.fighter.hp);
+  run.player.maxHP += hpGain;
+  run.player.hp += hpGain;
+  run.power += (level - run.permanentLevel) * .024;
+  run.permanentLevel = level;
+  run.fighter = fighter;
+  run.speed = fighter.speed;
+}
+
 function flash(run, effect) {
   if (run.effects.length < 100) run.effects.push(effect);
 }
 
-function spawnEnemy(run, view, kind, first = false) {
+function spawnEnemy(run, view, kind, threat, first = false) {
   const p = run.player;
   const angle = run.random() * Math.PI * 2;
   const r = first ? 104 + run.random() * 112 : Math.min(510, Math.min(view.width, view.height) * .66 + 115);
   const x = clamp(p.x + Math.cos(angle) * r, 24, GROUND.width - 24);
   const y = clamp(p.y + Math.sin(angle) * r, 24, GROUND.height - 24);
   const stats = ENEMY[kind];
-  const maxHP = Math.round(stats.hp * (1 + .12 * wavePressure(run.wave)));
-  run.enemies.push({ kind, x, y, hp: maxHP, maxHP, hurt: 0 });
+  const maxHP = Math.round(stats.hp * (1 + .12 * (threat - 1)));
+  const xp = Math.ceil(stats.xp * (1 + .42 * (threat - 1)));
+  const pressure = Math.min(threat - 1, 11);
+  run.enemies.push({
+    kind, x, y, hp: maxHP, maxHP, xp, hurt: 0, pace: stats.pace + pressure * 5, damage: stats.damage + pressure * 2
+  });
 }
 
 function nearest(run, radius, from = run.player, ignored) {
@@ -88,9 +120,10 @@ function strike(run, enemy, damage) {
   enemy.hp -= damage * run.power;
   enemy.hurt = .12;
   if (enemy.hp > 0) return;
-  const { xp, color } = ENEMY[enemy.kind];
+  const { color } = ENEMY[enemy.kind];
+  const xp = enemy.xp;
   run.kills++;
-  run.earned += enemy.kind === "banner" ? 24 : 2;
+  run.earned += xp;
   run.orbs.push({ x: enemy.x, y: enemy.y, xp });
   if (run.orbs.length > 400) run.orbs.shift();
   flash(run, { type: "burst", x: enemy.x, y: enemy.y, color, left: .36, life: .36 });
@@ -211,7 +244,7 @@ export function advanceTraining(run, dt, input, view) {
   const p = run.player;
   run.time += dt;
   run.wave = 1 + Math.floor(run.time / 30);
-  const pressure = wavePressure(run.wave);
+  const threat = run.wave + Math.floor((run.permanentLevel - 1) / 5);
   p.hurt = Math.max(0, p.hurt - dt);
   const length = Math.max(1, Math.hypot(input.x, input.y));
   const speed = run.speed + run.active.pace * 15;
@@ -220,16 +253,14 @@ export function advanceTraining(run, dt, input, view) {
   p.y = clamp(p.y + input.y / length * speed * dt, 22, GROUND.height - 22);
   run.spawn -= dt;
   if (run.spawn <= 0 && run.enemies.length < 165) {
-    const size = Math.min(8, run.wave + 2);
+    const size = Math.min(8, run.wave + 2, 165 - run.enemies.length);
     for (let i = 0; i < size; i++) {
-      const roll = run.random();
-      const kind = run.wave >= 3 && roll > .73 ? "guard" : run.wave >= 2 && roll > .58 ? "scout" : "foot";
-      spawnEnemy(run, view, kind, run.time < 4);
+      spawnEnemy(run, view, enemyKind(threat, run.random()), threat, run.time < 4);
     }
     run.spawn = Math.max(.72, 2.45 - run.wave * .24);
   }
   if (run.time >= run.bossAt && run.enemies.length < 165) {
-    spawnEnemy(run, view, "banner");
+    spawnEnemy(run, view, "banner", threat);
     run.bossAt = (Math.floor(run.time / 60) + 1) * 60;
   }
   autoAttacks(run, dt);
@@ -240,11 +271,11 @@ export function advanceTraining(run, dt, input, view) {
     enemy.hurt = Math.max(0, enemy.hurt - dt);
     if (distance < stats.radius + 14) {
       if (!p.hurt) {
-        p.hp = Math.max(0, p.hp - stats.damage - pressure * 2);
+        p.hp = Math.max(0, p.hp - enemy.damage);
         p.hurt = .72;
       }
     } else {
-      const stride = (stats.pace + pressure * 5) * dt / Math.max(1, distance);
+      const stride = enemy.pace * dt / Math.max(1, distance);
       enemy.x += dx * stride;
       enemy.y += dy * stride;
     }

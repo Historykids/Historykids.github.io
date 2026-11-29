@@ -1,5 +1,5 @@
 import * as THREE from "../vendor/three.module.js";
-import { COLORS, HAIR_COLORS, SKIN_COLORS, ULTIMATES } from "./busho-pvp-fighters.mjs?v=4";
+import { COLORS, HAIR_COLORS, SKIN_COLORS, ULTIMATES } from "./busho-pvp-fighters.mjs?v=5";
 
 function material(color, extra = {}) {
   return new THREE.MeshStandardMaterial({ color, roughness: 0.79, ...extra });
@@ -392,6 +392,12 @@ export function createBushoScene(canvas, { hero = false, builder = false } = {})
   const camera = new THREE.PerspectiveCamera(hero ? 38 : 39, 1, .1, 185);
   environment(stage);
   const effects = particles(stage);
+  const shock = mesh(stage, new THREE.RingGeometry(.74, 1, 70), new THREE.MeshBasicMaterial({
+    color: 0xffd389, opacity: 0, transparent: true, depthWrite: false,
+    side: THREE.DoubleSide, blending: THREE.AdditiveBlending
+  }), 0, .07, 0, false);
+  shock.rotation.x = -Math.PI / 2;
+  shock.visible = false;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let models = [], preview;
 
@@ -422,10 +428,9 @@ export function createBushoScene(canvas, { hero = false, builder = false } = {})
     if (!state || !models.length) return;
     const turn = state.turn;
     const result = state.phase === "result" ? state.result : null;
-    const elapsed = result ? Math.max(0, (time - result.at) / 1000) : state.phase === "finished" ? 1 : 0;
+    const special = result?.strike === "ultimate" && result.offsets[result.attacker] !== null ? models[result.attacker]?.move : null;
+    const elapsed = result ? Math.max(0, (time - result.at) / 1000 - (special ? .64 : 0)) : state.phase === "finished" ? 1 : 0;
     const blocked = result?.grades[1 - result.attacker] === 2 && !result.damage;
-    const special = result?.strike === "ultimate" ? models[result.attacker].move : null;
-    const heavy = special || result?.strike === "heavy";
     const beat = result ? smooth(elapsed / .16) * (1 - smooth((elapsed - .48) / .48)) : 0;
     const cut = result ? smooth((elapsed - .09) / .10) * (1 - smooth((elapsed - .19) / .21)) : 0;
     const hit = result?.grades[result.attacker] > 0;
@@ -433,7 +438,14 @@ export function createBushoScene(canvas, { hero = false, builder = false } = {})
     const focus = turn.attacker ? 1 : -1;
     const mobile = camera.aspect < 1.33;
     const wide = Math.max(1, 1.40 / camera.aspect);
-    const kick = reduced ? 0 : Math.sin(elapsed * 71) * cut * (result?.damage > 0 ? .08 : .019);
+    const kick = reduced ? 0 : Math.sin(elapsed * 71) * cut * (special ? .17 : result?.damage > 0 ? .08 : .019);
+    shock.visible = !!special && elapsed > .16 && elapsed < .68 && !reduced;
+    if (shock.visible) {
+      const progress = smooth((elapsed - .16) / .52);
+      shock.scale.setScalar(.65 + progress * 5);
+      shock.material.color.setHex(special.color);
+      shock.material.opacity = (1 - progress) * .64;
+    }
     if (builder && state.face) {
       camera.position.set(.12, state.headAt + .15, 1.56 * wide);
       camera.lookAt(0, state.headAt + .12, 0);
@@ -444,7 +456,7 @@ export function createBushoScene(canvas, { hero = false, builder = false } = {})
       camera.position.set(-2.72, 2.33, 4.18 * wide);
       camera.lookAt(-2.25, 1.72, 0);
     } else {
-      camera.position.set(focus * .46 * (1 - beat) + kick, (mobile ? 2.58 : 2.28) + beat * .13, (mobile ? 7.65 : 7.15) * wide - (reduced ? 0 : beat * .5));
+      camera.position.set(focus * .46 * (1 - beat) + kick, (mobile ? 2.58 : 2.28) + beat * .13, (mobile ? 7.65 : 7.15) * wide - (reduced ? 0 : beat * (special ? 1.15 : .5)));
       camera.lookAt(0, 1.43 + beat * .08, -.05);
     }
     models.forEach(({ root, model, arms, legs, armor, swing, sideColor, weapon }, side) => {
@@ -465,15 +477,15 @@ export function createBushoScene(canvas, { hero = false, builder = false } = {})
       weapon.rotation.x = attacking ? 1.08 + cut * .58 : Math.PI * .58;
       swing.visible = attacking && !!result && cut > .05;
       if (swing.visible) {
-        swing.scale.setScalar(special ? 1.72 : heavy ? 1.43 : 1.03);
+        swing.scale.setScalar(special ? 1.96 : 1.03);
         swing.rotation.set(1.02 + cut * .43, .12, -.85 + cut);
-        swing.material.color.setHex(blocked ? 0xbbedff : special?.color ?? (heavy ? 0xffc178 : 0xf8e1bb));
+        swing.material.color.setHex(blocked ? 0xbbedff : special?.color ?? 0xf8e1bb);
         swing.material.opacity = cut * (blocked ? .51 : .63);
       }
-      armor.emissive.setHex(attacking ? heavy ? 0x873011 : sideColor : blocked ? 0x4a8dc3 : 0xff733f);
-      armor.emissiveIntensity = attacking ? .018 + cut * .28 : cut * .32;
+      armor.emissive.setHex(attacking ? special?.color ?? sideColor : blocked ? 0x4a8dc3 : 0xff733f);
+      armor.emissiveIntensity = attacking ? .018 + cut * (special ? .85 : .28) : cut * .32;
     });
-    effects(time, hit ? elapsed : 0, -focus, heavy, blocked, special?.color);
+    effects(time, hit ? elapsed : 0, -focus, !!special, blocked, special?.color);
     renderer.render(stage, camera);
   }
 

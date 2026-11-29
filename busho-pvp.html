@@ -8,10 +8,10 @@
   <title>3D武将PVP｜歴史キッズ</title>
   <link rel="canonical" href="https://historykids.github.io/busho-pvp.html">
   <link rel="icon" href="./favicon.ico">
-  <link rel="stylesheet" href="./assets/ui/busho-pvp.css?v=4">
+  <link rel="stylesheet" href="./assets/ui/busho-pvp.css?v=5">
   <link rel="stylesheet" href="./assets/ui/arcade-chat.css?v=1">
   <script src="./assets/ui/ranking-config.js"></script>
-  <script type="module" src="./assets/ui/busho-pvp.mjs?v=4"></script>
+  <script type="module" src="./assets/ui/busho-pvp.mjs?v=5"></script>
 </head>
 <body>
   <header class="busho-top">
@@ -77,6 +77,11 @@
               </button>
               <button id="show-leaderboard" type="button">ランキング</button>
             </div>
+            <button class="mode-card" id="training-mode" type="button">
+              <span class="mode-mark" aria-hidden="true">修</span>
+              <span class="mode-content"><strong>戦国修練</strong><small>大群を自動攻撃で倒して武将を育てる</small></span>
+              <span class="mode-arrow" aria-hidden="true">›</span>
+            </button>
             <button class="mode-card" id="tutorial-mode" type="button">
               <span class="mode-mark" aria-hidden="true">習</span>
               <span class="mode-content"><strong>チュートリアル</strong><small>攻撃と防御をためす</small></span>
@@ -91,7 +96,7 @@
             <div class="fighter-portrait">
               <canvas id="hero-canvas" aria-hidden="true"></canvas>
               <div class="fighter-details">
-                <span id="fighter-style"></span>
+                <span id="fighter-style"></span> <span id="fighter-training-rank"></span>
                 <p id="fighter-current"></p>
                 <p id="fighter-skill"></p>
                 <p id="fighter-ultimate"></p>
@@ -140,13 +145,18 @@
               <strong id="fighter-0"></strong><span id="name-0"></span>
               <progress id="hp-0" aria-label="左の武将の体力"></progress><small id="hp-value-0"></small>
               <div class="charge-meter"><progress id="charge-0" max="100" aria-label="左の武将の必殺ゲージ"></progress><small id="charge-value-0"></small></div>
+              <small class="skill-trigger" id="skill-trigger-0" role="status"></small>
             </div>
             <div class="battle-timer"><span id="streak-count" hidden></span><span id="turn-count"></span><b id="turn-label"></b></div>
             <div class="battle-player rival">
               <strong id="fighter-1"></strong><span id="name-1"></span>
               <progress id="hp-1" aria-label="右の武将の体力"></progress><small id="hp-value-1"></small>
               <div class="charge-meter"><progress id="charge-1" max="100" aria-label="右の武将の必殺ゲージ"></progress><small id="charge-value-1"></small></div>
+              <small class="skill-trigger" id="skill-trigger-1" role="status"></small>
             </div>
+          </div>
+          <div class="ultimate-cut-in" id="ultimate-cut-in" aria-hidden="true" hidden>
+            <div class="ultimate-cut-in-text"><span id="ultimate-caster"></span><b id="ultimate-title"></b></div>
           </div>
           <div class="impact" id="impact" aria-hidden="true" hidden><b id="impact-word"></b><span id="impact-damage"></span></div>
           <div class="battle-overlay" id="battle-overlay" hidden>
@@ -168,13 +178,13 @@
               <span class="timing-good"></span><span class="timing-perfect"></span>
               <span class="timing-center"></span><span class="timing-marker"></span>
             </div>
-            <div class="strike-picker" id="strike-picker" aria-label="技を選ぶ">
-              <button type="button" data-strike="slash" aria-pressed="true">斬撃 <kbd>1</kbd></button>
-              <button type="button" data-strike="heavy" aria-pressed="false">大技 <kbd>2</kbd></button>
-              <button type="button" data-strike="ultimate" aria-pressed="false">必殺技 <kbd>3</kbd></button>
-            </div>
           </div>
-          <button type="button" class="primary timing-action" id="timing-action" disabled><span id="timing-action-label">タイミング入力</span><kbd>Space</kbd></button>
+          <div class="timing-actions">
+            <button type="button" class="primary timing-action" id="timing-action" disabled><span id="timing-action-label">タイミング入力</span><kbd>Space</kbd></button>
+            <button type="button" class="ultimate-action" id="ultimate-action" aria-pressed="false" disabled>
+              <span class="ultimate-label">必殺技 <kbd>3</kbd></span><span id="ultimate-button-info"></span>
+            </button>
+          </div>
         </div>
       </section>
 
@@ -186,9 +196,34 @@
         <dl class="controls-guide">
           <div><dt>攻撃ターン</dt><dd>金色の帯はターンごとに動く。白い印が中心に近いほど強くなるよ。入力はタップか <kbd>Space</kbd>。</dd></div>
           <div><dt>防御ターン</dt><dd>相手の攻撃に合わせて「防御」を押そう。ぴったりなら通常攻撃を無効化。防御を貫通する必殺技もあるよ。</dd></div>
-          <div><dt>技の選択</dt><dd>準備中に斬撃・大技を選べるよ。必殺ゲージが100％になったら、武将ごとの必殺技を選ぼう。</dd></div>
+          <div><dt>必殺技</dt><dd>ゲージが100％のとき、攻撃の準備中に「必殺技」を押そう。ゲージが動き出したら、いつもと同じようにタイミング入力。</dd></div>
+          <div><dt>スキル</dt><dd>武将ごとの発動条件を満たすと、自動で効果が出るよ。</dd></div>
         </dl>
         <p>攻撃と防御を交互に行い、体力が先に0になった側が負け。12ターン続いたら残り体力の割合で決まるよ。</p>
+      </section>
+
+      <section class="training-panel busho-panel" id="training-panel" aria-labelledby="training-title" hidden>
+        <div class="panel-heading">
+          <div><h2 id="training-title">戦国修練</h2><p id="training-rank"></p><p id="training-rank-xp"></p></div>
+          <button id="training-pause" type="button" disabled>一時停止</button>
+        </div>
+        <div class="training-hud">
+          <span id="training-wave"></span><b id="training-time"></b><span id="training-kills"></span>
+        </div>
+        <div class="training-meters">
+          <label>体力 <progress id="training-hp" max="100"></progress></label>
+          <label><span id="training-run-lv"></span> <progress id="training-run-xp" max="17"></progress></label>
+        </div>
+        <div class="training-stage">
+          <canvas id="training-canvas" tabindex="0" aria-label="戦国修練の戦場" aria-describedby="training-controls"></canvas>
+          <div class="training-overlay" id="training-overlay">
+            <h3 id="training-overlay-title" role="status"></h3>
+            <p id="training-overlay-copy"></p>
+            <div id="training-choices" class="training-choices"></div>
+            <button id="training-begin" type="button" class="primary" hidden></button>
+          </div>
+        </div>
+        <p id="training-controls">PCはWASD・矢印キー。スマホは戦場を押したままスライド。武将Lvが上がると次の修練で攻撃力と体力が上がるよ。</p>
       </section>
 
       <section id="room-chat" hidden></section>

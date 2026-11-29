@@ -30,7 +30,7 @@ export const SKILLS = {
   fire: { name: "火力集中", text: "命中率90%以上の攻撃でダメージ＋7。", accuracyDamage: 7 },
   gold: { name: "勢いに乗る", text: "命中した攻撃で必殺ゲージ＋6。", hitCharge: 6 },
   stone: { name: "鉄壁の備え", text: "防御に失敗しても、受けるダメージを4軽減。", flatGuard: 4 },
-  tempest: { name: "風の踏み込み", text: "大技のタイミング判定が30ms広がる。", heavyFocus: 30 },
+  tempest: { name: "風の踏み込み", text: "必殺技のタイミング判定が30ms広がる。", ultimateFocus: 30 },
   clarity: { name: "心眼", text: "防御のタイミング判定が25ms広がる。", guardFocus: 25 },
   pursuit: { name: "追撃の構え", text: "相手の残り体力が半分以下なら、命中ダメージ＋5。", pursuit: 5 },
   grit: { name: "背水の陣", text: "自分の残り体力が半分以下なら、命中ダメージ＋7。", lowDamage: 7 },

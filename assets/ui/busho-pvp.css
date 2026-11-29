@@ -230,21 +230,17 @@ button.primary:disabled { opacity: .63; }
 .battle-overlay p { margin: 7px 0 13px; color: var(--muted); }
 
 .timing-deck {
-  display: grid; grid-template-columns: minmax(0,1fr) clamp(120px, 20%, 210px); align-items: center; gap: clamp(11px, 2.5vw, 32px);
+  display: grid; grid-template-columns: minmax(0,1fr) minmax(250px, 32%); align-items: center; gap: clamp(11px, 2.5vw, 32px);
   min-width: 0; padding: clamp(12px, 2vw, 23px);
   border-top: 1px solid #5f4843; background: linear-gradient(120deg,#272026,#19171e 57%);
 }
-.timing-main { min-width: 0; display: grid; grid-template-rows: auto 24px 34px; align-items: center; gap: 9px; }
+.timing-main { min-width: 0; display: grid; grid-template-rows: auto 24px; align-items: center; gap: 9px; }
 .timing-header { display: flex; justify-content: space-between; align-items: start; gap: 6px; min-height: 22px; }
 #turn-instruction { font-size: clamp(.78rem, 1.8vw, .95rem); color: #f9e8d7; font-weight: 750; }
 #timing-result { flex: 0 0 auto; color: var(--duel-accent); font-size: .81rem; font-weight: 900; letter-spacing: .06em; }
 #timing-result[data-grade="0"] { color: #f29d9a; }
 #timing-result[data-grade="1"] { color: #c1e3f6; }
 #timing-result[data-grade="2"] { color: #ffe2a3; text-shadow: 0 0 12px #d9a65e; }
-.strike-picker { display: flex; gap: 5px; align-items: center; height: 34px; }
-.strike-picker button { padding: 3px 10px; min-height: 32px; color: #f4e4d9; font-size: .79rem; }
-.strike-picker button[aria-pressed="true"] { border-color: #c18d64; background: #483028; color: #ffe3b7; }
-.strike-picker button:disabled:not([aria-pressed="true"]) { opacity: .64; }
 .timing-track {
   --aim: 65%; --good: 25%; --perfect: 10%; --position: 0%;
   position: relative; height: 20px; margin-inline: 3px; border: 1px solid #806963; border-radius: 4px;
@@ -322,9 +318,9 @@ dialog input, dialog select { max-width: 100%; }
   .stage-shade { background: linear-gradient(0deg,#180f1a9c,transparent 25%); }
   .battle-timer { min-width: 64px; padding: 5px 7px; }
   .battle-player span { font-size: .68rem; }
-  .timing-deck { grid-template-columns: minmax(0,1fr) minmax(82px,23%); padding: 10px; gap: 9px; }
-  .timing-main { grid-template-rows: auto 21px 32px; gap: 6px; }
-  .timing-header { flex-wrap: wrap; gap: 3px; min-height: 36px; }
+  .timing-deck { grid-template-columns: minmax(0,1fr); padding: 10px 12px; gap: 10px; }
+  .timing-main { grid-template-rows: auto 21px; gap: 6px; }
+  .timing-header { flex-wrap: wrap; gap: 3px; min-height: 23px; }
   .timing-track { height: 16px; }
   .timing-action kbd { display: none; }
   button.timing-action { min-height: 72px; padding-inline: 6px; }
@@ -350,7 +346,6 @@ dialog input, dialog select { max-width: 100%; }
 .battle-player.rival .charge-meter { grid-template-columns: auto minmax(0, 1fr); }
 .battle-player.rival .charge-meter progress { order: 2; }
 #streak-count { color: var(--gold-bright); font-size: .76rem; }
-.strike-picker button[data-strike="ultimate"]:not(:disabled) { border-color: #eaba7d; box-shadow: inset 0 0 12px #ad752040; }
 #timing-result { white-space: nowrap; }
 #custom-dialog { width: min(795px, calc(100% - 24px)); }
 .custom-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 13px; align-items: start; }
@@ -374,10 +369,79 @@ dialog input, dialog select { max-width: 100%; }
   #custom-canvas { height: 185px; }
   .charge-meter { gap: 3px; }
   .charge-meter small { font-size: .61rem; }
-  .strike-picker button { white-space: nowrap; padding-inline: 5px; }
 }
 .fighter-abilities { padding: 7px 11px 0; color: var(--muted); font-size: .76rem; }
 .fighter-abilities summary { cursor: pointer; padding-block: 4px; color: var(--gold-bright); }
 .fighter-abilities p { margin: 5px 0; line-height: 1.55; }
 .custom-portrait { position: relative; }
 #custom-preview-view { position: absolute; right: 8px; bottom: 8px; min-height: 36px; padding: 4px 8px; background: #211922e8; font-size: .77rem; }
+
+.timing-actions { display: grid; grid-template-columns: minmax(0, .83fr) minmax(0, 1.17fr); gap: 8px; }
+button.ultimate-action {
+  display: grid; align-content: center; justify-items: center; gap: 5px;
+  border: 1px solid #c88b56; background: linear-gradient(135deg,#632d3a,#432635 65%,#221d2a);
+  color: #fff0ce; min-height: 78px; padding-inline: 8px; touch-action: manipulation;
+}
+.ultimate-label { font: 900 clamp(1.31rem, 3.6vw, 2rem)/1 var(--serif); white-space: nowrap; }
+.ultimate-label kbd { font-size: .65rem; vertical-align: middle; }
+#ultimate-button-info { font-size: .73rem; line-height: 1.15; overflow-wrap: anywhere; }
+button.ultimate-action:disabled:not([data-ready="true"]) { background: #2a232d; border-color: #654c59; color: #e0c5cb; }
+button.ultimate-action:not(:disabled), button.ultimate-action[aria-pressed="true"] {
+  border-color: #ffd596; color: #ffedd0; box-shadow: inset 0 0 18px #ffa45c53, 0 0 14px #e7744f35;
+}
+button.ultimate-action[aria-pressed="true"] { background: linear-gradient(135deg,#a04742,#662333); }
+.battle-player .skill-trigger { min-height: 1.12em; color: #ffe6a4; font-weight: 850; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ultimate-cut-in {
+  --ultimate-hue: #ffb96d; position: absolute; inset: 0; z-index: 2; pointer-events: none;
+  display: grid; place-items: center; overflow: hidden; background: #100d17c8;
+  animation: special-reveal .78s ease-out both;
+}
+.ultimate-cut-in::before {
+  content: ""; position: absolute; inset: 22% -12%; transform: skewY(-8deg);
+  border-block: 2px solid var(--ultimate-hue);
+  background: linear-gradient(105deg,#1a121b 12%,color-mix(in srgb,var(--ultimate-hue) 44%,#2a1522),#16101b 88%);
+  box-shadow: 0 0 32px color-mix(in srgb,var(--ultimate-hue) 68%,transparent);
+}
+.ultimate-cut-in-text { position: relative; display: grid; justify-items: center; gap: 8px; padding: 0 20px; text-align: center; }
+.ultimate-cut-in-text span { font-weight: 800; color: #f6dfdb; }
+.ultimate-cut-in-text b { font: 950 clamp(2rem, 6vw, 4.65rem)/1.12 var(--serif); color: #fff7e2; text-shadow: 0 0 20px var(--ultimate-hue); overflow-wrap: anywhere; }
+@keyframes special-reveal {
+  0% { opacity: 0; clip-path: inset(42% 0); }
+  20%, 77% { opacity: 1; clip-path: inset(0); }
+  100% { opacity: 0; }
+}
+#fighter-training-rank { font-size: .73rem; color: #b1dfc6; margin-left: 3px; }
+.training-panel { background: #171d20; }
+.training-panel .panel-heading { margin-bottom: 12px; }
+#training-rank { color: var(--gold-bright); font-weight: 800; }
+#training-rank-xp { font-size: .74rem; }
+.training-hud { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 9px; color: #ffead4; }
+#training-time { color: #ffd69a; font: 900 clamp(1.4rem, 4vw, 2.3rem)/1 Georgia, serif; font-variant-numeric: tabular-nums; }
+#training-kills { text-align: right; }
+.training-meters { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; padding: 7px 0 10px; }
+.training-meters label { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: 6px; font-size: .73rem; }
+.training-meters progress { width: 100%; height: 8px; accent-color: #d17e73; }
+#training-run-xp { accent-color: #81ddc6; }
+.training-stage { position: relative; border-radius: 7px; overflow: hidden; border: 1px solid #52605e; }
+#training-canvas { display: block; width: 100%; height: min(57dvh, 550px); min-height: 300px; touch-action: none; }
+.training-overlay {
+  position: absolute; inset: 0; padding: 16px; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 10px; background: #13181cef; text-align: center;
+}
+.training-overlay h3 { margin: 0; font: 900 clamp(1.65rem, 5vw, 3.7rem)/1.1 var(--serif); color: #ffe2aa; }
+.training-overlay p { color: #e0d9ce; max-width: 460px; font-size: .9rem; }
+.training-overlay p:empty, .training-choices:empty { display: none; }
+.training-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; width: min(100%, 620px); }
+.training-choices button { display: grid; gap: 4px; border-color: #8d7353; color: #ffe9c7; text-align: left; background: #2c2828; }
+.training-choices small { color: #ddd1bf; font-size: .72rem; }
+#training-controls { margin-top: 8px; color: var(--muted); font-size: .75rem; line-height: 1.7; }
+@media (max-width: 760px) {
+  button.ultimate-action, button.timing-action { min-height: 57px; }
+  .ultimate-label kbd { display: none; }
+  #training-canvas { height: 51dvh; }
+  .training-choices { grid-template-columns: minmax(0,1fr); }
+  .training-choices button { padding: 5px 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ultimate-cut-in { animation: none; }
+}

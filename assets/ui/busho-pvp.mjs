@@ -3,9 +3,10 @@ import { playerName } from "./arcade-chat-rules.mjs?v=2";
 import {
   BATTLE_PROTOCOL, FRIEND_CODE, GRADES, MAX_TURNS, RUN_TOKEN, STRIKES, WINDOW_MS,
   advanceBattle, battleSnapshot, chooseStrike, cpuTurn, createBattle, hitWindows, submitTap
-} from "./busho-pvp-rules.mjs?v=4";
-import { CHARGE, COLORS, ROSTER, SKILLS, STYLES, ULTIMATES, validFighter } from "./busho-pvp-fighters.mjs?v=4";
-import { createBuilder } from "./busho-pvp-builder.mjs?v=4";
+} from "./busho-pvp-rules.mjs?v=5";
+import { CHARGE, COLORS, ROSTER, SKILLS, STYLES, ULTIMATES, validFighter } from "./busho-pvp-fighters.mjs?v=5";
+import { createBuilder } from "./busho-pvp-builder.mjs?v=5";
+import { mountTraining, trainingRank } from "./busho-training.mjs?v=1";
 import { raceName, readRaceStorage, saveRaceStorage } from "./touge-racing-profile.mjs?v=6";
 
 const $ = id => document.getElementById(id);
@@ -19,8 +20,9 @@ const savedId = readRaceStorage(storage + "fighter");
 let chosen = [...ROSTER, custom].find(fighter => fighter?.id === savedId) || ROSTER[0];
 let socket, heartbeat, online, local, state, scene, hero, playerSide = 0, onOverlayAction;
 let fighters = [], pressedAt = null, lastTurn = 0, lastPhase = "";
-const renderModule = () => import("./busho-pvp-scene.mjs?v=4");
+const renderModule = () => import("./busho-pvp-scene.mjs?v=5");
 let sequence = 0;
+let stopTraining;
 let inviteUrl = "";
 const MODE_NAMES = { match: "オンライン対戦", friend: "友達と対戦", survival: "連勝チャレンジ" };
 const MODE_ERRORS = {
@@ -43,11 +45,16 @@ function node(tag, text) {
   return element;
 }
 
+function updateTrainingRank() {
+  $("fighter-training-rank").textContent = "修練 Lv." + trainingRank(chosen).level;
+}
+
 function updateRoster() {
+  updateTrainingRank();
   hero?.setPreview(chosen);
   $("fighter-current").textContent = chosen.name;
   $("fighter-style").textContent = STYLES[chosen.style].label;
-  $("fighter-skill").textContent = "スキル · " + chosen.skillName;
+  $("fighter-skill").textContent = "自動スキル · " + chosen.skillName;
   $("fighter-skill-effect").textContent = chosen.skillName + " · " + SKILLS[chosen.skill].text;
   $("fighter-ultimate").textContent = "必殺技 · " + chosen.ultimateName;
   const move = ULTIMATES[chosen.ultimate];
@@ -130,14 +137,30 @@ function closeSocket() {
 
 function goHome(message = "") {
   closeSocket();
+  if (stopTraining) {
+    stopTraining();
+    stopTraining = null;
+    updateTrainingRank();
+  }
   ++sequence;
   online = local = state = null;
   $("home-view").hidden = $("games-link").hidden = $("rename").hidden = false;
-  for (const id of ["play-view", "home-link", "lobby-panel", "battle", "room-chat", "lesson-panel"]) $(id).hidden = true;
+  for (const id of ["play-view", "home-link", "lobby-panel", "battle", "room-chat", "lesson-panel", "training-panel"]) $(id).hidden = true;
   refreshHomeChat();
   report(message);
   window.scrollTo(0, 0);
 }
+
+$("training-mode").onclick = () => {
+  showPlay();
+  const panel = $("training-panel");
+  panel.hidden = false;
+  try {
+    stopTraining = mountTraining(panel, chosen);
+  } catch {
+    goHome("戦国修練を開始できませんでした。");
+  }
+};
 
 function showOptions(target, scroll = true) {
   for (const mode of ["cpu", "friend"]) {
@@ -228,6 +251,9 @@ function acceptState(next) {
     pressedAt = null;
     $("timing-result").textContent = "";
     delete $("timing-result").dataset.grade;
+    for (const [side, fighter] of fighters.entries()) {
+      $("skill-trigger-" + side).textContent = next.openingSkills?.[side] ? fighter.skillName + " 発動" : "";
+    }
     if (online && !local) $("lobby-status").textContent = "対戦中";
   }
   const phaseChanged = state.phase !== lastPhase;
@@ -246,9 +272,14 @@ function acceptState(next) {
   $("turn-count").textContent = local?.kind === "tutorial" ? "練習 " + turn.number : "ターン " + turn.number + " / " + MAX_TURNS;
   $("turn-label").textContent = turn.attacker === playerSide ? "攻撃" : "防御";
   $("battle").dataset.role = turn.attacker === playerSide ? "attack" : "defend";
-  const ultimate = $("strike-picker").querySelector('[data-strike="ultimate"]');
+  const ultimate = $("ultimate-action");
+  const armed = turn.attacker === playerSide && turn.strike === "ultimate" && state.phase === "turn";
   ultimate.title = fighters[playerSide].ultimateName + " · " + ULTIMATES[fighters[playerSide].ultimate].text;
-  for (const button of $("strike-picker").children) button.setAttribute("aria-pressed", String(button.dataset.strike === turn.strike));
+  ultimate.setAttribute("aria-pressed", String(armed));
+  ultimate.dataset.ready = String(state.charge[playerSide] === 100);
+  $("ultimate-button-info").textContent = armed ? fighters[playerSide].ultimateName + " 準備中"
+    : state.charge[playerSide] === 100 ? (turn.attacker === playerSide ? fighters[playerSide].ultimateName : "次の攻撃で使える")
+    : "ゲージ " + state.charge[playerSide] + "%";
   const windows = hitWindows(fighters[playerSide], turn.attacker === playerSide, turn.strike, local?.kind === "tutorial");
   const track = $("timing-track").style;
   track.setProperty("--aim", turn.target * 100 + "%");
@@ -259,7 +290,7 @@ function acceptState(next) {
 }
 
 function showImpact() {
-  const { attacker, strike, damage, grades, accuracy, offsets, healing } = state.result;
+  const { attacker, strike, damage, grades, accuracy, offsets, healing, skillActivated } = state.result;
   const grade = grades[playerSide];
   $("timing-result").dataset.grade = grade;
   $("timing-result").textContent = offsets[playerSide] === null ? "MISS · 入力なし"
@@ -270,6 +301,15 @@ function showImpact() {
   const recovery = healing[playerSide] ? " · 自分の体力 +" + healing[playerSide] : "";
   $("impact-damage").textContent = (damage ? "−" + damage + " HP" : "ダメージなし") + recovery;
   $("impact").dataset.hit = String(damage > 0);
+  for (const [side, fighter] of fighters.entries()) {
+    $("skill-trigger-" + side).textContent = skillActivated[side] ? fighter.skillName + " 発動" : "";
+  }
+  if (strike === "ultimate" && offsets[attacker] !== null) {
+    const move = ULTIMATES[fighters[attacker].ultimate];
+    $("ultimate-caster").textContent = fighters[attacker].name;
+    $("ultimate-title").textContent = fighters[attacker].ultimateName;
+    $("ultimate-cut-in").style.setProperty("--ultimate-hue", "#" + move.color.toString(16).padStart(6, "0"));
+  }
   if (local?.kind !== "tutorial") return;
   if (grade > 0) local.learned[attacker === 0 ? 0 : 1] = true;
   $("lesson-progress").textContent = local.learned.every(Boolean)
@@ -321,7 +361,10 @@ function tap() {
   }
 }
 
-for (const button of $("strike-picker").children) button.onclick = () => setStrike(button.dataset.strike);
+function toggleUltimate() {
+  setStrike(state?.turn.strike === "ultimate" ? "slash" : "ultimate");
+}
+$("ultimate-action").onclick = toggleUltimate;
 $("timing-action").onclick = tap;
 $("timing-action").addEventListener("pointerdown", event => {
   if (event.button === 0) tap();
@@ -332,9 +375,7 @@ window.addEventListener("keydown", event => {
     event.preventDefault();
     tap();
   }
-  if (event.code === "Digit1") setStrike("slash");
-  if (event.code === "Digit2") setStrike("heavy");
-  if (event.code === "Digit3") setStrike("ultimate");
+  if (event.code === "Digit3") toggleUltimate();
 });
 $("start-cpu").onclick = () => startLocal("cpu");
 $("tutorial-mode").onclick = $("restart-lesson").onclick = () => startLocal("tutorial");
@@ -540,19 +581,20 @@ function paintTiming(now) {
   const label = attacking ? "攻撃" : "防御";
   if ($("timing-action-label").textContent !== label) $("timing-action-label").textContent = label;
   action.disabled = !able;
-  $("strike-picker").hidden = !attacking || phase === "finished";
-  for (const button of $("strike-picker").children) {
-    button.disabled = !prep || now < turn.readyAt || (button.dataset.strike === "ultimate" && state.charge[playerSide] < 100);
-  }
+  $("ultimate-action").disabled = !attacking || !prep || now < turn.readyAt || state.charge[playerSide] < 100;
   const progress = Math.max(0, Math.min(1, ((pressedAt ?? now) - turn.startAt) / WINDOW_MS));
   $("timing-track").style.setProperty("--position", progress * 100 + "%");
   $("timing-track").dataset.running = String(!prep && phase === "turn" && now < turn.endAt);
   $("timing-deck").dataset.phase = phase;
-  $("impact").hidden = phase !== "result";
+  const cutIn = phase === "result" && state.result.strike === "ultimate" &&
+    state.result.offsets[state.result.attacker] !== null && timeNow() - state.result.at < 790;
+  $("ultimate-cut-in").hidden = !cutIn;
+  $("impact").hidden = phase !== "result" || cutIn;
   const instruction = phase === "finished" ? "対戦終了"
     : phase === "result" ? (attacking ? "攻撃の結果" : "防御の結果")
     : now < turn.readyAt ? "構え"
-    : prep ? attacking ? (state.charge[playerSide] === 100 ? "必殺技が使える！" : "攻撃の技を選ぶ") : "防御の準備"
+    : prep ? attacking ? (turn.strike === "ultimate" ? "必殺技を構えた。次はタイミング入力"
+      : state.charge[playerSide] === 100 ? "必殺技を選べるよ" : "斬撃の準備") : "防御の準備"
     : pressedAt !== null ? "判定を待っています"
     : now >= turn.endAt ? "入力終了"
     : "白い印が金色の中心に重なったら " + label + "！";

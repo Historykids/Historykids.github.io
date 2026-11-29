@@ -3,9 +3,10 @@ import { DatabaseSync } from "node:sqlite";
 import { arcadeChatText, CHAT_GROUPS } from "../assets/ui/arcade-chat-rules.mjs";
 import {
   BATTLE_PROTOCOL, MAX_TURNS, WINDOW_MS, advanceBattle, battleSnapshot, chooseStrike,
-  cpuTurn, createBattle, hitAccuracy, hitWindows, submitTap
+  cpuTurn, createBattle, hitAccuracy, hitWindows, submitTap, survivalDifficulty
 } from "../assets/ui/busho-pvp-rules.mjs";
 import { DEFAULT_CUSTOM, PARTS, ROSTER, SKILLS, STYLES, ULTIMATES, validFighter } from "../assets/ui/busho-pvp-fighters.mjs";
+import { TRAINING_DURATION, advanceTraining, createTraining, requiredXP, selectUpgrade, warriorRank } from "../assets/ui/busho-training-rules.mjs";
 import { ArcadeHomeChat, BushoPvp, arcadeRequest } from "../server/ranking-api/arcade-sockets.mjs";
 
 class TestSocket {
@@ -43,9 +44,10 @@ function play({ guard, strike = "slash", offset = 0 } = {}) {
   const battle = createBattle(ROSTER.slice(0, 2), 1000, { random: () => .5 });
   const turn = battle.turn;
   assert(chooseStrike(battle, 0, 1, strike, turn.readyAt));
-  assert(!chooseStrike(battle, 1, 1, "heavy", turn.readyAt));
+  assert(!chooseStrike(battle, 1, 1, "slash", turn.readyAt));
+  assert(!chooseStrike(battle, 0, 1, "heavy", turn.readyAt));
   assert(!chooseStrike(battle, 0, 1, "invalid", turn.readyAt));
-  assert(!chooseStrike(battle, 0, 1, "heavy", turn.startAt));
+  assert(!chooseStrike(battle, 0, 1, "slash", turn.startAt));
   assert(!submitTap(battle, 0, 1, turn.startAt - 1));
   assert(!submitTap(battle, 0, 0, targetAt(turn)));
   assert(submitTap(battle, 0, 1, targetAt(turn) + offset));
@@ -59,10 +61,10 @@ function play({ guard, strike = "slash", offset = 0 } = {}) {
 }
 
 assert.equal(play().result.damage, 32);
+assert.equal(play().result.skillActivated[0], true);
+assert.equal(play({ offset: 160 }).result.skillActivated[0], false);
 assert.equal(play({ guard: 0 }).result.damage, 0);
 assert.equal(play({ guard: 134 }).result.damage, 14);
-assert.equal(play({ strike: "heavy" }).result.damage, 49);
-assert.equal(play({ strike: "heavy", offset: 160 }).result.damage, 0);
 assert.equal(play({ offset: 160 }).result.damage, 12);
 assert.equal(play({ offset: -160 }).result.damage, play({ offset: 160 }).result.damage);
 const curve = [0, 35, 77, 109, 140, 185, 214].map(offset => play({ offset }).result.damage);
@@ -80,6 +82,16 @@ advanceBattle(special, special.turn.endAt);
 assert(special.result.damage > 0, "Oda's ultimate partially pierces perfect defense");
 assert.equal(special.charge[0], 0);
 assert(special.charge[1] > 0);
+assert(special.nextAt - special.result.at > 2000);
+const fullyCharged = createBattle([ROSTER[0], ROSTER[1]], 100, { carry: { hp: 110, charge: 100 } });
+assert(fullyCharged.turn.startAt - fullyCharged.turn.readyAt > 2000);
+const guards = createBattle([ROSTER[0], ROSTER.find(fighter => fighter.id === "ieyasu")], 100);
+submitTap(guards, 0, 1, targetAt(guards.turn));
+advanceBattle(guards, guards.turn.endAt);
+assert.equal(guards.result.damage, 28);
+assert.equal(guards.result.skillActivated[1], true);
+assert(survivalDifficulty(0) > 2);
+assert(Array.from({ length: 16 }, (_, i) => i).every(i => survivalDifficulty(i + 1) > survivalDifficulty(i)));
 const gains = ROSTER.slice(0, 3).map(fighter => {
   const next = createBattle([fighter, ROSTER[4]], 100);
   submitTap(next, 0, 1, targetAt(next.turn));
@@ -173,7 +185,10 @@ attacker.socket.receive("ping", { probe: 1 });
 assert.equal(attacker.socket.last("pong").time, now);
 now = shared.readyAt;
 attacker.socket.receive("strike", { id: duel.id, turn: 1, strike: "heavy" });
-assert.equal(defender.socket.last("state").state.turn.strike, "heavy");
+assert.equal(defender.socket.last("state"), undefined);
+duel.battle.charge[shared.attacker] = 100;
+attacker.socket.receive("strike", { id: duel.id, turn: 1, strike: "ultimate" });
+assert.equal(defender.socket.last("state").state.turn.strike, "ultimate");
 now = targetAt(shared);
 attacker.socket.receive("tap", { id: duel.id + 1, turn: 1 });
 assert.equal(attacker.socket.last("tapped"), undefined);
@@ -184,6 +199,7 @@ now = shared.endAt;
 rooms.tick();
 assert.equal(host.socket.last("state").state.result.grades[shared.attacker], 2);
 assert(host.socket.last("state").state.result.damage >= 40);
+assert.equal(host.socket.last("state").state.charge[shared.attacker], 0);
 assert(!("taps" in host.socket.last("state").state.turn));
 friend.socket.close();
 rooms.tick();
@@ -252,4 +268,35 @@ assert.equal((await arcadeRequest(request("/play/chat/touge"), env, reply)).stat
 assert.equal((await arcadeRequest(request("/play/chat/touge", { Origin: "https://other.invalid" }), env, reply)).status, 403);
 assert.equal((await arcadeRequest(request("/play/chat/touge/private"), env, reply)).status, 404);
 assert.equal((await arcadeRequest(request("/play/busho/tournament"), env, reply)).status, 404);
-console.log("Busho PvP: timing windows, alternating turns, CPU, chat, friend rooms and matchmaking passed");
+const view = { width: 640, height: 420 };
+const noMove = { x: 0, y: 0 };
+const drill = createTraining(ROSTER[0], 1, () => .5);
+drill.spawn = 20;
+drill.enemies.push({ x: drill.player.x + 42, y: drill.player.y, kind: "foot", hp: 15, hurt: 0 });
+for (let i = 0; i < 30; i++) advanceTraining(drill, .03, noMove, view);
+assert.equal(drill.kills, 1);
+assert.equal(drill.earned, 2);
+assert.equal(drill.xp, 2);
+drill.xp = requiredXP(drill.lv);
+advanceTraining(drill, .03, noMove, view);
+assert.equal(drill.status, "upgrade");
+assert.equal(drill.offers.length, 3);
+assert(!selectUpgrade(drill, "unknown"));
+const learned = drill.offers[0];
+assert(selectUpgrade(drill, learned));
+assert.equal(drill.active[learned], 1);
+const oldX = drill.player.x;
+advanceTraining(drill, .03, { x: 1, y: 0 }, view);
+assert(drill.player.x > oldX);
+drill.time = 59.99;
+advanceTraining(drill, .03, noMove, view);
+assert(drill.enemies.some(enemy => enemy.kind === "banner"));
+drill.time = TRAINING_DURATION - .01;
+advanceTraining(drill, .03, noMove, view);
+assert.equal(drill.status, "victory");
+assert(drill.earned >= 100);
+assert.equal(warriorRank(56).level, 2);
+assert.equal(warriorRank(100000).level, 25);
+const veteran = createTraining(ROSTER[0], 2);
+assert(veteran.player.maxHP > drill.player.maxHP && veteran.power > drill.power);
+console.log("Busho PvP: passive triggers, ultimate, stronger survival, auto-attacks, upgrades and warrior XP passed");

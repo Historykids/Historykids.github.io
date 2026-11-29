@@ -2,7 +2,7 @@ import { ROSTER, validFighter } from "../../assets/ui/busho-pvp-fighters.mjs";
 import { arcadeChatText, CHAT_COOLDOWN, CHAT_HISTORY_MS, CHAT_LIMIT, playerName } from "../../assets/ui/arcade-chat-rules.mjs";
 import {
   BATTLE_PROTOCOL, FRIEND_CODE, RUN_TOKEN, advanceBattle, battleSnapshot, chooseStrike,
-  cpuTurn, createBattle, finishBattle, submitTap
+  cpuTurn, createBattle, finishBattle, submitTap, survivalDifficulty
 } from "../../assets/ui/busho-pvp-rules.mjs";
 
 const ORIGIN = "https://historykids.github.io";
@@ -378,7 +378,7 @@ export class BushoPvp extends SocketGroup {
     for (const duel of this.duels) {
       const { players, battle } = duel;
       const live = players.map(peer => this.peers.has(peer));
-      if (duel.survival && live[0]) cpuTurn(battle, now, Math.min(3.2, (players[0].run.wins + 1) * .60));
+      if (duel.survival && live[0]) cpuTurn(battle, now, survivalDifficulty(players[0].run.wins));
       if (!live.every(Boolean)) finishBattle(battle, live[0] === live[1] ? null : live[0] ? 0 : 1, "left");
       else if (!advanceBattle(battle, now)) continue;
       if (battle.phase === "finished") {

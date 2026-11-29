@@ -8,10 +8,10 @@
   <title>3D武将PVP｜歴史キッズ</title>
   <link rel="canonical" href="https://historykids.github.io/busho-pvp.html">
   <link rel="icon" href="./favicon.ico">
-  <link rel="stylesheet" href="./assets/ui/busho-pvp.css?v=3">
+  <link rel="stylesheet" href="./assets/ui/busho-pvp.css?v=4">
   <link rel="stylesheet" href="./assets/ui/arcade-chat.css?v=1">
   <script src="./assets/ui/ranking-config.js"></script>
-  <script type="module" src="./assets/ui/busho-pvp.mjs?v=3"></script>
+  <script type="module" src="./assets/ui/busho-pvp.mjs?v=4"></script>
 </head>
 <body>
   <header class="busho-top">
@@ -69,6 +69,14 @@
               <span class="mode-content"><strong>オンライン対戦</strong><small>相手を探す間はCPUと練習できる</small></span>
               <span class="mode-arrow" aria-hidden="true">›</span>
             </button>
+            <div class="survival-card">
+              <button class="mode-card" id="survival-mode" type="button">
+                <span class="mode-mark" aria-hidden="true">連</span>
+                <span class="mode-content"><strong>連勝チャレンジ</strong><small>残り体力を引き継いで何人倒せるか挑戦</small></span>
+                <span class="mode-arrow" aria-hidden="true">›</span>
+              </button>
+              <button id="show-leaderboard" type="button">ランキング</button>
+            </div>
             <button class="mode-card" id="tutorial-mode" type="button">
               <span class="mode-mark" aria-hidden="true">習</span>
               <span class="mode-content"><strong>チュートリアル</strong><small>攻撃と防御をためす</small></span>
@@ -86,8 +94,14 @@
                 <span id="fighter-style"></span>
                 <p id="fighter-current"></p>
                 <p id="fighter-skill"></p>
+                <p id="fighter-ultimate"></p>
               </div>
             </div>
+            <details class="fighter-abilities">
+              <summary>スキルと必殺技の効果を見る</summary>
+              <p id="fighter-skill-effect"></p>
+              <p id="fighter-ultimate-effect"></p>
+            </details>
             <div class="fighter-actions">
               <button id="choose-fighter" type="button">武将を選ぶ <span aria-hidden="true">›</span></button>
               <button id="edit-custom" type="button">自作武将を作る <span aria-hidden="true">＋</span></button>
@@ -125,11 +139,13 @@
             <div class="battle-player">
               <strong id="fighter-0"></strong><span id="name-0"></span>
               <progress id="hp-0" aria-label="左の武将の体力"></progress><small id="hp-value-0"></small>
+              <div class="charge-meter"><progress id="charge-0" max="100" aria-label="左の武将の必殺ゲージ"></progress><small id="charge-value-0"></small></div>
             </div>
-            <div class="battle-timer"><span id="turn-count"></span><b id="turn-label"></b></div>
+            <div class="battle-timer"><span id="streak-count" hidden></span><span id="turn-count"></span><b id="turn-label"></b></div>
             <div class="battle-player rival">
               <strong id="fighter-1"></strong><span id="name-1"></span>
               <progress id="hp-1" aria-label="右の武将の体力"></progress><small id="hp-value-1"></small>
+              <div class="charge-meter"><progress id="charge-1" max="100" aria-label="右の武将の必殺ゲージ"></progress><small id="charge-value-1"></small></div>
             </div>
           </div>
           <div class="impact" id="impact" aria-hidden="true" hidden><b id="impact-word"></b><span id="impact-damage"></span></div>
@@ -155,6 +171,7 @@
             <div class="strike-picker" id="strike-picker" aria-label="技を選ぶ">
               <button type="button" data-strike="slash" aria-pressed="true">斬撃 <kbd>1</kbd></button>
               <button type="button" data-strike="heavy" aria-pressed="false">大技 <kbd>2</kbd></button>
+              <button type="button" data-strike="ultimate" aria-pressed="false">必殺技 <kbd>3</kbd></button>
             </div>
           </div>
           <button type="button" class="primary timing-action" id="timing-action" disabled><span id="timing-action-label">タイミング入力</span><kbd>Space</kbd></button>
@@ -167,9 +184,9 @@
           <button id="restart-lesson" type="button">最初から</button>
         </div>
         <dl class="controls-guide">
-          <div><dt>攻撃ターン</dt><dd>動く白い印が金色の中央に重なったら「攻撃」をタップ。PCは <kbd>Space</kbd> でも押せるよ。</dd></div>
-          <div><dt>防御ターン</dt><dd>相手の攻撃に合わせて「防御」を押そう。PERFECTなら無傷、GOODならダメージを軽減。</dd></div>
-          <div><dt>技の選択</dt><dd>攻撃の準備中に斬撃か大技を選べる。大技は強力で、成功する範囲が狭くなるよ。</dd></div>
+          <div><dt>攻撃ターン</dt><dd>金色の帯はターンごとに動く。白い印が中心に近いほど強くなるよ。入力はタップか <kbd>Space</kbd>。</dd></div>
+          <div><dt>防御ターン</dt><dd>相手の攻撃に合わせて「防御」を押そう。ぴったりなら通常攻撃を無効化。防御を貫通する必殺技もあるよ。</dd></div>
+          <div><dt>技の選択</dt><dd>準備中に斬撃・大技を選べるよ。必殺ゲージが100％になったら、武将ごとの必殺技を選ぼう。</dd></div>
         </dl>
         <p>攻撃と防御を交互に行い、体力が先に0になった側が負け。12ターン続いたら残り体力の割合で決まるよ。</p>
       </section>
@@ -189,17 +206,53 @@
 
   <dialog id="custom-dialog" aria-labelledby="custom-title">
     <form id="custom-form">
-      <h2 id="custom-title">自分だけの武将</h2>
-      <label>武将名 <input id="custom-name" maxlength="14" required></label>
-      <label>戦い方 <select id="custom-style"></select></label>
-      <label>兜 <select id="custom-helmet"></select></label>
-      <fieldset class="color-palette">
-        <legend>よろいの色</legend>
-        <div id="custom-colors"></div>
-      </fieldset>
+      <h2 id="custom-title">自作武将</h2>
+      <div class="custom-layout">
+        <div class="custom-portrait">
+          <canvas id="custom-canvas" aria-label="自作武将の3Dプレビュー"></canvas>
+          <button type="button" id="custom-preview-view" aria-pressed="false">顔を拡大</button>
+        </div>
+        <div class="custom-editor">
+          <div class="custom-tabs" aria-label="編集する項目">
+            <button type="button" data-edit="equipment" aria-pressed="true">基本</button>
+            <button type="button" data-edit="parts" aria-pressed="false">顔・体</button>
+            <button type="button" data-edit="moves" aria-pressed="false">技</button>
+          </div>
+          <div class="custom-fields" id="edit-equipment">
+            <label>武将名 <input id="custom-name" maxlength="14"></label>
+            <label>戦い方 <select id="custom-style"></select></label>
+            <label>兜 <select id="custom-helmet"></select></label>
+            <fieldset class="color-palette"><legend>よろいの色</legend><div id="custom-colors"></div></fieldset>
+          </div>
+          <div class="custom-fields" id="edit-parts" hidden></div>
+          <div class="custom-fields" id="edit-moves" hidden>
+            <fieldset>
+              <legend>スキル</legend>
+              <label>効果 <select id="custom-skill"></select></label>
+              <p id="custom-skill-info"></p>
+              <label>名前 <input id="custom-skill-name" maxlength="14"></label>
+            </fieldset>
+            <fieldset>
+              <legend>必殺技</legend>
+              <label>効果 <select id="custom-ultimate"></select></label>
+              <p id="custom-ultimate-info"></p>
+              <label>名前 <input id="custom-ultimate-name" maxlength="14"></label>
+            </fieldset>
+          </div>
+        </div>
+      </div>
       <p id="custom-error" role="status"></p>
       <div class="dialog-actions"><button id="close-custom" type="button">戻る</button><button class="primary" type="submit">保存して使う</button></div>
     </form>
+  </dialog>
+
+  <dialog id="leaderboard-dialog" aria-labelledby="leaderboard-title">
+    <div class="dialog-heading">
+      <h2 id="leaderboard-title">連勝ランキング</h2>
+      <form method="dialog"><button type="submit" class="dialog-close" aria-label="閉じる">×</button></form>
+    </div>
+    <p id="leaderboard-status" role="status"></p>
+    <ol id="leaderboard-entries" class="leaderboard-entries" aria-label="連勝ランキング"></ol>
   </dialog>
 
   <dialog id="name-dialog" aria-labelledby="name-title">

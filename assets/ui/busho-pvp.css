@@ -337,3 +337,47 @@ dialog input, dialog select { max-width: 100%; }
   .mode-card, .battle-player progress::-webkit-progress-value { transition: none; }
   .impact { animation: none; }
 }
+
+.survival-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+#show-leaderboard { color: var(--gold-bright); font-size: .77rem; align-self: stretch; }
+#fighter-ultimate { color: var(--gold-bright); font-size: .8rem; margin-top: 3px; }
+.charge-meter { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; }
+.charge-meter small { color: var(--gold-bright); text-shadow: 0 1px 5px #100d12; white-space: nowrap; }
+.charge-meter progress { height: 5px; border: 0; }
+.battle-player .charge-meter progress::-webkit-progress-value { background: linear-gradient(90deg, #8a5e39, #ffd28a); }
+.battle-player .charge-meter progress::-moz-progress-bar { background: linear-gradient(90deg, #8a5e39, #ffd28a); }
+.charge-meter progress[data-full="true"] { box-shadow: 0 0 10px #ffc77aac; }
+.battle-player.rival .charge-meter { grid-template-columns: auto minmax(0, 1fr); }
+.battle-player.rival .charge-meter progress { order: 2; }
+#streak-count { color: var(--gold-bright); font-size: .76rem; }
+.strike-picker button[data-strike="ultimate"]:not(:disabled) { border-color: #eaba7d; box-shadow: inset 0 0 12px #ad752040; }
+#timing-result { white-space: nowrap; }
+#custom-dialog { width: min(795px, calc(100% - 24px)); }
+.custom-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 13px; align-items: start; }
+.custom-portrait { overflow: hidden; border: 1px solid var(--line); border-radius: 7px; background: #29202b; }
+#custom-canvas { display: block; width: 100%; height: 310px; }
+.custom-editor { min-width: 0; }
+.custom-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; margin-bottom: 10px; }
+.custom-tabs button[aria-pressed="true"] { border-color: var(--gold); background: #51332a; color: var(--gold-bright); }
+.custom-fields, .custom-fields fieldset { display: grid; gap: 8px; }
+.custom-fields fieldset { min-width: 0; margin: 0; padding: 8px; border: 1px solid var(--line); border-radius: 6px; }
+.custom-fields label { gap: 3px 8px; font-size: .83rem; }
+.custom-fields input[type="range"] { min-height: 30px; width: min(60%, 180px); padding: 0; accent-color: var(--gold); }
+.custom-fields select { max-width: 76%; }
+#custom-error:empty { display: none; }
+.leaderboard-entries { display: grid; gap: 4px; margin: 10px 0 0; padding: 0; list-style: none; }
+.leaderboard-entries li { display: grid; grid-template-columns: 40px minmax(0, 1fr) minmax(0, .8fr) auto; align-items: center; gap: 7px; padding: 8px; background: var(--surface); border-radius: 5px; overflow-wrap: anywhere; }
+.leaderboard-entries li b, .leaderboard-entries li strong { color: var(--gold-bright); }
+.leaderboard-entries small { color: var(--muted); }
+@media (max-width: 600px) {
+  .custom-layout { grid-template-columns: minmax(0, 1fr); }
+  #custom-canvas { height: 185px; }
+  .charge-meter { gap: 3px; }
+  .charge-meter small { font-size: .61rem; }
+  .strike-picker button { white-space: nowrap; padding-inline: 5px; }
+}
+.fighter-abilities { padding: 7px 11px 0; color: var(--muted); font-size: .76rem; }
+.fighter-abilities summary { cursor: pointer; padding-block: 4px; color: var(--gold-bright); }
+.fighter-abilities p { margin: 5px 0; line-height: 1.55; }
+.custom-portrait { position: relative; }
+#custom-preview-view { position: absolute; right: 8px; bottom: 8px; min-height: 36px; padding: 4px 8px; background: #211922e8; font-size: .77rem; }

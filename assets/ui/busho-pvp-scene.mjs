@@ -1,5 +1,5 @@
 import * as THREE from "../vendor/three.module.js";
-import { COLORS } from "./busho-pvp-rules.mjs?v=2";
+import { COLORS, HAIR_COLORS, SKIN_COLORS, ULTIMATES } from "./busho-pvp-fighters.mjs?v=4";
 
 function material(color, extra = {}) {
   return new THREE.MeshStandardMaterial({ color, roughness: 0.79, ...extra });
@@ -8,7 +8,6 @@ function material(color, extra = {}) {
 const armorBlack = material(0x29242b, { metalness: 0.48, roughness: 0.37 });
 const armorTrim = material(0xe4ad5a, { metalness: 0.55, roughness: 0.27 });
 const blade = material(0xd8e8f6, { metalness: 0.4, roughness: 0.26 });
-const skin = material(0xc88f69);
 const cloth = material(0x24212c);
 const wood = material(0x392827);
 const roof = material(0x1d2735);
@@ -71,35 +70,69 @@ function fighterModel(scene, fighter, side) {
   const armor = material(COLORS[fighter.color], { metalness: 0.28, roughness: 0.34 });
   const sideColor = side ? 0xff8d83 : 0x70dbff;
 
-  box(model, armorBlack, 0, 1.6, 0, 0.82, 0.79, 0.51);
+  const { parts } = fighter;
+  const skin = material(SKIN_COLORS[parts.skin]);
+  const hair = material(HAIR_COLORS[parts.hairColor]);
+  const shoulders = parts.shoulders / 100;
+  const lengthScale = parts.torso / 100;
+  const hip = 1.12 * parts.legs / 100;
+  model.scale.setScalar(parts.height / 100);
+  const torso = new THREE.Group();
+  torso.position.y = hip - 1.12 * lengthScale;
+  torso.scale.set(shoulders, lengthScale, 1);
+  model.add(torso);
+  box(torso, armorBlack, 0, 1.6, 0, 0.82, 0.79, 0.51);
   for (let row = 0; row < 5; row++) {
     const y = 1.32 + row * 0.116;
-    box(model, armor, 0, y, 0.27, 0.82 - row * 0.028, 0.105, 0.15);
-    for (const stud of [-0.30, -0.14, 0.14, 0.30]) box(model, armorTrim, stud, y, 0.353, 0.028, 0.033, 0.018);
-    box(model, armorBlack, 0, y - 0.041, 0.35, 0.72, 0.02, 0.016);
-    box(model, armor, 0, 1.34 + row * 0.13, -0.27, 0.78, 0.11, 0.12);
+    box(torso, armor, 0, y, 0.27, 0.82 - row * 0.028, 0.105, 0.15);
+    for (const stud of [-0.30, -0.14, 0.14, 0.30]) box(torso, armorTrim, stud, y, 0.353, 0.028, 0.033, 0.018);
+    box(torso, armorBlack, 0, y - 0.041, 0.35, 0.72, 0.02, 0.016);
+    box(torso, armor, 0, 1.34 + row * 0.13, -0.27, 0.78, 0.11, 0.12);
   }
-  box(model, armorTrim, 0, 1.22, 0.26, 0.83, 0.09, 0.17);
-  mesh(model, new THREE.SphereGeometry(0.32, 14, 10), skin, 0, 2.06, 0.04).scale.set(1, 0.98, 0.91);
-  const crown = mesh(model, new THREE.SphereGeometry(0.414, 22, 14, 0, Math.PI * 2, 0, Math.PI / 2), armorBlack, 0, 2.23, 0);
-  crown.scale.set(1, 0.72, 0.97);
+  box(torso, armorTrim, 0, 1.22, 0.26, 0.83, 0.09, 0.17);
+  const head = new THREE.Group();
+  head.position.y = hip - 1.12 + (lengthScale - 1) * .87;
+  head.scale.x = parts.face / 100;
+  model.add(head);
+  mesh(head, new THREE.SphereGeometry(.32, 16, 12), skin, 0, 2.06, .04).scale.set(1, 1.08, .91);
+  cylinder(head, skin, 0, 1.88, 0, .125, .15, .22);
   for (const sign of [-1, 1]) {
-    box(model, armorTrim, sign * 0.14, 2.24, 0.39, 0.13, 0.027, 0.039).rotation.z = sign * 0.1;
-    box(model, cloth, sign * 0.111, 2.117, 0.317, 0.065, 0.018, 0.021);
-    box(model, armor, sign * 0.351, 2.06, 0.023, 0.12, 0.29, 0.56).rotation.z = sign * 0.22;
-    box(model, armorTrim, sign * 0.37, 2.12, 0.29, 0.05, 0.10, 0.045);
+    mesh(head, new THREE.SphereGeometry(.06, 8, 8), skin, sign * .29, 2.06, .104).scale.y = 1.28;
+    const size = parts.eyes / 100;
+    box(head, cloth, sign * .111, 2.12, .319, .082 * size, .036 * size, .026).rotation.z = sign * .09;
+    box(head, hair, sign * .111, 2.174, .312, .088, .019, .023).rotation.z = sign * .13;
   }
-  cylinder(model, armor, 0, 2.13, -0.02, 0.41, 0.46, 0.11);
-  box(model, armorBlack, 0, 1.98, 0.3, 0.43, 0.16, 0.1);
-  if (fighter.id === "masamune") box(model, armorBlack, -0.13, 2.11, 0.32, 0.17, 0.13, 0.044);
-  crest(model, fighter.helmet);
+  const nose = mesh(head, new THREE.SphereGeometry(.064, 12, 8), skin, 0, 2.057, .315 + .028 * parts.nose / 100);
+  nose.scale.set(.66, 1.1, .79 * parts.nose / 100);
+  box(head, hair, 0, 1.982, .31, .09, .012, .015);
+  if (parts.hair !== 3) {
+    const top = mesh(head, new THREE.SphereGeometry(.31, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), hair, 0, 2.186, .028);
+    top.scale.set(1, .73, .97);
+    if (parts.hair === 1 || parts.hair === 2) {
+      mesh(head, new THREE.SphereGeometry(.13, 12, 8), hair, 0, parts.hair === 2 ? 2.43 : 2.22, -.17).scale.y = parts.hair === 1 ? 1.64 : .70;
+    }
+  }
+  if (fighter.helmet !== "none") {
+    const crown = mesh(head, new THREE.SphereGeometry(.414, 22, 14, 0, Math.PI * 2, 0, Math.PI / 2), armorBlack, 0, 2.23, 0);
+    crown.scale.set(1, .72, .97);
+    for (const sign of [-1, 1]) {
+      box(head, armorTrim, sign * .14, 2.24, .39, .13, .027, .039).rotation.z = sign * .1;
+      box(head, armor, sign * .351, 2.06, .023, .12, .29, .56).rotation.z = sign * .22;
+      box(head, armorTrim, sign * .37, 2.12, .29, .05, .10, .045);
+    }
+    cylinder(head, armor, 0, 2.13, -.02, .41, .46, .11);
+    if (fighter.id !== "custom") box(head, armorBlack, 0, 1.98, .3, .43, .16, .1);
+    crest(head, fighter.helmet);
+  }
+  if (fighter.id === "masamune") box(head, armorBlack, -.13, 2.11, .32, .17, .13, .044);
 
   const arms = [], legs = [];
   for (const sign of [-1, 1]) {
-    const skirt = box(model, armor, sign * 0.33, 1.05, 0.19, 0.31, 0.43, 0.36);
+    const skirt = box(model, armor, sign * 0.33 * shoulders, hip - .07, 0.19, 0.31, 0.43, 0.36);
     skirt.rotation.z = sign * 0.13;
     const arm = new THREE.Group();
-    arm.position.set(sign * 0.54, 1.86, 0);
+    arm.position.set(sign * .54 * shoulders, hip + .74 * lengthScale, 0);
+    arm.scale.y = parts.arms / 100;
     model.add(arm);
     box(arm, cloth, 0, -0.3, 0, 0.22, 0.59, 0.28);
     for (let row = 0; row < 4; row++) {
@@ -112,7 +145,8 @@ function fighterModel(scene, fighter, side) {
     arms.push(arm);
 
     const leg = new THREE.Group();
-    leg.position.set(sign * 0.23, 1.12, 0);
+    leg.position.set(sign * .23 * shoulders, hip, 0);
+    leg.scale.y = parts.legs / 100;
     model.add(leg);
     box(leg, cloth, 0, -0.26, 0, 0.29, 0.53, 0.31);
     box(leg, armorBlack, 0, -0.74, 0.02, 0.26, 0.44, 0.28);
@@ -142,7 +176,7 @@ function fighterModel(scene, fighter, side) {
     color: sideColor, side: THREE.DoubleSide, transparent: true, opacity: 0, depthWrite: false
   }), 0, 1.12, 0, false);
   swing.rotation.x = Math.PI / 2;
-  return { root, model, arms, legs, armor, swing, sideColor, weapon };
+  return { root, model, arms, legs, armor, skin, hair, swing, sideColor, weapon, move: ULTIMATES[fighter.ultimate] };
 }
 
 function skyTexture() {
@@ -313,7 +347,7 @@ function particles(scene) {
   const sparks = new THREE.Points(geometry.clone(), new THREE.PointsMaterial({ color: 0xffd689, size: .096, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
   sparks.frustumCulled = false;
   scene.add(sparks);
-  return (time, contact, defender, heavy, blocked) => {
+  return (time, contact, defender, heavy, blocked, specialColor) => {
     const frame = (time % 60000) / 1000;
     const burst = sparks.geometry.attributes.position;
     seeds.forEach(([x, z, fly], i) => {
@@ -325,7 +359,7 @@ function particles(scene) {
     });
     motesPosition.needsUpdate = true;
     burst.needsUpdate = true;
-    sparks.material.color.setHex(blocked ? 0xc6efff : 0xffbd72);
+    sparks.material.color.setHex(blocked ? 0xc6efff : specialColor ?? 0xffbd72);
     sparks.material.opacity = contact > 0 ? Math.max(0, 1 - contact * 1.47) : 0;
   };
 }
@@ -333,7 +367,7 @@ function particles(scene) {
 const clamp = value => Math.max(0, Math.min(1, value));
 function smooth(value) { const t = clamp(value); return t * t * (3 - 2 * t); }
 
-export function createBushoScene(canvas, { hero = false } = {}) {
+export function createBushoScene(canvas, { hero = false, builder = false } = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.65));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -373,10 +407,12 @@ export function createBushoScene(canvas, { hero = false } = {}) {
   resize();
 
   function setFighters(fighters) {
-    for (const { root, armor, swing } of models) {
+    for (const { root, armor, skin, hair, swing } of models) {
       stage.remove(root);
       root.traverse(object => { if (object.isMesh) object.geometry.dispose(); });
       armor.dispose();
+      skin.dispose();
+      hair.dispose();
       swing.material.dispose();
     }
     models = fighters.map((fighter, i) => fighterModel(stage, fighter, i));
@@ -387,8 +423,9 @@ export function createBushoScene(canvas, { hero = false } = {}) {
     const turn = state.turn;
     const result = state.phase === "result" ? state.result : null;
     const elapsed = result ? Math.max(0, (time - result.at) / 1000) : state.phase === "finished" ? 1 : 0;
-    const blocked = result?.grades[1 - result.attacker] === 2;
-    const heavy = result?.strike === "heavy";
+    const blocked = result?.grades[1 - result.attacker] === 2 && !result.damage;
+    const special = result?.strike === "ultimate" ? models[result.attacker].move : null;
+    const heavy = special || result?.strike === "heavy";
     const beat = result ? smooth(elapsed / .16) * (1 - smooth((elapsed - .48) / .48)) : 0;
     const cut = result ? smooth((elapsed - .09) / .10) * (1 - smooth((elapsed - .19) / .21)) : 0;
     const hit = result?.grades[result.attacker] > 0;
@@ -397,7 +434,13 @@ export function createBushoScene(canvas, { hero = false } = {}) {
     const mobile = camera.aspect < 1.33;
     const wide = Math.max(1, 1.40 / camera.aspect);
     const kick = reduced ? 0 : Math.sin(elapsed * 71) * cut * (result?.damage > 0 ? .08 : .019);
-    if (hero) {
+    if (builder && state.face) {
+      camera.position.set(.12, state.headAt + .15, 1.56 * wide);
+      camera.lookAt(0, state.headAt + .12, 0);
+    } else if (builder) {
+      camera.position.set(.16, 2.26, 5.24 * wide);
+      camera.lookAt(0, 1.56, 0);
+    } else if (hero) {
       camera.position.set(-2.72, 2.33, 4.18 * wide);
       camera.lookAt(-2.25, 1.72, 0);
     } else {
@@ -409,8 +452,8 @@ export function createBushoScene(canvas, { hero = false } = {}) {
       const attacking = side === turn.attacker;
       const breath = reduced ? 0 : Math.sin(time / 430 + side);
       const approach = attacking ? beat * (hit ? 1.09 : .78) : result ? cut * (blocked ? .04 : .37) : 0;
-      root.position.set(hero ? -.62 : sign * (2.02 - (attacking ? approach : -approach)), 0, 0);
-      root.rotation.y = hero && side === 0 ? -.44 : -sign * (Math.PI / 2 - .36);
+      root.position.set(builder ? 0 : hero ? -.62 : sign * (2.02 - (attacking ? approach : -approach)), 0, 0);
+      root.rotation.y = hero && side === 0 ? (builder ? -.17 : -.44) : -sign * (Math.PI / 2 - .36);
       model.position.y = -beat * .072 + breath * .015;
       model.rotation.x = attacking ? -.08 * charge + beat * .32 : -.10 * charge - cut * .23;
       model.rotation.z = state.hp[side] === 0 ? sign * (.18 + .73 * smooth((elapsed - .27) / .42)) : 0;
@@ -422,21 +465,23 @@ export function createBushoScene(canvas, { hero = false } = {}) {
       weapon.rotation.x = attacking ? 1.08 + cut * .58 : Math.PI * .58;
       swing.visible = attacking && !!result && cut > .05;
       if (swing.visible) {
-        swing.scale.setScalar(heavy ? 1.43 : 1.03);
+        swing.scale.setScalar(special ? 1.72 : heavy ? 1.43 : 1.03);
         swing.rotation.set(1.02 + cut * .43, .12, -.85 + cut);
-        swing.material.color.setHex(blocked ? 0xbbedff : heavy ? 0xffc178 : 0xf8e1bb);
+        swing.material.color.setHex(blocked ? 0xbbedff : special?.color ?? (heavy ? 0xffc178 : 0xf8e1bb));
         swing.material.opacity = cut * (blocked ? .51 : .63);
       }
       armor.emissive.setHex(attacking ? heavy ? 0x873011 : sideColor : blocked ? 0x4a8dc3 : 0xff733f);
       armor.emissiveIntensity = attacking ? .018 + cut * .28 : cut * .32;
     });
-    effects(time, hit ? elapsed : 0, -focus, heavy, blocked);
+    effects(time, hit ? elapsed : 0, -focus, heavy, blocked, special?.color);
     renderer.render(stage, camera);
   }
 
-  function setPreview(fighter) {
+  function setPreview(fighter, face = false) {
     setFighters([fighter]);
-    preview = { turn: { attacker: 0, readyAt: -500 }, phase: "turn", hp: [1, 1] };
+    const { parts } = fighter;
+    const headAt = (2.06 + 1.12 * (parts.legs / 100 - 1) + .87 * (parts.torso / 100 - 1)) * parts.height / 100;
+    preview = { turn: { attacker: 0, readyAt: -500 }, phase: "turn", hp: [1, 1], face, headAt };
     draw(preview, 0);
   }
 

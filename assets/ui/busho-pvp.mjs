@@ -1,10 +1,11 @@
 import { arcadeSocket, connectHomeChat, createArcadeChat } from "./arcade-chat.mjs?v=2";
 import { playerName } from "./arcade-chat-rules.mjs?v=2";
 import {
-  BATTLE_PROTOCOL, COLORS, DEFAULT_CUSTOM, FRIEND_CODE, GRADES, HELMETS, MAX_TURNS,
-  ROSTER, STYLES, WINDOW_MS, advanceBattle, battleSnapshot, chooseStrike,
-  cpuTurn, createBattle, hitWindows, submitTap, validFighter
-} from "./busho-pvp-rules.mjs?v=2";
+  BATTLE_PROTOCOL, FRIEND_CODE, GRADES, MAX_TURNS, RUN_TOKEN, STRIKES, WINDOW_MS,
+  advanceBattle, battleSnapshot, chooseStrike, cpuTurn, createBattle, hitWindows, submitTap
+} from "./busho-pvp-rules.mjs?v=4";
+import { CHARGE, COLORS, ROSTER, SKILLS, STYLES, ULTIMATES, validFighter } from "./busho-pvp-fighters.mjs?v=4";
+import { createBuilder } from "./busho-pvp-builder.mjs?v=4";
 import { raceName, readRaceStorage, saveRaceStorage } from "./touge-racing-profile.mjs?v=6";
 
 const $ = id => document.getElementById(id);
@@ -18,18 +19,19 @@ const savedId = readRaceStorage(storage + "fighter");
 let chosen = [...ROSTER, custom].find(fighter => fighter?.id === savedId) || ROSTER[0];
 let socket, heartbeat, online, local, state, scene, hero, playerSide = 0, onOverlayAction;
 let fighters = [], pressedAt = null, lastTurn = 0, lastPhase = "";
-const renderModule = () => import("./busho-pvp-scene.mjs?v=3");
+const renderModule = () => import("./busho-pvp-scene.mjs?v=4");
 let sequence = 0;
 let inviteUrl = "";
-const MODE_NAMES = { match: "オンライン対戦", friend: "友達と対戦" };
+const MODE_NAMES = { match: "オンライン対戦", friend: "友達と対戦", survival: "連勝チャレンジ" };
 const MODE_ERRORS = {
   "room-not-found": "部屋が見つかりません。部屋コードと、友達が部屋にいるか確認してね。",
   "room-full": "この部屋は満員です。",
   "invalid-player": "プレイヤー情報を確認できませんでした。ページを読み直してね。",
   "queue-timeout": "待ち時間が過ぎました。もう一度マッチングしてね。",
+  "already-playing": "別の画面で連勝チャレンジが進行中です。",
   "inactive": "接続がタイムアウトしました。入り直してね。"
 };
-const COLOR_NAMES = ["朱", "藍", "緑", "紫", "金", "水色", "鉄紺", "桃"];
+
 
 const refreshHomeChat = connectHomeChat($("home-chat"), "busho", () => $("home-view").hidden ? "" : name);
 const roomChat = createArcadeChat($("room-chat"), { game: "busho", title: "対戦部屋チャット",
@@ -45,14 +47,19 @@ function updateRoster() {
   hero?.setPreview(chosen);
   $("fighter-current").textContent = chosen.name;
   $("fighter-style").textContent = STYLES[chosen.style].label;
-  $("fighter-skill").textContent = chosen.skill;
+  $("fighter-skill").textContent = "スキル · " + chosen.skillName;
+  $("fighter-skill-effect").textContent = chosen.skillName + " · " + SKILLS[chosen.skill].text;
+  $("fighter-ultimate").textContent = "必殺技 · " + chosen.ultimateName;
+  const move = ULTIMATES[chosen.ultimate];
+  $("fighter-ultimate-effect").textContent = chosen.ultimateName + " · " + move.text + " " + CHARGE[move.charge].label + "。";
   $("fighter-panel").style.setProperty("--armor", COLORS[chosen.color]);
   $("fighter-roster").replaceChildren(...[...ROSTER, ...(custom ? [custom] : [])].map(fighter => {
     const button = node("button");
     button.type = "button";
     button.style.setProperty("--armor", COLORS[fighter.color]);
     button.setAttribute("aria-pressed", String(chosen.id === fighter.id));
-    button.append(node("strong", fighter.name), node("small", STYLES[fighter.style].label + " · " + fighter.skill));
+    button.append(node("strong", fighter.name),
+      node("small", "技 · " + fighter.skillName), node("small", "必殺 · " + fighter.ultimateName));
     button.addEventListener("click", () => {
       chosen = fighter;
       saveRaceStorage(storage + "fighter", chosen.id);
@@ -68,43 +75,13 @@ $("choose-fighter").onclick = () => {
   $("fighter-roster").querySelector('[aria-pressed="true"]')?.focus();
 };
 
-for (const [id, label] of Object.entries(STYLES)) $("custom-style").add(new Option(label.label, id));
-for (const [id, label] of Object.entries(HELMETS)) $("custom-helmet").add(new Option(label, id));
-COLORS.forEach((color, index) => {
-  const label = node("label");
-  const input = node("input");
-  Object.assign(input, { type: "radio", name: "armor-color", value: String(index) });
-  input.setAttribute("aria-label", COLOR_NAMES[index]);
-  const swatch = node("span");
-  swatch.style.setProperty("--armor", color);
-  label.append(input, swatch);
-  $("custom-colors").append(label);
-});
-
-$("edit-custom").onclick = () => {
-  const draft = custom || DEFAULT_CUSTOM;
-  $("custom-name").value = draft.name;
-  $("custom-style").value = draft.style;
-  $("custom-helmet").value = draft.helmet;
-  $("custom-colors").querySelector('input[value="' + draft.color + '"]').checked = true;
-  $("custom-error").textContent = "";
-  $("custom-dialog").showModal();
-};
-$("close-custom").onclick = () => $("custom-dialog").close();
-$("custom-form").onsubmit = event => {
-  event.preventDefault();
-  const color = Number(new FormData(event.currentTarget).get("armor-color"));
-  const fighter = validFighter({ id: "custom", name: $("custom-name").value, style: $("custom-style").value, helmet: $("custom-helmet").value, color });
-  if (!fighter) {
-    $("custom-error").textContent = "表示できる文字で武将名を入力してね。";
-    return;
-  }
+const openBuilder = createBuilder(fighter => {
   chosen = custom = fighter;
   saveRaceStorage(storage + "custom", JSON.stringify(custom));
   saveRaceStorage(storage + "fighter", "custom");
-  $("custom-dialog").close();
   updateRoster();
-};
+}, renderModule);
+$("edit-custom").onclick = () => openBuilder(custom ?? undefined);
 
 function updateName() { $("profile-name").textContent = name; }
 $("rename").onclick = () => {
@@ -192,6 +169,7 @@ function overlay(title = "", message = "", action, callback) {
   $("overlay-copy").textContent = message;
   $("overlay-action").textContent = action || "";
   $("overlay-action").hidden = !action;
+  $("overlay-action").disabled = false;
   onOverlayAction = callback;
 }
 $("overlay-action").onclick = () => onOverlayAction?.();
@@ -254,13 +232,22 @@ function acceptState(next) {
   }
   const phaseChanged = state.phase !== lastPhase;
   lastPhase = state.phase;
+  const run = online?.run;
+  $("streak-count").hidden = !run;
+  if (run) $("streak-count").textContent = run.wins + "人撃破";
   for (const [side, hp] of state.hp.entries()) {
     $("hp-" + side).value = hp;
     $("hp-value-" + side).textContent = hp + " / " + STYLES[fighters[side].style].hp;
+    const meter = $("charge-" + side);
+    meter.value = state.charge[side];
+    meter.dataset.full = String(meter.value === 100);
+    $("charge-value-" + side).textContent = "必殺 " + meter.value + "%";
   }
   $("turn-count").textContent = local?.kind === "tutorial" ? "練習 " + turn.number : "ターン " + turn.number + " / " + MAX_TURNS;
   $("turn-label").textContent = turn.attacker === playerSide ? "攻撃" : "防御";
   $("battle").dataset.role = turn.attacker === playerSide ? "attack" : "defend";
+  const ultimate = $("strike-picker").querySelector('[data-strike="ultimate"]');
+  ultimate.title = fighters[playerSide].ultimateName + " · " + ULTIMATES[fighters[playerSide].ultimate].text;
   for (const button of $("strike-picker").children) button.setAttribute("aria-pressed", String(button.dataset.strike === turn.strike));
   const windows = hitWindows(fighters[playerSide], turn.attacker === playerSide, turn.strike, local?.kind === "tutorial");
   const track = $("timing-track").style;
@@ -272,13 +259,16 @@ function acceptState(next) {
 }
 
 function showImpact() {
-  const { attacker, strike, damage, grades } = state.result;
+  const { attacker, strike, damage, grades, accuracy, offsets, healing } = state.result;
   const grade = grades[playerSide];
   $("timing-result").dataset.grade = grade;
-  $("timing-result").textContent = GRADES[grade] + (pressedAt === null ? " · 入力なし" : "");
+  $("timing-result").textContent = offsets[playerSide] === null ? "MISS · 入力なし"
+    : GRADES[grade] + " · " + accuracy[playerSide] + "% · " + Math.abs(offsets[playerSide]) + "ms";
   const defender = 1 - attacker;
-  $("impact-word").textContent = grades[attacker] === 0 ? "空振り" : grades[defender] === 2 ? "見切り" : strike === "heavy" ? fighters[attacker].skill : "斬撃";
-  $("impact-damage").textContent = damage ? "−" + damage + " HP" : "ダメージなし";
+  $("impact-word").textContent = grades[attacker] === 0 ? "空振り" : grades[defender] === 2 && !damage ? "見切り"
+    : strike === "ultimate" ? fighters[attacker].ultimateName : STRIKES[strike].label;
+  const recovery = healing[playerSide] ? " · 自分の体力 +" + healing[playerSide] : "";
+  $("impact-damage").textContent = (damage ? "−" + damage + " HP" : "ダメージなし") + recovery;
   $("impact").dataset.hit = String(damage > 0);
   if (local?.kind !== "tutorial") return;
   if (grade > 0) local.learned[attacker === 0 ? 0 : 1] = true;
@@ -294,7 +284,14 @@ function showResult() {
   if (online && !local) $("lobby-status").textContent = "対戦終了";
   const title = state.winner === null ? "引き分け" : state.winner === playerSide ? "勝利" : "敗北";
   const detail = { ko: "決着", health: "残り体力で判定", left: "相手が退出しました。" }[state.reason] || "";
-  if (local) {
+  if (online?.run) {
+    const { wins, canContinue } = online.run;
+    if (canContinue) {
+      overlay(wins + "人撃破", "体力を最大値の25％回復し、必殺ゲージを持ち越すよ。", "次の相手", () => {
+        if (send({ type: "continue", id: online.id })) $("overlay-action").disabled = true;
+      });
+    } else overlay("記録 " + wins + "人", detail, "ホームへ戻る", goHome);
+  } else if (local) {
     const { kind, opponent } = local;
     overlay(title, detail, "もう一戦", () => startLocal(kind, opponent));
   } else overlay(title, detail, "ホームへ戻る", goHome);
@@ -304,7 +301,7 @@ function setStrike(strike) {
   if (!state || $("battle").hidden || state.phase !== "turn" || state.turn.attacker !== playerSide) return;
   const now = inputTime();
   const { number, readyAt, startAt } = state.turn;
-  if (now < readyAt || now >= startAt) return;
+  if (now < readyAt || now >= startAt || (strike === "ultimate" && state.charge[playerSide] < 100)) return;
   if (local) {
     if (chooseStrike(local.battle, playerSide, number, strike, now)) acceptState(battleSnapshot(local.battle));
   } else send({ type: "strike", id: online.id, turn: number, strike });
@@ -337,6 +334,7 @@ window.addEventListener("keydown", event => {
   }
   if (event.code === "Digit1") setStrike("slash");
   if (event.code === "Digit2") setStrike("heavy");
+  if (event.code === "Digit3") setStrike("ultimate");
 });
 $("start-cpu").onclick = () => startLocal("cpu");
 $("tutorial-mode").onclick = $("restart-lesson").onclick = () => startLocal("tutorial");
@@ -424,19 +422,23 @@ function receiveClock(probe, serverTime) {
 function startOnlineMatch(message) {
   online.ended = false;
   online.id = message.id;
+  online.run = message.run;
   $("invite").hidden = $("practice").hidden = true;
   $("lesson-panel").hidden = true;
   local = null;
   syncClock();
   setupBattle(message.players, message.state, message.side);
-  $("lobby-status").textContent = "対戦相手が決まりました。";
+  $("lobby-status").textContent = message.run ? (message.run.wins + 1) + "人目に挑戦" : "対戦相手が決まりました。";
+  if (message.run) clearTimeout(online.timeout);
 }
 
 function onlineMessage(message) {
   if (message.type === "hello") {
     if (message.protocol !== BATTLE_PROTOCOL) return goHome("ページを読み直してから対戦に入り直してね。");
     online.offset = message.time - Date.now();
-    send({ type: "join", protocol: BATTLE_PROTOCOL, name, fighter: chosen });
+    const join = { type: "join", protocol: BATTLE_PROTOCOL, name, fighter: chosen };
+    if (online.mode === "survival") join.token = survivalToken();
+    send(join);
     syncClock();
   } else if (message.type === "pong") {
     receiveClock(message.probe, message.time);
@@ -456,6 +458,7 @@ function onlineMessage(message) {
   } else if (message.type === "match") {
     startOnlineMatch(message);
   } else if (message.type === "state" && message.id === online.id) {
+    if (message.run) online.run = message.run;
     acceptState(message.state);
   } else if (message.type === "history") {
     roomChat.history(message.entries);
@@ -467,12 +470,47 @@ function onlineMessage(message) {
       openOnline("friend", { code: randomCode(), create: true });
     } else if (message.code === "finished") {
       online.ended = true;
+      if (online.run?.canContinue) {
+        online.run.canContinue = false;
+        showResult();
+      }
       roomChat.setStatus("対戦部屋を閉じました。");
     } else goHome(MODE_ERRORS[message.code] || "接続を続けられませんでした。ホームからもう一度試してね。");
   }
 }
 
 $("match-mode").onclick = () => openOnline("match");
+$("survival-mode").onclick = () => openOnline("survival");
+let rankToken = readRaceStorage(storage + "survivalToken");
+function survivalToken() {
+  if (!RUN_TOKEN.test(rankToken ?? "")) {
+    rankToken = crypto.randomUUID().replaceAll("-", "");
+    saveRaceStorage(storage + "survivalToken", rankToken);
+  }
+  return rankToken;
+}
+
+$("show-leaderboard").onclick = async () => {
+  const board = $("leaderboard-dialog");
+  const list = $("leaderboard-entries");
+  list.replaceChildren();
+  $("leaderboard-status").textContent = "ランキングを読み込み中…";
+  board.showModal();
+  try {
+    const url = new URL("/play/busho/leaderboard", window.HKRankingConfig.endpoint);
+    const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(12000) });
+    if (!response.ok) throw Error("rank");
+    const { entries } = await response.json();
+    entries.forEach((entry, index) => {
+      const row = node("li");
+      row.append(node("b", (index + 1) + "位"), node("span", entry.name), node("small", entry.fighter), node("strong", entry.wins + "人"));
+      list.append(row);
+    });
+    $("leaderboard-status").textContent = entries.length ? "連続で倒した人数の上位30名" : "まだ記録がありません。";
+  } catch {
+    $("leaderboard-status").textContent = "ランキングを読み込めませんでした。時間をおいて試してね。";
+  }
+};
 $("create-room").onclick = () => openOnline("friend", { code: randomCode(), create: true });
 $("join-form").onsubmit = event => {
   event.preventDefault();
@@ -503,7 +541,9 @@ function paintTiming(now) {
   if ($("timing-action-label").textContent !== label) $("timing-action-label").textContent = label;
   action.disabled = !able;
   $("strike-picker").hidden = !attacking || phase === "finished";
-  for (const button of $("strike-picker").children) button.disabled = !prep || now < turn.readyAt;
+  for (const button of $("strike-picker").children) {
+    button.disabled = !prep || now < turn.readyAt || (button.dataset.strike === "ultimate" && state.charge[playerSide] < 100);
+  }
   const progress = Math.max(0, Math.min(1, ((pressedAt ?? now) - turn.startAt) / WINDOW_MS));
   $("timing-track").style.setProperty("--position", progress * 100 + "%");
   $("timing-track").dataset.running = String(!prep && phase === "turn" && now < turn.endAt);
@@ -512,7 +552,7 @@ function paintTiming(now) {
   const instruction = phase === "finished" ? "対戦終了"
     : phase === "result" ? (attacking ? "攻撃の結果" : "防御の結果")
     : now < turn.readyAt ? "構え"
-    : prep ? attacking ? "技を選ぶ · 斬撃は合わせやすく、大技は高威力" : "防御の準備"
+    : prep ? attacking ? (state.charge[playerSide] === 100 ? "必殺技が使える！" : "攻撃の技を選ぶ") : "防御の準備"
     : pressedAt !== null ? "判定を待っています"
     : now >= turn.endAt ? "入力終了"
     : "白い印が金色の中心に重なったら " + label + "！";

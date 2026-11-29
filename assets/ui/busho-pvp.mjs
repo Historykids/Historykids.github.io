@@ -1,3 +1,4 @@
+import { openRush } from "./sengoku-rush.mjs?v=2";
 import { arcadeSocket, connectHomeChat, createArcadeChat } from "./arcade-chat.mjs?v=2";
 import { playerName } from "./arcade-chat-rules.mjs?v=2";
 import {
@@ -22,6 +23,7 @@ let fighters = [], pressedAt = null, lastTurn = 0, lastPhase = "";
 const renderModule = () => import("./busho-pvp-scene.mjs?v=6");
 let sequence = 0;
 let inviteUrl = "";
+let stopRush;
 const MODE_NAMES = { match: "オンライン対戦", friend: "友達と対戦", survival: "連勝チャレンジ" };
 const MODE_ERRORS = {
   "room-not-found": "部屋が見つかりません。部屋コードと、友達が部屋にいるか確認してね。",
@@ -130,14 +132,27 @@ function closeSocket() {
 
 function goHome(message = "") {
   closeSocket();
+  stopRush?.();
+  stopRush = null;
   ++sequence;
   online = local = state = null;
   $("home-view").hidden = $("games-link").hidden = $("rename").hidden = false;
-  for (const id of ["play-view", "home-link", "lobby-panel", "battle", "room-chat", "lesson-panel"]) $(id).hidden = true;
+  for (const id of ["play-view", "home-link", "lobby-panel", "battle", "room-chat", "lesson-panel", "training-panel"]) $(id).hidden = true;
   refreshHomeChat();
   report(message);
   window.scrollTo(0, 0);
 }
+
+$("rush-mode").onclick = () => {
+  showPlay();
+  const panel = $("training-panel");
+  panel.hidden = false;
+  try {
+    stopRush = openRush(panel);
+  } catch {
+    goHome("戦国ラッシュ 2Dを開始できませんでした。");
+  }
+};
 
 function showOptions(target, scroll = true) {
   for (const mode of ["cpu", "friend"]) {

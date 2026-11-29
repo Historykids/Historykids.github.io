@@ -8,10 +8,10 @@
   <title>武将PVP｜歴史キッズ</title>
   <link rel="canonical" href="https://historykids.github.io/busho-pvp.html">
   <link rel="icon" href="./favicon.ico">
-  <link rel="stylesheet" href="./assets/ui/busho-pvp.css?v=6">
+  <link rel="stylesheet" href="./assets/ui/busho-pvp.css?v=7">
   <link rel="stylesheet" href="./assets/ui/arcade-chat.css?v=1">
   <script src="./assets/ui/ranking-config.js"></script>
-  <script type="module" src="./assets/ui/busho-pvp.mjs?v=6"></script>
+  <script type="module" src="./assets/ui/busho-pvp.mjs?v=7"></script>
 </head>
 <body>
   <header class="busho-top">
@@ -80,6 +80,11 @@
               </button>
               <button id="show-leaderboard" type="button">ランキング</button>
             </div>
+            <button class="mode-card" id="rush-mode" type="button">
+              <span class="mode-mark" aria-hidden="true">陣</span>
+              <span class="mode-content"><strong>戦国ラッシュ 2D</strong><small>大群をなぎ倒す爽快2Dアクション</small></span>
+              <span class="mode-arrow" aria-hidden="true">›</span>
+            </button>
             <button class="mode-card" id="tutorial-mode" type="button">
               <span class="mode-mark" aria-hidden="true">習</span>
               <span class="mode-content"><strong>チュートリアル</strong><small>攻撃と防御をためす</small></span>
@@ -199,6 +204,34 @@
           <div><dt>スキル</dt><dd>武将ごとの発動条件を満たすと、自動で効果が出るよ。</dd></div>
         </dl>
         <p>攻撃と防御を交互に行い、体力が先に0になった側が負け。12ターン続いたら残り体力の割合で決まるよ。</p>
+      </section>
+
+      <section class="training-panel busho-panel" id="training-panel" aria-labelledby="training-title" hidden>
+        <div class="panel-heading">
+          <div><h2 id="training-title">戦国ラッシュ <em>2D</em></h2><p id="training-rank"></p><p id="training-rank-xp"></p></div>
+          <div class="rush-actions">
+            <label for="rush-fighter">使用武将</label>
+            <select id="rush-fighter"></select>
+            <button id="training-pause" type="button" disabled>一時停止</button>
+          </div>
+        </div>
+        <div class="training-hud">
+          <span id="training-wave"></span><b id="training-time"></b><span id="training-kills"></span>
+        </div>
+        <div class="training-meters">
+          <label>体力 <progress id="training-hp" max="100"></progress></label>
+          <label><span id="training-run-lv"></span> <progress id="training-run-xp" max="17"></progress></label>
+        </div>
+        <div class="training-stage">
+          <canvas id="training-canvas" tabindex="0" aria-label="戦国ラッシュの戦場" aria-describedby="training-controls"></canvas>
+          <div class="training-overlay" id="training-overlay">
+            <h3 id="training-overlay-title" role="status"></h3>
+            <p id="training-overlay-copy"></p>
+            <div id="training-choices" class="training-choices"></div>
+            <button id="training-begin" type="button" class="primary" hidden></button>
+          </div>
+        </div>
+        <p id="training-controls">PCはWASD・矢印キー。スマホは戦場を押したままスライド。武将Lvが上がると次の出陣で攻撃力と体力が上がるよ。</p>
       </section>
 
       <section id="room-chat" hidden></section>

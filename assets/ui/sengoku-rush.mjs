@@ -332,23 +332,24 @@ function mountTraining(panel, fighter) {
   };
 }
 
-const panel = document.getElementById("training-panel");
-const picker = document.getElementById("rush-fighter");
-for (const fighter of RUSH_FIGHTERS) picker.add(new Option(fighter.name, fighter.id));
-try {
-  const saved = localStorage.getItem("historykids.sengokuRush.fighter");
-  if (RUSH_FIGHTERS.some(fighter => fighter.id === saved)) picker.value = saved;
-} catch {}
-let cleanup;
-function chooseFighter() {
-  cleanup?.();
-  const fighter = RUSH_FIGHTERS.find(entry => entry.id === picker.value) || RUSH_FIGHTERS[0];
+export function openRush(panel) {
+  const picker = panel.querySelector("#rush-fighter");
+  picker.replaceChildren(...RUSH_FIGHTERS.map(fighter => new Option(fighter.name, fighter.id)));
   try {
+    const saved = localStorage.getItem("historykids.sengokuRush.fighter");
+    if (RUSH_FIGHTERS.some(fighter => fighter.id === saved)) picker.value = saved;
+  } catch {}
+  let cleanup;
+  function chooseFighter() {
+    cleanup?.();
+    const fighter = RUSH_FIGHTERS.find(entry => entry.id === picker.value) || RUSH_FIGHTERS[0];
     cleanup = mountTraining(panel, fighter);
     try { localStorage.setItem("historykids.sengokuRush.fighter", fighter.id); } catch {}
-  } catch {
-    document.getElementById("training-overlay-title").textContent = "戦場を表示できませんでした";
   }
+  chooseFighter();
+  picker.addEventListener("change", chooseFighter);
+  return () => {
+    picker.removeEventListener("change", chooseFighter);
+    cleanup?.();
+  };
 }
-picker.addEventListener("change", chooseFighter);
-chooseFighter();

@@ -21,12 +21,12 @@ function passiveFocus(fighter, attacking, strike) {
   return (skill.aim || 0) + ((strike === "ultimate" ? skill.ultimateFocus : skill.slashFocus) || 0);
 }
 
-export function hitWindows(fighter, attacking, strike = "slash", lesson = false) {
+export function hitWindows(fighter, attacking, strike = "slash", lesson = false, openingFocus = false) {
   const style = STYLES[fighter.style];
   const base = attacking ? STRIKES[strike] : { perfect: 88, good: 220 };
   const innate = attacking ? style.focus + (strike === "ultimate" ? ULTIMATES[fighter.ultimate].focus : 0) : style.guard;
   const bonus = (lesson ? 75 : 0) + innate + passiveFocus(fighter, attacking, strike);
-  return { perfect: base.perfect + bonus, good: base.good + bonus };
+  return { perfect: base.perfect + bonus + (openingFocus ? 14 : 0), good: base.good + bonus };
 }
 
 export function gradeHit(difference, windows) {
@@ -49,7 +49,8 @@ function openTurn(battle, number, readyAt) {
   const startAt = readyAt + PREP_MS + (battle.charge[attacker] === 100 ? 1300 : 0);
   battle.turn = {
     number, attacker, readyAt, startAt, endAt: startAt + WINDOW_MS,
-    target: Math.round(target * 1000) / 1000, strike: "slash", taps: [null, null]
+    target: Math.round(target * 1000) / 1000, strike: "slash", taps: [null, null],
+    openingFocus: number === 1 && !battle.lesson
   };
   battle.phase = "turn";
 }
@@ -65,8 +66,6 @@ export function createBattle(fighters, now, { first = 0, lesson = false, random 
     battle.charge[0] = carry.charge;
   }
   if (lesson) battle.charge[0] = 100;
-  battle.openingSkills = fighters.map((fighter, side) =>
-    !lesson && !(carry && side === 0) && !!SKILLS[fighter.skill].startingCharge);
   openTurn(battle, 1, now);
   return battle;
 }
@@ -110,7 +109,8 @@ function scoreTurn(battle, now) {
   const low = side => battle.hp[side] * 2 <= maxHP[side];
   const targetAt = startAt + target * WINDOW_MS;
   const offsets = taps.map(tap => tap === null ? null : Math.round(tap - targetAt));
-  const windows = battle.fighters.map((fighter, side) => hitWindows(fighter, side === attacker, strike, battle.lesson));
+  const windows = battle.fighters.map((fighter, side) =>
+    hitWindows(fighter, side === attacker, strike, battle.lesson, battle.turn.openingFocus));
   const grades = offsets.map((offset, side) => offset === null ? 0 : gradeHit(offset, windows[side]));
   const accuracy = offsets.map((offset, side) => offset === null ? 0 : hitAccuracy(offset, windows[side]));
   const aimed = accuracy[attacker] >= 90;
@@ -206,10 +206,11 @@ export function cpuTurn(battle, now, level, random = Math.random) {
 }
 
 export function battleSnapshot(battle) {
-  const { number, attacker, readyAt, startAt, endAt, target, strike } = battle.turn;
+  const { number, attacker, readyAt, startAt, endAt, target, strike, openingFocus } = battle.turn;
   return {
-    phase: battle.phase, hp: [...battle.hp], charge: [...battle.charge], turn: { number, attacker, readyAt, startAt, endAt, target, strike },
-    result: battle.result, openingSkills: number === 1 ? battle.openingSkills : [], nextAt: battle.nextAt, winner: battle.winner, reason: battle.finishReason
+    phase: battle.phase, hp: [...battle.hp], charge: [...battle.charge],
+    turn: { number, attacker, readyAt, startAt, endAt, target, strike, openingFocus },
+    result: battle.result, openingSkills: openingFocus ? [true, true] : [], nextAt: battle.nextAt, winner: battle.winner, reason: battle.finishReason
   };
 }
 

@@ -391,7 +391,19 @@ button.ultimate-action:not(:disabled), button.ultimate-action[aria-pressed="true
   border-color: #ffd596; color: #ffedd0; box-shadow: inset 0 0 18px #ffa45c53, 0 0 14px #e7744f35;
 }
 button.ultimate-action[aria-pressed="true"] { background: linear-gradient(135deg,#a04742,#662333); }
-.battle-player .skill-trigger { min-height: 1.12em; color: #ffe6a4; font-weight: 850; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.skill-callouts {
+  position: absolute; inset: auto clamp(9px, 2.3vw, 28px) clamp(9px, 2vw, 24px);
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; pointer-events: none;
+}
+.skill-callout {
+  display: grid; justify-self: start; gap: 4px; max-width: 100%; padding: 7px clamp(7px, 1.5vw, 18px);
+  border: 1px solid #e2b575; border-radius: 5px; background: linear-gradient(120deg,#51302bf0,#201823f5);
+  box-shadow: 0 2px 15px #150d16bd; color: #ffebba;
+  animation: impact-in .22s cubic-bezier(.16,1.15,.47,1) both;
+}
+.skill-callout[data-side="1"] { grid-column: 2; grid-row: 1; justify-self: end; text-align: right; }
+.skill-callout strong { font: 900 clamp(1rem, 3.4vw, 1.7rem)/1.1 var(--serif); }
+.skill-callout span { font-size: clamp(.63rem, 1.6vw, .89rem); font-weight: 750; color: #fff0d9; overflow-wrap: anywhere; }
 .ultimate-cut-in {
   --ultimate-hue: #ffb96d; position: absolute; inset: 0; z-index: 2; pointer-events: none;
   display: grid; place-items: center; overflow: hidden; background: #100d17c8;
@@ -419,7 +431,7 @@ button.ultimate-action[aria-pressed="true"] { background: linear-gradient(135deg
   .ultimate-label kbd { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ultimate-cut-in { animation: none; }
+  .ultimate-cut-in, .skill-callout { animation: none; }
 }
 
 #lobby-rating, #leaderboard-personal { color: var(--gold-bright); font-weight: 800; }
@@ -433,10 +445,8 @@ button.ultimate-action[aria-pressed="true"] { background: linear-gradient(135deg
 #training-rank-xp { font-size: .74rem; }
 .training-hud { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 9px; color: #ffead4; }
 #training-kills { text-align: right; }
-.training-meters { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; padding: 7px 0 10px; }
-.training-meters label { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: 6px; font-size: .73rem; }
-.training-meters progress { width: 100%; height: 8px; accent-color: #d17e73; }
-#training-run-xp { accent-color: #81ddc6; }
+.training-health { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: 8px; padding: 7px 0 10px; font-size: .73rem; }
+.training-health progress { width: 100%; height: 8px; accent-color: #d17e73; }
 .training-stage { position: relative; border-radius: 7px; overflow: hidden; border: 1px solid #52605e; }
 #training-canvas { display: block; width: 100%; height: min(57dvh, 550px); min-height: 300px; touch-action: none; }
 .training-overlay {
@@ -445,17 +455,12 @@ button.ultimate-action[aria-pressed="true"] { background: linear-gradient(135deg
 }
 .training-overlay h3 { margin: 0; font: 900 clamp(1.65rem, 5vw, 3.7rem)/1.1 var(--serif); color: #ffe2aa; }
 .training-overlay p { color: #e0d9ce; max-width: 460px; font-size: .9rem; }
-.training-overlay p:empty, .training-choices:empty { display: none; }
-.training-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; width: min(100%, 620px); }
-.training-choices button { display: grid; gap: 4px; border-color: #8d7353; color: #ffe9c7; text-align: left; background: #2c2828; }
-.training-choices small { color: #ddd1bf; font-size: .72rem; }
+.training-overlay p:empty { display: none; }
 #training-controls { margin-top: 8px; color: var(--muted); font-size: .75rem; line-height: 1.7; }
 
 
 @media (max-width: 760px) {
   #training-canvas { height: 51dvh; }
-  .training-choices { grid-template-columns: minmax(0,1fr); }
-  .training-choices button { padding: 5px 8px; }
 }
 
 .lobby-search-status { display: flex; align-items: center; gap: 10px; margin-top: 7px; }

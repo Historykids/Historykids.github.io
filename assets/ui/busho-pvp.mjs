@@ -1,10 +1,10 @@
-import { openRush } from "./sengoku-rush.mjs?v=4";
+import { openRush } from "./sengoku-rush.mjs?v=5";
 import { arcadeSocket, connectHomeChat, createArcadeChat } from "./arcade-chat.mjs?v=2";
 import { playerName } from "./arcade-chat-rules.mjs?v=2";
 import {
   BATTLE_PROTOCOL, FRIEND_CODE, GRADES, MAX_TURNS, RUN_TOKEN, STRIKES, WINDOW_MS,
   advanceBattle, battleSnapshot, chooseStrike, cpuTurn, createBattle, hitWindows, submitTap
-} from "./busho-pvp-rules.mjs?v=6";
+} from "./busho-pvp-rules.mjs?v=7";
 import { CHARGE, COLORS, ROSTER, SKILLS, STYLES, ULTIMATES, validFighter } from "./busho-pvp-fighters.mjs?v=5";
 import { createBuilder } from "./busho-pvp-builder.mjs?v=5";
 import { raceName, readRaceStorage, saveRaceStorage } from "./touge-racing-profile.mjs?v=6";
@@ -235,6 +235,19 @@ function inputTime() {
   return timeNow() + (local ? 0 : online?.lead || 0);
 }
 
+function showSkillActivations(active = []) {
+  const callouts = $("skill-callouts");
+  callouts.replaceChildren();
+  for (const [side, fighter] of fighters.entries()) {
+    if (!active[side]) continue;
+    const card = node("div");
+    card.className = "skill-callout";
+    card.dataset.side = side;
+    card.append(node("strong", "スキル発動！"), node("span", fighter.name + " · " + fighter.skillName));
+    callouts.append(card);
+  }
+}
+
 function acceptState(next) {
   state = next;
   const turn = state.turn;
@@ -243,9 +256,7 @@ function acceptState(next) {
     pressedAt = null;
     $("timing-result").textContent = "";
     delete $("timing-result").dataset.grade;
-    for (const [side, fighter] of fighters.entries()) {
-      $("skill-trigger-" + side).textContent = next.openingSkills?.[side] ? fighter.skillName + " 発動" : "";
-    }
+    showSkillActivations(next.openingSkills);
     if (online && !local) $("lobby-status").textContent = "対戦中";
   }
   const phaseChanged = state.phase !== lastPhase;
@@ -272,7 +283,8 @@ function acceptState(next) {
   $("ultimate-button-info").textContent = armed ? fighters[playerSide].ultimateName + " 準備中"
     : state.charge[playerSide] === 100 ? (turn.attacker === playerSide ? fighters[playerSide].ultimateName : "次の攻撃で使える")
     : "ゲージ " + state.charge[playerSide] + "%";
-  const windows = hitWindows(fighters[playerSide], turn.attacker === playerSide, turn.strike, local?.kind === "tutorial");
+  const windows = hitWindows(fighters[playerSide], turn.attacker === playerSide, turn.strike,
+    local?.kind === "tutorial", turn.openingFocus);
   const track = $("timing-track").style;
   track.setProperty("--aim", turn.target * 100 + "%");
   track.setProperty("--good", windows.good * 200 / WINDOW_MS + "%");
@@ -293,9 +305,7 @@ function showImpact() {
   const recovery = healing[playerSide] ? " · 自分の体力 +" + healing[playerSide] : "";
   $("impact-damage").textContent = (damage ? "−" + damage + " HP" : "ダメージなし") + recovery;
   $("impact").dataset.hit = String(damage > 0 && (grades[defender] !== 2 || strike === "ultimate"));
-  for (const [side, fighter] of fighters.entries()) {
-    $("skill-trigger-" + side).textContent = skillActivated[side] ? fighter.skillName + " 発動" : "";
-  }
+  showSkillActivations(skillActivated);
   if (strike === "ultimate" && offsets[attacker] !== null) {
     const move = ULTIMATES[fighters[attacker].ultimate];
     $("ultimate-caster").textContent = fighters[attacker].name;
@@ -313,6 +323,7 @@ function showImpact() {
 function showResult() {
   if (online && !local) online.ended = true;
   $("impact").hidden = true;
+  showSkillActivations();
   if (online && !local) $("lobby-status").textContent = "対戦終了";
   const title = state.winner === null ? "引き分け" : state.winner === playerSide ? "勝利" : "敗北";
   let detail = { ko: "決着", health: "残り体力で判定", left: "対戦相手が退出しました。" }[state.reason] || "";

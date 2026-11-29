@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#181c29">
-  <meta name="description" content="歴史キッズの3D武将PVP。武将10人と自作武将で、CPU、友達、オンライン対戦や4人トーナメントに挑戦。">
+  <meta name="description" content="歴史キッズの3D武将PVP。武将10人と自作武将で、CPUや友達と、攻撃と防御を交互に繰り出すタイミング勝負。">
   <title>3D武将PVP｜歴史キッズ</title>
   <link rel="canonical" href="https://historykids.github.io/busho-pvp.html">
   <link rel="icon" href="./favicon.ico">
-  <link rel="stylesheet" href="./assets/ui/busho-pvp.css?v=1">
+  <link rel="stylesheet" href="./assets/ui/busho-pvp.css?v=2">
   <link rel="stylesheet" href="./assets/ui/arcade-chat.css?v=1">
   <script src="./assets/ui/ranking-config.js"></script>
-  <script type="module" src="./assets/ui/busho-pvp.mjs?v=1"></script>
+  <script type="module" src="./assets/ui/busho-pvp.mjs?v=2"></script>
 </head>
 <body>
   <main class="busho-shell">
@@ -24,9 +24,10 @@
     <p id="game-error" class="game-error" role="alert" hidden></p>
     <div id="home-view">
       <section class="busho-hero">
+        <canvas id="hero-canvas" aria-hidden="true"></canvas>
         <div class="hero-content">
           <h1>3D武将<span>PVP</span></h1>
-          <p>お気に入りの武将で、1対1の真剣勝負。</p>
+          <p>刃を交える、その一瞬を狙え。</p>
         </div>
       </section>
 
@@ -43,11 +44,10 @@
       </section>
 
       <section class="mode-grid" aria-label="対戦モード">
-        <button class="mode-card" id="cpu-mode" type="button"><span class="mode-mark" aria-hidden="true">⚔</span><strong>CPUと対戦</strong><span>難易度を選んで一騎打ち</span></button>
+        <button class="mode-card" id="cpu-mode" type="button"><span class="mode-mark" aria-hidden="true">⚔</span><strong>CPUと対戦</strong><span>難易度を選んでタイミング勝負</span></button>
         <button class="mode-card" id="friend-mode" type="button"><span class="mode-mark" aria-hidden="true">🤝</span><strong>友達と対戦</strong><span>招待リンク・部屋コードで合流</span></button>
         <button class="mode-card" id="match-mode" type="button"><span class="mode-mark" aria-hidden="true">🌐</span><strong>オンラインの誰かと対戦</strong><span>マッチング中はCPUと練習</span></button>
-        <button class="mode-card" id="tournament-mode" type="button"><span class="mode-mark" aria-hidden="true">🏆</span><strong>トーナメント戦</strong><span>4人で準決勝・決勝</span></button>
-        <button class="mode-card tutorial-mode" id="tutorial-mode" type="button"><span class="mode-mark" aria-hidden="true">📖</span><strong>チュートリアル</strong><span>操作を見ながら実戦練習</span></button>
+        <button class="mode-card tutorial-mode" id="tutorial-mode" type="button"><span class="mode-mark" aria-hidden="true">📖</span><strong>チュートリアル</strong><span>攻撃と防御のタイミングを練習</span></button>
       </section>
 
       <section class="busho-panel mode-options" id="cpu-options" hidden>
@@ -64,12 +64,6 @@
         </form>
         <p id="join-error" role="status"></p>
       </section>
-      <section class="busho-panel mode-options" id="tournament-options" hidden>
-        <h2>トーナメント戦</h2>
-        <button id="start-tournament" class="primary" type="button">オンライン4人戦</button>
-        <button id="start-cup" type="button">CPUトーナメント</button>
-      </section>
-
       <section id="home-chat"></section>
     </div>
 
@@ -91,28 +85,22 @@
         <button id="practice" class="primary" type="button" hidden>待っている間にCPUと練習</button>
       </section>
 
-      <section class="busho-panel" id="bracket-panel" hidden>
-        <h2>対戦表</h2>
-        <ol class="bracket" id="bracket"></ol>
-      </section>
-
       <section class="battle-area" id="battle" aria-label="3D武将対戦" hidden>
         <div class="battle-hud">
           <div class="battle-player">
-            <strong id="name-0"></strong><span id="fighter-0"></span>
-            <progress id="hp-0" aria-label="左の武将の体力"></progress>
-            <progress id="energy-0" max="100" aria-label="左の武将の気力"></progress>
+            <strong id="fighter-0"></strong><span id="name-0"></span>
+            <progress id="hp-0" aria-label="左の武将の体力"></progress><small id="hp-value-0"></small>
           </div>
-          <div class="battle-timer"><b id="timer">75</b><small id="turn-label"></small></div>
+          <div class="battle-timer"><span id="turn-count"></span><b id="turn-label"></b></div>
           <div class="battle-player rival">
-            <strong id="name-1"></strong><span id="fighter-1"></span>
-            <progress id="hp-1" aria-label="右の武将の体力"></progress>
-            <progress id="energy-1" max="100" aria-label="右の武将の気力"></progress>
+            <strong id="fighter-1"></strong><span id="name-1"></span>
+            <progress id="hp-1" aria-label="右の武将の体力"></progress><small id="hp-value-1"></small>
           </div>
         </div>
-        <div id="lesson-task" class="lesson-task" hidden><p id="lesson-progress" role="status"></p></div>
-        <div class="battle-stage">
+        <div class="battle-stage" id="battle-stage">
           <canvas id="battle-canvas" aria-label="3D対戦アリーナ"></canvas>
+          <div class="stage-shade" aria-hidden="true"></div>
+          <div class="impact" id="impact" aria-hidden="true" hidden><b id="impact-word"></b><span id="impact-damage"></span></div>
           <div class="battle-overlay" id="battle-overlay" hidden>
             <div>
               <strong id="overlay-title" role="status"></strong>
@@ -121,31 +109,37 @@
             </div>
           </div>
         </div>
-        <div class="touch-controls" id="touch-controls" aria-label="タッチ操作">
-          <div class="joystick" id="joystick" aria-label="移動スティック"><span></span></div>
-          <div class="touch-actions">
-            <button type="button" data-action="dodge">回避</button>
-            <button type="button" data-action="guard">ガード</button>
-            <button type="button" data-action="attack">攻撃</button>
-            <button type="button" data-action="skill">必殺技</button>
+
+        <div class="timing-deck" id="timing-deck">
+          <div class="timing-header">
+            <p id="turn-instruction" role="status"></p>
+            <div class="strike-picker" id="strike-picker" aria-label="技を選ぶ">
+              <button type="button" data-strike="slash" aria-pressed="true">斬撃 <kbd>1</kbd></button>
+              <button type="button" data-strike="heavy" aria-pressed="false">大技 <kbd>2</kbd></button>
+            </div>
+          </div>
+          <div class="timing-track" id="timing-track" aria-hidden="true">
+            <span class="timing-good"></span><span class="timing-perfect"></span>
+            <span class="timing-center"></span><span class="timing-marker"></span>
+          </div>
+          <div class="timing-footer">
+            <span id="timing-result" aria-live="polite"></span>
+            <button type="button" class="primary timing-action" id="timing-action" disabled>タイミング入力 <kbd>Space</kbd></button>
           </div>
         </div>
-        <p class="control-hint">移動 <kbd>WASD</kbd> / <kbd>矢印</kbd>　攻撃 <kbd>J</kbd>　必殺技 <kbd>K</kbd>　ガード <kbd>L</kbd>　回避 <kbd>Shift</kbd></p>
       </section>
 
       <section class="busho-panel" id="lesson-panel" hidden>
         <div class="panel-heading">
-          <h2>チュートリアル</h2>
+          <div><h2>チュートリアル</h2><p id="lesson-progress" role="status"></p></div>
           <button id="restart-lesson" type="button">最初から</button>
         </div>
         <dl class="controls-guide">
-          <div><dt>移動</dt><dd>PCは <kbd>WASD</kbd> か矢印キー。スマホは左のスティック。相手の方を自動で向くよ。</dd></div>
-          <div><dt>攻撃</dt><dd><kbd>J</kbd> または「攻撃」。相手に近づいて斬る。先に間合いを詰めよう。</dd></div>
-          <div><dt>ガード</dt><dd><kbd>L</kbd> または「ガード」を押し続けると、受けるダメージが小さくなる。</dd></div>
-          <div><dt>回避</dt><dd><kbd>Shift</kbd> または「回避」。移動中はその方向、止まっているときは後ろにステップ。気力23を使うよ。</dd></div>
-          <div><dt>必殺技</dt><dd><kbd>K</kbd> または「必殺技」。気力42で強力な攻撃。準備に時間がかかるので、相手のすきを狙おう。</dd></div>
+          <div><dt>攻撃ターン</dt><dd>動く白い印が金色の中央に重なったら「攻撃」をタップ。PCは <kbd>Space</kbd> でも押せるよ。</dd></div>
+          <div><dt>防御ターン</dt><dd>相手の攻撃に合わせて「防御」を押そう。PERFECTなら無傷、GOODならダメージを軽減。</dd></div>
+          <div><dt>技の選択</dt><dd>攻撃の準備中に斬撃か大技を選べる。大技は強力で、成功する範囲が狭くなるよ。</dd></div>
         </dl>
-        <p>体力を先に0にするか、75秒の終了時に体力の残り割合が高ければ勝ち。気力は時間経過で回復するよ。</p>
+        <p>攻撃と防御を交互に行い、体力が先に0になった側が負け。12ターン続いたら残り体力の割合で決まるよ。</p>
       </section>
 
       <section id="room-chat" hidden></section>

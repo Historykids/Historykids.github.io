@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { arcadeChatText, CHAT_GROUPS } from "../assets/ui/arcade-chat-rules.mjs";
 import {
-  ACTION, BATTLE_PROTOCOL, IDLE, ROSTER, cleanInput, createBattle, finishBattle, stepBattle, validFighter
+  BATTLE_PROTOCOL, MAX_TURNS, ROSTER, STYLES, WINDOW_MS, advanceBattle, battleSnapshot, chooseStrike,
+  cpuTurn, createBattle, hitWindows, submitTap, validFighter
 } from "../assets/ui/busho-pvp-rules.mjs";
 import { ArcadeHomeChat, BushoPvp, arcadeRequest } from "../server/ranking-api/arcade-sockets.mjs";
 
@@ -21,30 +22,58 @@ assert.equal(validFighter({ id: "nobunaga", style: "power" }), ROSTER[0]);
 const custom = validFighter({ id: "custom", name: "<桜>", style: "speed", helmet: "moon", color: 3 });
 assert.deepEqual(custom, { id: "custom", name: "桜", style: "speed", helmet: "moon", color: 3, skill: "秘伝の一撃" });
 assert.equal(validFighter({ ...custom, style: { toString: null } }), null);
-assert.equal(cleanInput({ actions: { toString: null } }).actions, 0);
 
-function attack({ guard = false, dodge = false, skill = false, distance = 2 } = {}) {
-  const battle = createBattle(ROSTER.slice(0, 2));
-  battle.players[0].x = 0;
-  battle.players[0].energy = 100;
-  battle.players[1].x = distance;
-  stepBattle(battle, [{ ...IDLE, actions: skill ? ACTION.skill : ACTION.attack }, { ...IDLE, guard, actions: dodge ? ACTION.dodge : 0 }]);
-  for (let i = 0; i < 11; i++) stepBattle(battle, [IDLE, { ...IDLE, guard }]);
+const targetAt = turn => turn.startAt + turn.target * WINDOW_MS;
+function play({ guard, strike = "slash", offset = 0 } = {}) {
+  const battle = createBattle(ROSTER.slice(0, 2), 1000, { random: () => .5 });
+  const turn = battle.turn;
+  assert(chooseStrike(battle, 0, 1, strike, turn.readyAt));
+  assert(!chooseStrike(battle, 1, 1, "heavy", turn.readyAt));
+  assert(!chooseStrike(battle, 0, 1, "invalid", turn.readyAt));
+  assert(!chooseStrike(battle, 0, 1, "heavy", turn.startAt));
+  assert(!submitTap(battle, 0, 1, turn.startAt - 1));
+  assert(!submitTap(battle, 0, 0, targetAt(turn)));
+  assert(submitTap(battle, 0, 1, targetAt(turn) + offset));
+  assert(!submitTap(battle, 0, 1, targetAt(turn)));
+  if (guard !== undefined) assert(submitTap(battle, 1, 1, targetAt(turn) + guard));
+  assert(!Object.hasOwn(battleSnapshot(battle).turn, "taps"));
+  assert(!advanceBattle(battle, turn.endAt - 1));
+  assert(advanceBattle(battle, turn.endAt));
+  assert.equal(battle.phase, "result");
   return battle;
 }
-assert.equal(attack().players[1].hp, 84);
-assert.equal(attack({ guard: true }).players[1].hp, 91);
-assert.equal(attack({ dodge: true }).players[1].hp, 94);
-assert.equal(attack({ distance: 3 }).players[1].hp, 94);
-assert.equal(attack({ skill: true, distance: 3 }).players[1].hp, 70);
-assert(attack({ skill: true }).players[0].energy < 80);
-const buffered = createBattle(ROSTER.slice(0, 2));
-buffered.players[0].energy = 100;
-stepBattle(buffered, [{ ...IDLE, actions: ACTION.dodge }, IDLE]);
-stepBattle(buffered, [{ ...IDLE, actions: ACTION.skill }, IDLE]);
-for (let i = 0; i < 12; i++) stepBattle(buffered, [IDLE, IDLE]);
-assert.equal(buffered.players[0].swing?.kind, "skill");
 
+assert.equal(play().result.damage, 25);
+assert.equal(play({ guard: 0 }).result.damage, 0);
+assert.equal(play({ guard: 134 }).result.damage, 14);
+assert.equal(play({ strike: "heavy" }).result.damage, 42);
+assert.equal(play({ strike: "heavy", offset: 160 }).result.damage, 0);
+assert.equal(play({ offset: 160 }).result.damage, 16);
+assert(hitWindows(ROSTER[1], true).perfect > hitWindows(ROSTER[0], true).perfect);
+const battle = play();
+assert(advanceBattle(battle, battle.nextAt));
+assert.equal(battle.turn.attacker, 1);
+assert.equal(battle.turn.number, 2);
+for (let turn = 2; turn <= MAX_TURNS; turn++) {
+  assert(advanceBattle(battle, battle.turn.endAt));
+  assert(advanceBattle(battle, battle.nextAt));
+}
+assert.equal(battle.winner, 0);
+assert.equal(battle.finishReason, "health");
+assert.equal(battle.phase, "finished");
+
+const lesson = createBattle(ROSTER.slice(0, 2), 0, { lesson: true });
+cpuTurn(lesson, lesson.turn.readyAt, 0);
+cpuTurn(lesson, lesson.turn.endAt, 0);
+advanceBattle(lesson, lesson.turn.endAt);
+assert.equal(lesson.result.grades[1], 0);
+advanceBattle(lesson, lesson.nextAt);
+cpuTurn(lesson, lesson.turn.readyAt, 0);
+cpuTurn(lesson, lesson.turn.endAt, 0);
+advanceBattle(lesson, lesson.turn.endAt);
+assert.equal(lesson.result.grades[1], 2);
+advanceBattle(lesson, lesson.nextAt);
+assert.equal(lesson.hp[0], STYLES[lesson.fighters[0].style].hp);
 
 assert(CHAT_GROUPS.touge.at(-1)[1].length > 30);
 assert.equal(arcadeChatText("touge", "ナイスドリフト！"), "ナイスドリフト！");
@@ -95,15 +124,30 @@ assert.equal(friend.socket.last("history").entries[0].text, "いざ勝負！");
 assert.equal(friend.socket.last("match").players[0].fighter.name, "桜");
 assert.equal(host.socket.last("match").id, friend.socket.last("match").id);
 assert.equal(join(rooms, "3人目", "friend").socket.last("error").code, "room-full");
-const { startAt, battle } = host.peer.duel;
-now = startAt + 10;
-host.socket.receive("input", { input: { ...IDLE, x: 1 } });
+const duel = host.peer.duel;
+const shared = host.socket.last("match").state.turn;
+assert.equal(shared.number, 1);
+const [attacker, defender] = shared.attacker === 0 ? [host, friend] : [friend, host];
+attacker.socket.receive("ping", { probe: 1 });
+assert.equal(attacker.socket.last("pong").time, now);
+now = shared.readyAt;
+attacker.socket.receive("strike", { id: duel.id, turn: 1, strike: "heavy" });
+assert.equal(defender.socket.last("state").state.turn.strike, "heavy");
+now = targetAt(shared);
+attacker.socket.receive("tap", { id: duel.id + 1, turn: 1 });
+assert.equal(attacker.socket.last("tapped"), undefined);
+attacker.socket.receive("tap", { id: duel.id, turn: 1 });
+assert.equal(attacker.socket.last("tapped").turn, 1);
+assert.equal(defender.socket.last("tapped"), undefined);
+now = shared.endAt;
 rooms.tick();
-assert(battle.players[0].x > -3.5);
+assert.equal(host.socket.last("state").state.result.grades[shared.attacker], 2);
+assert(host.socket.last("state").state.result.damage >= 40);
+assert(!("taps" in host.socket.last("state").state.turn));
 friend.socket.close();
 rooms.tick();
-assert.equal(host.socket.last("result").winner, 0);
-assert.equal(host.socket.last("result").opponentLeft, true);
+assert.equal(host.socket.last("state").state.winner, 0);
+assert.equal(host.socket.last("state").state.reason, "left");
 
 const matching = arena();
 const one = join(matching, "1人目", "match");
@@ -114,28 +158,6 @@ one.socket.receive("chat", { text: "よろしく！" });
 assert.equal(two.socket.last("chat").entry.name, one.peer.name);
 assert.equal(three.socket.last("chat"), undefined);
 
-const tournament = arena();
-const [a, b, c, d] = ["A", "B", "C", "D"].map(label => join(tournament, label, "tournament"));
-assert.equal(c.socket.last("queue").needed, 4);
-assert.deepEqual(a.socket.last("bracket").rounds.map(round => round.players.map(player => player.name)), [["A", "B"], ["C", "D"], []]);
-now = a.peer.duel.startAt + 10;
-finishBattle(a.peer.duel.battle, null);
-tournament.tick();
-assert.equal(a.socket.last("match").suddenDeath, true);
-assert.equal(a.socket.last("match").state.players[0].hp, 1);
-now = a.peer.duel.startAt + 10;
-finishBattle(a.peer.duel.battle, 0);
-finishBattle(c.peer.duel.battle, 1);
-tournament.tick();
-assert.equal(b.socket.last("result").winner, 0);
-assert.equal(c.socket.last("result").winner, 1);
-assert.deepEqual(d.socket.last("match").players.map(player => player.name), ["A", "D"]);
-now = d.peer.duel.startAt + 10;
-finishBattle(d.peer.duel.battle, 1);
-tournament.tick();
-assert.equal(a.socket.last("result").advancing, false);
-assert.equal(a.socket.last("bracket").rounds[2].winner, d.peer.id);
-
 const origin = "https://historykids.github.io";
 const env = { ARCADE_CHAT: {}, BUSHO_PVP: {} };
 const reply = (data, status) => Response.json(data, { status });
@@ -144,4 +166,5 @@ assert.deepEqual(await (await arcadeRequest(request("/play/status"), env, reply)
 assert.equal((await arcadeRequest(request("/play/chat/touge"), env, reply)).status, 426);
 assert.equal((await arcadeRequest(request("/play/chat/touge", { Origin: "https://other.invalid" }), env, reply)).status, 403);
 assert.equal((await arcadeRequest(request("/play/chat/touge/private"), env, reply)).status, 404);
-console.log("Busho PvP: fighter profiles, combat, chat, friend rooms, matchmaking, and tournament progression passed");
+assert.equal((await arcadeRequest(request("/play/busho/tournament"), env, reply)).status, 404);
+console.log("Busho PvP: timing windows, alternating turns, CPU, chat, friend rooms and matchmaking passed");

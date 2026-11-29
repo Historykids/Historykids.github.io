@@ -1,12 +1,12 @@
 import * as THREE from "../vendor/three.module.js";
-import { ARENA_RADIUS, COLORS } from "./busho-pvp-rules.mjs?v=1";
+import { COLORS } from "./busho-pvp-rules.mjs?v=2";
 
 function material(color, extra = {}) {
   return new THREE.MeshStandardMaterial({ color, roughness: 0.79, ...extra });
 }
 
-const armorBlack = material(0x252531);
-const armorTrim = material(0xc7954d, { metalness: 0.55, roughness: 0.4 });
+const armorBlack = material(0x29242b, { metalness: 0.48, roughness: 0.37 });
+const armorTrim = material(0xe4ad5a, { metalness: 0.55, roughness: 0.27 });
 const blade = material(0xd8e8f6, { metalness: 0.4, roughness: 0.26 });
 const skin = material(0xc88f69);
 const cloth = material(0x24212c);
@@ -68,17 +68,27 @@ function fighterModel(scene, fighter, side) {
   const model = new THREE.Group();
   root.add(model);
   scene.add(root);
-  const armor = material(COLORS[fighter.color]);
+  const armor = material(COLORS[fighter.color], { metalness: 0.28, roughness: 0.34 });
   const sideColor = side ? 0xff8d83 : 0x70dbff;
 
   box(model, armorBlack, 0, 1.6, 0, 0.82, 0.79, 0.51);
-  for (let row = 0; row < 4; row++) {
-    box(model, armor, 0, 1.34 + row * 0.13, 0.27, 0.78, 0.11, 0.15);
+  for (let row = 0; row < 5; row++) {
+    const y = 1.32 + row * 0.116;
+    box(model, armor, 0, y, 0.27, 0.82 - row * 0.028, 0.105, 0.15);
+    for (const stud of [-0.30, -0.14, 0.14, 0.30]) box(model, armorTrim, stud, y, 0.353, 0.028, 0.033, 0.018);
+    box(model, armorBlack, 0, y - 0.041, 0.35, 0.72, 0.02, 0.016);
     box(model, armor, 0, 1.34 + row * 0.13, -0.27, 0.78, 0.11, 0.12);
   }
   box(model, armorTrim, 0, 1.22, 0.26, 0.83, 0.09, 0.17);
   mesh(model, new THREE.SphereGeometry(0.32, 14, 10), skin, 0, 2.06, 0.04).scale.set(1, 0.98, 0.91);
-  cylinder(model, armorBlack, 0, 2.3, 0, 0.32, 0.45, 0.24);
+  const crown = mesh(model, new THREE.SphereGeometry(0.414, 22, 14, 0, Math.PI * 2, 0, Math.PI / 2), armorBlack, 0, 2.23, 0);
+  crown.scale.set(1, 0.72, 0.97);
+  for (const sign of [-1, 1]) {
+    box(model, armorTrim, sign * 0.14, 2.24, 0.39, 0.13, 0.027, 0.039).rotation.z = sign * 0.1;
+    box(model, cloth, sign * 0.111, 2.117, 0.317, 0.065, 0.018, 0.021);
+    box(model, armor, sign * 0.351, 2.06, 0.023, 0.12, 0.29, 0.56).rotation.z = sign * 0.22;
+    box(model, armorTrim, sign * 0.37, 2.12, 0.29, 0.05, 0.10, 0.045);
+  }
   cylinder(model, armor, 0, 2.13, -0.02, 0.41, 0.46, 0.11);
   box(model, armorBlack, 0, 1.98, 0.3, 0.43, 0.16, 0.1);
   if (fighter.id === "masamune") box(model, armorBlack, -0.13, 2.11, 0.32, 0.17, 0.13, 0.044);
@@ -92,7 +102,12 @@ function fighterModel(scene, fighter, side) {
     arm.position.set(sign * 0.54, 1.86, 0);
     model.add(arm);
     box(arm, cloth, 0, -0.3, 0, 0.22, 0.59, 0.28);
-    for (let row = 0; row < 3; row++) box(arm, armor, sign * 0.04, -0.05 - row * 0.115, 0, 0.31, 0.097, 0.42);
+    for (let row = 0; row < 4; row++) {
+      const plate = box(arm, armor, sign * (0.04 + row * 0.017), -0.06 - row * 0.107, 0.005, 0.34, 0.091, 0.46);
+      plate.rotation.z = sign * 0.14;
+      box(arm, armorTrim, sign * 0.13, -0.055 - row * 0.107, 0.246, 0.055, 0.034, 0.019);
+    }
+    box(arm, armorBlack, 0, -0.50, 0.06, 0.235, 0.20, 0.305);
     box(arm, skin, 0, -0.62, 0.02, 0.18, 0.18, 0.2);
     arms.push(arm);
 
@@ -112,192 +127,318 @@ function fighterModel(scene, fighter, side) {
   const polearm = fighter.style === "reach";
   cylinder(weapon, cloth, 0, polearm ? 0.36 : 0.10, 0, 0.06, 0.06, polearm ? 1.24 : 0.35, 7);
   box(weapon, armorTrim, 0, polearm ? 1.01 : 0.28, 0, 0.25, 0.065, 0.22);
-  const edge = box(weapon, blade, 0.015, polearm ? 1.37 : 0.93, 0, 0.11, polearm ? 0.67 : 1.26, 0.057);
-  edge.rotation.z = -0.035;
+  const steel = new THREE.Shape();
+  const length = polearm ? 0.67 : 1.24;
+  steel.moveTo(-0.048, 0);
+  steel.quadraticCurveTo(-0.056, length * 0.7, 0.016, length);
+  steel.lineTo(0.074, length * 0.91);
+  steel.quadraticCurveTo(0.042, length * 0.48, 0.052, 0);
+  steel.closePath();
+  mesh(weapon, new THREE.ExtrudeGeometry(steel, { depth: 0.027, bevelEnabled: true, bevelSegments: 1, bevelSize: 0.009, bevelThickness: 0.009 }),
+    blade, 0, polearm ? 1.03 : 0.29, 0);
+  for (let i = 0; i < 4; i++) box(weapon, armorTrim, 0, 0.02 + i * 0.063, 0.048, 0.084, 0.021, 0.025).rotation.z = 0.5;
 
-  const ring = mesh(root, new THREE.RingGeometry(0.72, 0.81, 40), new THREE.MeshBasicMaterial({
-    color: sideColor, side: THREE.DoubleSide, transparent: true, opacity: 0.86
-  }), 0, 0.04, 0, false);
-  ring.rotation.x = -Math.PI / 2;
-  const shield = mesh(root, new THREE.SphereGeometry(1.18, 20, 14), new THREE.MeshBasicMaterial({
-    color: 0x91e0ff, transparent: true, opacity: 0.24, wireframe: true, depthWrite: false
-  }), 0, 1.21, 0, false);
-  shield.scale.y = 1.26;
   const swing = mesh(root, new THREE.RingGeometry(0.86, 2.3, 35, 1, -0.35, Math.PI + 0.7), new THREE.MeshBasicMaterial({
     color: sideColor, side: THREE.DoubleSide, transparent: true, opacity: 0, depthWrite: false
   }), 0, 1.12, 0, false);
   swing.rotation.x = Math.PI / 2;
-  return { root, model, arms, legs, armor, shield, ring, swing, sideColor, phase: 0, oldSwing: null };
+  return { root, model, arms, legs, armor, swing, sideColor, weapon };
+}
+
+function skyTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 1024;
+  canvas.height = 512;
+  const ctx = canvas.getContext("2d");
+  const horizon = ctx.createLinearGradient(0, 0, 0, 512);
+  horizon.addColorStop(0, "#261c35");
+  horizon.addColorStop(.48, "#945853");
+  horizon.addColorStop(.76, "#dfa16a");
+  horizon.addColorStop(1, "#f4cc83");
+  ctx.fillStyle = horizon;
+  ctx.fillRect(0, 0, 1024, 512);
+  for (let i = 0; i < 40; i++) {
+    const mist = ctx.createRadialGradient(0, 0, 0, 0, 0, 1.4);
+    mist.addColorStop(0, i % 3 === 0 ? "#ffbb7944" : "#49294270");
+    mist.addColorStop(1, "#a0505900");
+    ctx.save();
+    ctx.translate((i * 141.43) % 1100, 103 + (i * 71) % 318);
+    ctx.scale(55 + (i * 83) % 210, 4 + i % 8);
+    ctx.fillStyle = mist;
+    ctx.fillRect(-1.4, -1.4, 2.8, 2.8);
+    ctx.restore();
+  }
+  const sun = ctx.createRadialGradient(610, 305, 44, 610, 305, 105);
+  sun.addColorStop(0, "#fff1b0");
+  sun.addColorStop(.25, "#ffe696b9");
+  sun.addColorStop(1, "#ffba5600");
+  ctx.fillStyle = sun;
+  ctx.fillRect(480, 190, 280, 236);
+  ctx.fillStyle = "#ffe3a0";
+  ctx.beginPath();
+  ctx.arc(610, 305, 51, 0, Math.PI * 2);
+  ctx.fill();
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+function tower(parent, x, z, size) {
+  const group = new THREE.Group();
+  group.position.set(x, -.38, z);
+  group.scale.setScalar(size);
+  parent.add(group);
+  const plaster = material(0xcaa18b);
+  const tile = material(0x272630, { metalness: .16, roughness: .61 });
+  cylinder(group, material(0x63505a), 0, .77, 0, 2.6, 3.38, 1.5, 4).rotation.y = Math.PI / 4;
+  for (let floor = 0; floor < 3; floor++) {
+    const width = 3.7 - floor * .82;
+    const y = 1.54 + floor * 1.36;
+    box(group, plaster, 0, y + .57, 0, width, 1.14, width * .82);
+    for (const column of [-1, 0, 1]) box(group, tile, column * width / 4.2, y + .59, width * .41 + .035, .31, .43, .09);
+    const eaves = cylinder(group, tile, 0, y + 1.14, 0, width * .42, width * .94, .48, 4);
+    eaves.rotation.y = Math.PI / 4;
+    eaves.scale.z = .81;
+    box(group, tile, 0, y + 1.44, 0, width * .73, .10, .15);
+  }
+}
+
+function maple(parent, leaves, x, z, size, index) {
+  const origin = new THREE.Vector3(x, -.2, z);
+  const top = new THREE.Vector3(x + size * .16, size * .85, z);
+  branch(parent, wood, origin, top, .21 * size, .08 * size);
+  const leaf = new THREE.Object3D();
+  for (let limb = 0; limb < 5; limb++) {
+    const angle = limb * 2.4 + index;
+    const tip = top.clone().add(new THREE.Vector3(Math.cos(angle) * size * .56, .12 * size * (limb - 1), Math.sin(angle) * size * .56));
+    branch(parent, wood, top.clone().lerp(origin, .46), tip, size * .065, size * .011);
+    for (let cluster = 0; cluster < 5; cluster++) {
+      const at = (index * 5 + limb) * 5 + cluster;
+      leaf.position.copy(tip).add(new THREE.Vector3(Math.sin(at * 2.3) * size * .42, Math.cos(at * .73) * size * .27, Math.cos(at * 1.3) * size * .4));
+      leaf.rotation.set(at * .33, at * .47, at * .61);
+      leaf.scale.set(size * (.48 + (at % 5) * .061), size * .29, size * .58);
+      leaf.updateMatrix();
+      leaves.setMatrixAt(at, leaf.matrix);
+      leaves.setColorAt(at, new THREE.Color([0x9d2e30, 0xc3542b, 0xed8540, 0xcb4a36, 0xa83641][at % 5]));
+    }
+  }
+}
+
+function stoneTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 128;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#8d7b75";
+  ctx.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 1300; i++) {
+    ctx.fillStyle = i % 3 ? "#ded3bd29" : "#2c203a42";
+    ctx.fillRect((i * 71.138) % 128, (i * 97.543) % 128, 1 + i % 6, 1 + i % 2);
+  }
+  ctx.strokeStyle = "#45363b7a";
+  ctx.lineWidth = 4;
+  ctx.strokeRect(0, 0, 128, 128);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
 }
 
 function environment(scene) {
-  const ground = material(0x282630);
-  const tiles = [0x676157, 0x716c61, 0x5d5b56, 0x6b6661, 0x625b54].map(color => material(color));
-  const rim = material(0x9b7759);
-  const mountains = [0x151c2c, 0x1c2436, 0x252d3e].map(color => material(color));
-  const tree = material(0x202b30);
-  cylinder(scene, ground, 0, -0.54, 0, 78, 78, 0.7, 48);
-  cylinder(scene, rim, 0, -0.19, 0, ARENA_RADIUS + 0.62, ARENA_RADIUS + 0.78, 0.34, 48);
-  cylinder(scene, tiles[0], 0, -0.12, 0, ARENA_RADIUS + 0.35, ARENA_RADIUS + 0.37, 0.22, 48);
-  const bevel = mesh(scene, new THREE.RingGeometry(10.55, 10.85, 56), material(0xb5a179, { side: THREE.DoubleSide }), 0, 0.013, 0, false);
-  bevel.rotation.x = -Math.PI / 2;
-
-  const stone = new THREE.BoxGeometry(1.77, 0.037, 1.77);
-  for (let z = -5; z <= 5; z++) {
-    for (let x = -5; x <= 5; x++) {
-      if (Math.hypot(x, z) > 5.42) continue;
-      const shade = Math.abs(x * 29 + z * 11 + x * z * 3) % tiles.length;
-      mesh(scene, stone, tiles[shade], x * 1.8, 0.006, z * 1.8, false);
-    }
+  const sky = mesh(scene, new THREE.PlaneGeometry(141, 71), new THREE.MeshBasicMaterial({
+    map: skyTexture(), fog: false, depthWrite: false, toneMapped: false
+  }), 0, 12, -76, false);
+  sky.renderOrder = -5;
+  const hills = [0x473546, 0x5f4250, 0x784d54].map(color => material(color));
+  for (let i = 0; i < 16; i++) {
+    const ridge = mesh(scene, new THREE.ConeGeometry(9 + i % 4 * 1.8, 5 + i % 6 * 2.2, 5),
+      hills[i % 3], (i - 7.5) * 7, .9, -43 - i % 3 * 7, false);
+    ridge.rotation.y = i * .7;
+    ridge.scale.z = .64;
   }
-  const center = mesh(scene, new THREE.RingGeometry(2.97, 3.08, 44), material(0xab9670, { side: THREE.DoubleSide }), 0, 0.028, 0, false);
-  center.rotation.x = -Math.PI / 2;
-  const crestMat = material(0xab9670);
-  for (let i = 0; i < 3; i++) {
-    const angle = i * Math.PI * 2 / 3;
-    const mark = box(scene, crestMat, Math.cos(angle) * 0.59, 0.028, Math.sin(angle) * 0.59, 0.9, 0.008, 0.64, false);
-    mark.rotation.y = -angle + Math.PI / 4;
+  cylinder(scene, material(0x423541), 0, -.57, 0, 45, 45, .9, 40);
+  const stone = material(0xc9bec2, { map: stoneTexture(), roughness: .71 });
+  const edge = material(0x513e46);
+  box(scene, edge, 0, -.09, 0, 17.2, .24, 10.3);
+  const floor = new THREE.InstancedMesh(new THREE.BoxGeometry(1.39, .09, 1.39), stone, 84);
+  const tile = new THREE.Object3D();
+  let index = 0;
+  for (let z = -3; z <= 3; z++) for (let x = 0; x < 12; x++) {
+    tile.position.set((x - 5.5) * 1.42, -.02, z * 1.42);
+    tile.rotation.y = ((index * 13) % 4) * Math.PI / 2;
+    tile.updateMatrix();
+    floor.setMatrixAt(index, tile.matrix);
+    floor.setColorAt(index, new THREE.Color().setScalar(.60 + (index * 7 % 13) / 33));
+    index++;
   }
-
-  for (let i = 0; i < 14; i++) {
-    const angle = (i + 0.5) * Math.PI / 7;
-    const x = Math.sin(angle) * 12.2, z = Math.cos(angle) * 12.2;
-    cylinder(scene, wood, x, 0.63, z, 0.12, 0.18, 1.56, 6);
-    box(scene, paper, x, 1.52, z, 0.45, 0.52, 0.45);
-    cylinder(scene, roof, x, 1.91, z, 0.05, 0.42, 0.29, 4).rotation.y = Math.PI / 4;
-    if (i % 2 === 1 && z < 5) {
-      const banner = new THREE.Group();
-      banner.position.set(x * 1.15, 0, z * 1.15);
-      banner.rotation.y = angle;
-      scene.add(banner);
-      cylinder(banner, wood, 0, 1.75, 0, 0.064, 0.08, 3.65, 6);
-      box(banner, wood, 0, 3.34, 0, 1.27, 0.07, 0.07);
-      box(banner, material(i % 4 === 1 ? 0x994844 : 0x415b79), 0, 2.28, 0, 1.05, 2.07, 0.035);
-      box(banner, armorTrim, 0, 2.5, 0.03, 0.43, 0.43, 0.02).rotation.z = Math.PI / 4;
-    }
-  }
-
+  floor.receiveShadow = true;
+  scene.add(floor);
+  tower(scene, 3.7, -19, 1.52);
+  tower(scene, -9, -24, .83);
+  const lacquer = material(0x914134, { roughness: .48 });
   const gate = new THREE.Group();
-  gate.position.set(0, 0, -19);
+  gate.position.set(0, 0, -9.7);
   scene.add(gate);
-  const lacquer = material(0x8d3e33);
-  for (const x of [-2.35, 2.35]) {
-    cylinder(gate, lacquer, x, 2.4, 0, 0.25, 0.29, 5, 10);
-    cylinder(gate, armorBlack, x, 0.33, 0, 0.35, 0.38, 0.65, 10);
+  for (const x of [-3.3, 3.3]) {
+    cylinder(gate, lacquer, x, 2.53, 0, .20, .27, 5.2);
+    cylinder(gate, edge, x, .35, 0, .36, .40, .7);
+    box(gate, roof, x, 4.67, 0, .48, .18, .50);
   }
-  box(gate, lacquer, 0, 3.54, 0, 6.05, 0.35, 0.36);
-  box(gate, lacquer, 0, 4.95, 0, 6.8, 0.42, 0.56);
-  box(gate, roof, 0, 5.26, 0, 7.3, 0.26, 0.76);
-  box(gate, armorTrim, 0, 4.33, 0.01, 0.55, 1.05, 0.42);
-
-  for (let i = 0; i < 24; i++) {
-    const angle = i * Math.PI * 2 / 24;
-    const distance = 25 + i % 4 * 7;
-    const x = Math.sin(angle) * distance, z = Math.cos(angle) * distance;
-    const peak = mesh(scene, new THREE.ConeGeometry(5 + i % 6, 6 + i % 7 * 2, 5), mountains[i % 3], x, 2.0, z, false);
-    peak.rotation.y = i;
-    if (i % 2) {
-      for (let layer = 0; layer < 3; layer++) {
-        cylinder(scene, tree, x * 0.77, 1.55 + layer, z * 0.77, 0.18, 1.8 - layer * 0.36, 2.4, 7);
-      }
-    }
+  for (const [y, width] of [[3.78, 8.0], [4.94, 8.5]]) box(gate, lacquer, 0, y, 0, width, .28, .38);
+  box(gate, roof, 0, 5.2, 0, 9.1, .24, .59);
+  for (const sign of [-1, 1]) box(gate, roof, sign * 4.23, 5.25, 0, .95, .20, .59).rotation.z = sign * .15;
+  box(gate, armorTrim, 0, 4.31, .23, .55, .78, .10);
+  const leaves = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), material(0xffffff), 150);
+  const trees = [[-7.5, -5.6, 2.85], [7.8, -6.2, 3.1], [-11, -12, 3.65], [9, -13, 3.4], [5.1, -16, 2.3], [-6.8, -17, 2.7]];
+  trees.forEach(([x, z, size], i) => maple(scene, leaves, x, z, size, i));
+  leaves.receiveShadow = true;
+  scene.add(leaves);
+  for (const x of [-7, -4.7, -2.6, 2.6, 4.7, 7]) {
+    const z = Math.abs(x) < 4 ? -5.3 : -3.4;
+    cylinder(scene, edge, x, .45, z, .12, .27, .89, 8);
+    box(scene, wood, x, .98, z, .52, .095, .53);
+    box(scene, paper, x, 1.23, z, .37, .42, .37);
+    for (const s of [-1, 1]) box(scene, wood, x + s * .183, 1.24, z + .19, .044, .45, .044);
+    cylinder(scene, roof, x, 1.52, z, .04, .37, .26, 4).rotation.y = Math.PI / 4;
   }
-
 }
 
-export function createBushoScene(canvas) {
+function particles(scene) {
+  const seeds = Array.from({ length: 54 }, (_, index) => [Math.sin(index * 92.3), Math.cos(index * 83.15), (index * .618) % 1]);
+  const geometry = new THREE.BufferGeometry();
+  const motesPosition = new THREE.BufferAttribute(new Float32Array(seeds.length * 3), 3);
+  geometry.setAttribute("position", motesPosition);
+  const motes = new THREE.Points(geometry, new THREE.PointsMaterial({ color: 0xffbd6b, size: .054, transparent: true, opacity: .77, depthWrite: false, blending: THREE.AdditiveBlending }));
+  motes.frustumCulled = false;
+  scene.add(motes);
+  const sparks = new THREE.Points(geometry.clone(), new THREE.PointsMaterial({ color: 0xffd689, size: .096, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+  sparks.frustumCulled = false;
+  scene.add(sparks);
+  return (time, contact, defender, heavy, blocked) => {
+    const frame = (time % 60000) / 1000;
+    const burst = sparks.geometry.attributes.position;
+    seeds.forEach(([x, z, fly], i) => {
+      motesPosition.setXYZ(i, x * 10 + Math.sin(frame * .43 + i) * .75, (fly * 5 - frame * .31 + 100) % 5, -2 + z * 8);
+      if (contact > 0) {
+        const reach = contact * (1.7 + fly * (heavy ? 5.5 : 3.4));
+        burst.setXYZ(i, defender * .87 + x * reach, 1.36 + (.4 + fly) * reach - 2.3 * contact ** 2, z * reach * .62 + .3);
+      }
+    });
+    motesPosition.needsUpdate = true;
+    burst.needsUpdate = true;
+    sparks.material.color.setHex(blocked ? 0xc6efff : 0xffbd72);
+    sparks.material.opacity = contact > 0 ? Math.max(0, 1 - contact * 1.47) : 0;
+  };
+}
+
+const clamp = value => Math.max(0, Math.min(1, value));
+function smooth(value) { const t = clamp(value); return t * t * (3 - 2 * t); }
+
+export function createBushoScene(canvas, { hero = false } = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.65));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.18;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x171d30);
-  scene.fog = new THREE.FogExp2(0x21283a, 0.024);
-  scene.add(new THREE.HemisphereLight(0xe1edff, 0x655660, 2.05));
-  const key = new THREE.DirectionalLight(0xffd0a0, 2.7);
-  key.position.set(-7, 14, 8);
+  const stage = new THREE.Scene();
+  stage.background = new THREE.Color(0x513547);
+  stage.fog = new THREE.FogExp2(0x865661, .026);
+  stage.add(new THREE.HemisphereLight(0xffe6cd, 0x514a79, 2.2));
+  const key = new THREE.DirectionalLight(0xffbe83, 4.15);
+  key.position.set(6, 8, -4);
   key.castShadow = true;
   key.shadow.mapSize.set(1024, 1024);
-  Object.assign(key.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 0.5, far: 42 });
-  key.shadow.normalBias = 0.03;
-  scene.add(key);
-  const camera = new THREE.PerspectiveCamera(41, 1, 0.1, 125);
-  environment(scene);
-  let models = [];
-  let scale = 1;
+  Object.assign(key.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: .5, far: 33 });
+  key.shadow.normalBias = .034;
+  stage.add(key);
+  const fill = new THREE.DirectionalLight(0xafb8fa, 1.9);
+  fill.position.set(-5, 4, 8);
+  stage.add(fill);
+  const camera = new THREE.PerspectiveCamera(hero ? 38 : 39, 1, .1, 185);
+  environment(stage);
+  const effects = particles(stage);
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let models = [], preview;
 
   function resize() {
     const width = canvas.clientWidth, height = canvas.clientHeight;
     if (!width || !height) return;
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
-    scale = Math.max(0.82, 1.28 / camera.aspect);
     camera.updateProjectionMatrix();
+    if (hero && preview) draw(preview, 0);
   }
   new ResizeObserver(resize).observe(canvas);
   resize();
 
   function setFighters(fighters) {
-    for (const { root } of models) {
-      scene.remove(root);
-      root.traverse(object => {
-        if (object.isMesh) object.geometry.dispose();
-      });
+    for (const { root, armor, swing } of models) {
+      stage.remove(root);
+      root.traverse(object => { if (object.isMesh) object.geometry.dispose(); });
+      armor.dispose();
+      swing.material.dispose();
     }
-    for (const model of models) {
-      model.armor.dispose();
-      for (const item of [model.ring, model.shield, model.swing]) item.material.dispose();
-    }
-    models = fighters.map((fighter, index) => fighterModel(scene, fighter, index));
+    models = fighters.map((fighter, i) => fighterModel(stage, fighter, i));
   }
 
-  function draw(state, dt, instant = false) {
+  function draw(state, time) {
     if (!state || models.length !== 2) return;
-    const factor = instant ? 1 : 1 - Math.exp(-dt * 20);
-    state.players.forEach((player, side) => {
-      const { root, model, arms, legs, armor, shield, swing } = models[side];
-      const pose = models[side];
-      pose.phase += dt * (player.moving ? 14 : 4);
-      root.position.x += (player.x - root.position.x) * factor;
-      root.position.z += (player.z - root.position.z) * factor;
-      const turn = player.yaw - root.rotation.y;
-      root.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * factor;
-      model.position.y = player.moving ? Math.abs(Math.sin(pose.phase)) * 0.075 : 0;
-      model.rotation.x = player.dash ? 0.30 : player.guard ? -0.13 : 0;
-      model.rotation.z = player.hp <= 0 ? -0.88 : 0;
-      const stride = player.moving ? Math.sin(pose.phase) * (player.dash ? 0.65 : 0.44) : 0;
-      legs[0].rotation.x = stride;
-      legs[1].rotation.x = -stride;
-      arms[0].rotation.x = player.guard ? -1.07 : -stride * 0.6;
-      arms[1].rotation.x = player.guard ? -1.18 : -0.40 + stride * 0.45;
-      arms[1].rotation.z = player.guard ? -0.55 : 0.15;
-      const visibleSwing = player.swing?.hit ? player.swing.kind : null;
-      if (player.swing) {
-        arms[1].rotation.x = visibleSwing ? -1.85 : -0.36;
-        arms[1].rotation.z = visibleSwing ? -1.06 : 1.17;
+    const turn = state.turn;
+    const result = state.phase === "result" ? state.result : null;
+    const elapsed = result ? Math.max(0, (time - result.at) / 1000) : state.phase === "finished" ? 1 : 0;
+    const blocked = result?.grades[1 - result.attacker] === 2;
+    const heavy = result?.strike === "heavy";
+    const beat = result ? smooth(elapsed / .16) * (1 - smooth((elapsed - .48) / .48)) : 0;
+    const cut = result ? smooth((elapsed - .09) / .10) * (1 - smooth((elapsed - .19) / .21)) : 0;
+    const hit = result?.grades[result.attacker] > 0;
+    const charge = state.phase === "turn" ? smooth((time - turn.readyAt) / 850) : 0;
+    const focus = turn.attacker ? 1 : -1;
+    const mobile = camera.aspect < 1.33;
+    const wide = Math.max(1, 1.40 / camera.aspect);
+    const kick = reduced ? 0 : Math.sin(elapsed * 71) * cut * (result?.damage > 0 ? .08 : .019);
+    if (hero) {
+      camera.position.set(-3.45, 2.28, 5.7 * wide);
+      camera.lookAt(camera.aspect > 2 ? -2.8 : -1.32, 1.49, 0);
+    } else {
+      camera.position.set(focus * .46 * (1 - beat) + kick, (mobile ? 2.58 : 2.28) + beat * .13, (mobile ? 7.65 : 7.15) * wide - (reduced ? 0 : beat * .5));
+      camera.lookAt(0, 1.43 + beat * .08, -.05);
+    }
+    models.forEach(({ root, model, arms, legs, armor, swing, sideColor, weapon }, side) => {
+      const sign = side ? 1 : -1;
+      const attacking = side === turn.attacker;
+      const breath = reduced ? 0 : Math.sin(time / 430 + side);
+      const approach = attacking ? beat * (hit ? 1.09 : .78) : result ? cut * (blocked ? .04 : .37) : 0;
+      root.position.set(hero ? (side ? 3.5 : -.62) : sign * (2.02 - (attacking ? approach : -approach)), 0, hero && side ? -1.62 : 0);
+      root.rotation.y = hero && side === 0 ? -.44 : -sign * (Math.PI / 2 - .36);
+      model.position.y = -beat * .072 + breath * .015;
+      model.rotation.x = attacking ? -.08 * charge + beat * .32 : -.10 * charge - cut * .23;
+      model.rotation.z = state.hp[side] === 0 ? sign * (.18 + .73 * smooth((elapsed - .27) / .42)) : 0;
+      legs[0].rotation.x = .20 + beat * (attacking ? .37 : -.04);
+      legs[1].rotation.x = -.18 - beat * (attacking ? .24 : -.04);
+      arms[0].rotation.set(attacking ? -.26 : -.61 - charge * .38, 0, -.20);
+      arms[1].rotation.set(attacking ? -.41 - charge * .42 - cut * 1.17 : -.72 - charge * .28 - (blocked ? .46 * cut : 0), 0,
+        attacking ? .38 + charge * .80 - cut * 2.3 : -.67);
+      weapon.rotation.x = attacking ? 1.08 + cut * .58 : Math.PI * .58;
+      swing.visible = attacking && !!result && cut > .05;
+      if (swing.visible) {
+        swing.scale.setScalar(heavy ? 1.43 : 1.03);
+        swing.rotation.set(1.02 + cut * .43, .12, -.85 + cut);
+        swing.material.color.setHex(blocked ? 0xbbedff : heavy ? 0xffc178 : 0xf8e1bb);
+        swing.material.opacity = cut * (blocked ? .51 : .63);
       }
-      if (visibleSwing && pose.oldSwing !== visibleSwing) {
-        const skill = visibleSwing === "skill";
-        swing.material.color.setHex(skill ? 0xffcf78 : pose.sideColor);
-        swing.material.opacity = skill ? 0.73 : 0.53;
-        swing.scale.setScalar(skill ? 1.65 : 1);
-      }
-      if (!player.swing) swing.material.opacity = 0;
-      else swing.material.opacity = Math.max(0, swing.material.opacity - dt * 2.5);
-      pose.oldSwing = visibleSwing;
-      shield.visible = player.guard;
-      armor.emissive.setHex(player.flash ? 0xff4b39 : player.dash ? 0x2259a0 : 0x000000);
-      armor.emissiveIntensity = player.flash ? 0.64 : 0.38;
+      armor.emissive.setHex(attacking ? heavy ? 0x873011 : sideColor : blocked ? 0x4a8dc3 : 0xff733f);
+      armor.emissiveIntensity = attacking ? .018 + cut * .28 : cut * .32;
     });
-
-    const [a, b] = models.map(model => model.root.position);
-    const distance = Math.hypot(a.x - b.x, a.z - b.z);
-    const view = (0.83 + Math.min(1, distance / 20) * 0.31) * scale;
-    const centerX = (a.x + b.x) * 0.5, centerZ = (a.z + b.z) * 0.5;
-    camera.position.set(centerX, 19.7 * view, centerZ + 20.5 * view);
-    camera.lookAt(centerX, 0.7, centerZ);
-    renderer.render(scene, camera);
+    effects(time, hit ? elapsed : 0, -focus, heavy, blocked);
+    renderer.render(stage, camera);
   }
-  return { draw, setFighters };
+
+  function setPreview(fighter, opponent) {
+    setFighters([fighter, opponent]);
+    preview = { turn: { attacker: 0, readyAt: -500 }, phase: "turn", hp: [1, 1] };
+    draw(preview, 0);
+  }
+
+  return { draw, setFighters, setPreview };
 }

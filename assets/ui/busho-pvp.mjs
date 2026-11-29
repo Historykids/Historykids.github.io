@@ -1,10 +1,10 @@
-import { arcadeSocket, connectHomeChat, createArcadeChat } from "./arcade-chat.mjs?v=1";
-import { playerName } from "./arcade-chat-rules.mjs?v=1";
-import { battleControls } from "./busho-pvp-input.mjs?v=1";
+import { arcadeSocket, connectHomeChat, createArcadeChat } from "./arcade-chat.mjs?v=2";
+import { playerName } from "./arcade-chat-rules.mjs?v=2";
 import {
-  BATTLE_PROTOCOL, COLORS, DEFAULT_CUSTOM, FRIEND_CODE, HELMETS, IDLE, ROSTER, ROUND_SECONDS, STEP,
-  STYLES, cpuInput, createBattle, stepBattle, validFighter
-} from "./busho-pvp-rules.mjs?v=1";
+  BATTLE_PROTOCOL, COLORS, DEFAULT_CUSTOM, FRIEND_CODE, GRADES, HELMETS, MAX_TURNS,
+  ROSTER, STYLES, WINDOW_MS, advanceBattle, battleSnapshot, chooseStrike,
+  cpuTurn, createBattle, hitWindows, submitTap, validFighter
+} from "./busho-pvp-rules.mjs?v=2";
 import { raceName, readRaceStorage, saveRaceStorage } from "./touge-racing-profile.mjs?v=6";
 
 const $ = id => document.getElementById(id);
@@ -16,11 +16,12 @@ let custom;
 try { custom = validFighter(JSON.parse(readRaceStorage(storage + "custom"))); } catch {}
 const savedId = readRaceStorage(storage + "fighter");
 let chosen = [...ROSTER, custom].find(fighter => fighter?.id === savedId) || ROSTER[0];
-let socket, heartbeat, online, local, state, cup, scene, scenePromise, playerSide = 0, onOverlayAction;
+let socket, heartbeat, online, local, state, scene, hero, playerSide = 0, onOverlayAction;
+let fighters = [], pressedAt = null, lastTurn = 0, lastPhase = "";
+const renderModule = () => import("./busho-pvp-scene.mjs?v=2");
 let sequence = 0;
 let inviteUrl = "";
-let frameAt = 0, carry = 0, lastSent = 0;
-const MODE_NAMES = { match: "オンライン対戦", friend: "友達と対戦", tournament: "オンライン4人トーナメント" };
+const MODE_NAMES = { match: "オンライン対戦", friend: "友達と対戦" };
 const MODE_ERRORS = {
   "room-not-found": "部屋が見つかりません。部屋コードと、友達が部屋にいるか確認してね。",
   "room-full": "この部屋は満員です。",
@@ -29,21 +30,11 @@ const MODE_ERRORS = {
   "inactive": "接続がタイムアウトしました。入り直してね。"
 };
 const COLOR_NAMES = ["朱", "藍", "緑", "紫", "金", "水色", "鉄紺", "桃"];
-const LESSONS = [
-  ["移動してみよう。WASD・矢印キー、スマホは左スティック。", player => player.moving],
-  ["攻撃してみよう。J キー、スマホは「攻撃」。", player => player.swing?.kind === "attack"],
-  ["ガードしてみよう。L キー、スマホは「ガード」を長押し。", player => player.guard],
-  ["回避してみよう。Shift キー、スマホは「回避」。", player => player.dash > 0],
-  ["気力が42以上になったら必殺技。K キー、スマホは「必殺技」。", player => player.swing?.kind === "skill"]
-];
 
 const refreshHomeChat = connectHomeChat($("home-chat"), "busho", () => $("home-view").hidden ? "" : name);
 const roomChat = createArcadeChat($("room-chat"), { game: "busho", title: "対戦部屋チャット",
   send: text => send({ type: "chat", text })
 });
-const controls = battleControls($("joystick"), $("touch-controls").querySelectorAll("[data-action]"),
-  () => Boolean(!$("battle").hidden && state && (local?.running || online?.playing)));
-
 function node(tag, text) {
   const element = document.createElement(tag);
   if (text) element.textContent = text;
@@ -51,6 +42,7 @@ function node(tag, text) {
 }
 
 function updateRoster() {
+  hero?.setPreview(chosen, ROSTER.find(fighter => fighter.id !== chosen.id));
   $("fighter-current").textContent = chosen.name + " · " + STYLES[chosen.style].label + " · " + chosen.skill;
   $("fighter-roster").replaceChildren(...[...ROSTER, ...(custom ? [custom] : [])].map(fighter => {
     const button = node("button");
@@ -154,24 +146,22 @@ function closeSocket() {
 function goHome(message = "") {
   closeSocket();
   ++sequence;
-  online = local = state = cup = null;
+  online = local = state = null;
   $("home-view").hidden = $("games-link").hidden = $("rename").hidden = false;
-  for (const id of ["play-view", "home-link", "lobby-panel", "battle", "room-chat", "bracket-panel", "lesson-panel"]) $(id).hidden = true;
-  controls.clear();
+  for (const id of ["play-view", "home-link", "lobby-panel", "battle", "room-chat", "lesson-panel"]) $(id).hidden = true;
   refreshHomeChat();
   report(message);
   window.scrollTo(0, 0);
 }
 
 function showOptions(target, scroll = true) {
-  for (const id of ["cpu-options", "friend-options", "tournament-options"]) $(id).hidden = id !== target;
+  for (const id of ["cpu-options", "friend-options"]) $(id).hidden = id !== target;
   if (scroll) $(target).scrollIntoView({ block: "nearest" });
 }
 
 $("home-link").onclick = $("stop-online").onclick = () => goHome();
 $("cpu-mode").onclick = () => showOptions("cpu-options");
 $("friend-mode").onclick = () => showOptions("friend-options");
-$("tournament-mode").onclick = () => showOptions("tournament-options");
 const inviteCode = new URL(location.href).searchParams.get("room");
 if (FRIEND_CODE.test(inviteCode ?? "")) {
   $("join-code").value = inviteCode;
@@ -194,133 +184,147 @@ function overlay(title = "", message = "", action, callback) {
 }
 $("overlay-action").onclick = () => onOverlayAction?.();
 
-async function setupBattle(players, snapshot, side, title) {
+function setupBattle(players, snapshot, side) {
   const request = ++sequence;
-  controls.clear();
   playerSide = side;
-  state = snapshot;
+  fighters = players.map(player => player.fighter);
+  lastTurn = 0;
+  lastPhase = "";
+  pressedAt = null;
   $("battle").hidden = false;
   for (const [index, player] of players.entries()) {
     $("name-" + index).textContent = player.name + (index === side ? "（自分）" : "");
-    $("fighter-" + index).textContent = player.fighter.name + " · " + player.fighter.skill;
+    $("fighter-" + index).textContent = player.fighter.name;
     $("hp-" + index).max = STYLES[player.fighter.style].hp;
   }
-  $("turn-label").textContent = title;
-  paintHud();
-  try {
-    scenePromise ??= import("./busho-pvp-scene.mjs?v=1").then(module => module.createBushoScene($("battle-canvas")));
-    scene = await scenePromise;
-    if (request !== sequence) return false;
-    scene.setFighters(players.map(player => player.fighter));
-    scene.draw(state, 0, true);
-    return true;
-  } catch {
-    scenePromise = null;
-    if (request === sequence) goHome("3D画面を開けませんでした。ブラウザのWebGLを有効にしてから試してね。");
-    return false;
-  }
-}
-
-function paintHud() {
-  if (!state) return;
-  const infinite = ["tutorial", "practice"].includes(local?.kind) && local.running;
-  $("timer").textContent = infinite ? "∞" : String(Math.ceil(state.remaining));
-  for (const [side, player] of state.players.entries()) {
-    $("hp-" + side).value = player.hp;
-    $("energy-" + side).value = player.energy;
-  }
-}
-
-async function startLocal(kind, opponent = cpuFighter([chosen.id]), level = Number($("difficulty").value)) {
-  if ($("play-view").hidden) showPlay();
-  const battle = createBattle([chosen, opponent]);
-  local = { battle, running: true, kind, opponent, level, lesson: 0, moveTime: 0 };
-  $("lesson-panel").hidden = $("lesson-task").hidden = kind !== "tutorial";
-  carry = 0;
-  if (kind === "tutorial") {
-    battle.players[0].energy = 100;
-    $("lesson-task").hidden = false;
-    $("lesson-progress").textContent = "1 / " + LESSONS.length + "　" + LESSONS[0][0];
-  }
-  const labels = { cpu: "CPU対戦", practice: "CPU練習", tutorial: "操作練習", cup: cup?.stage ? "決勝" : "準決勝" };
+  $("battle-stage").classList.remove("is-rendered");
   overlay();
-  await setupBattle([{ name, fighter: chosen }, { name: kind === "tutorial" ? "練習相手" : "CPU", fighter: opponent }], battle, 0, labels[kind]);
+  acceptState(snapshot);
+  $("battle").scrollIntoView({ block: "start" });
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  renderModule().then(module => {
+    if (request !== sequence) return;
+    scene ??= module.createBushoScene($("battle-canvas"));
+    scene.setFighters(fighters);
+    $("battle-stage").classList.add("is-rendered");
+  }).catch(() => {
+    if (request === sequence) scene = null;
+  });
 }
 
-function lessonStep(player, dt) {
-  const lesson = LESSONS[local.lesson];
-  if (!lesson) return;
-  if (local.lesson === 0) local.moveTime += player.moving ? dt : 0;
-  if (!lesson[1](player) || (local.lesson === 0 && local.moveTime < 0.25)) return;
-  local.lesson++;
-  $("lesson-progress").textContent = local.lesson === LESSONS.length
-    ? "全操作クリア！ そのまま練習できるよ。"
-    : (local.lesson + 1) + " / " + LESSONS.length + "　" + LESSONS[local.lesson][0];
+function startLocal(kind, opponent = cpuFighter([chosen.id])) {
+  if ($("play-view").hidden) showPlay();
+  const lesson = kind === "tutorial";
+  const battle = createBattle([chosen, opponent], Date.now() + 850, { lesson });
+  local = { battle, kind, opponent, level: kind === "practice" || lesson ? 0 : Number($("difficulty").value), learned: [false, false] };
+  $("lesson-panel").hidden = !lesson;
+  if (lesson) $("lesson-progress").textContent = "まずは攻撃を成功させよう。";
+  setupBattle([{ name, fighter: chosen }, { name: lesson ? "練習相手" : "CPU", fighter: opponent }], battleSnapshot(battle), 0);
 }
 
-function resultTitle(winner, side) {
-  if (winner === null) return "引き分け";
-  return winner === side ? "勝利！" : "敗北";
+function timeNow() {
+  return Date.now() + (local ? 0 : online?.offset || 0);
 }
 
-function endLocal() {
-  const { kind, battle, opponent } = local;
-  local.running = false;
-  controls.clear();
-  if (kind !== "cup") {
-    overlay(resultTitle(battle.winner, 0), "", "もう一度", () => startLocal(kind, opponent));
-    return;
+function inputTime() {
+  return timeNow() + (local ? 0 : online?.lead || 0);
+}
+
+function acceptState(next) {
+  state = next;
+  const turn = state.turn;
+  if (turn.number !== lastTurn) {
+    lastTurn = turn.number;
+    pressedAt = null;
+    $("timing-result").textContent = "";
+    if (online && !local) $("lobby-status").textContent = "対戦中";
   }
-  const won = battle.winner === 0;
-  const title = resultTitle(battle.winner, 0);
-  if (battle.winner !== null) {
-    cup.rounds[cup.stage ? 2 : 0].winner = won ? "self" : opponent.id;
-    if (!cup.stage) cup.rounds[2].players = [won ? cup.self : { id: opponent.id, name: opponent.name }, cup.challenger];
-    showBracket(cup.rounds);
+  const phaseChanged = state.phase !== lastPhase;
+  lastPhase = state.phase;
+  for (const [side, hp] of state.hp.entries()) {
+    $("hp-" + side).value = hp;
+    $("hp-value-" + side).textContent = hp + " / " + STYLES[fighters[side].style].hp;
   }
-  if (won && cup.stage === 0) {
-    overlay(title, "決勝進出！", "決勝へ進む", () => {
-      cup.stage = 1;
-      startLocal("cup", cup.finalFighter, 2);
-    });
-  } else if (battle.winner === null) {
-    overlay(title, "", "この試合をやり直す", () => startLocal("cup", opponent, 2));
-  } else {
-    overlay(won ? "優勝！" : title, won ? "CPUトーナメントを制覇したよ。" : "", "もう一度挑戦", startCup);
+  $("turn-count").textContent = local?.kind === "tutorial" ? "練習 " + turn.number : "ターン " + turn.number + " / " + MAX_TURNS;
+  $("turn-label").textContent = turn.attacker === playerSide ? "攻撃" : "防御";
+  $("battle").dataset.role = turn.attacker === playerSide ? "attack" : "defend";
+  for (const button of $("strike-picker").children) button.setAttribute("aria-pressed", String(button.dataset.strike === turn.strike));
+  const windows = hitWindows(fighters[playerSide], turn.attacker === playerSide, turn.strike, local?.kind === "tutorial");
+  const track = $("timing-track").style;
+  track.setProperty("--aim", turn.target * 100 + "%");
+  track.setProperty("--good", windows.good * 200 / WINDOW_MS + "%");
+  track.setProperty("--perfect", windows.perfect * 200 / WINDOW_MS + "%");
+  if (state.phase === "result" && phaseChanged) showImpact();
+  if (state.phase === "finished" && phaseChanged) showResult();
+}
+
+function showImpact() {
+  const { attacker, strike, damage, grades } = state.result;
+  const grade = grades[playerSide];
+  $("timing-result").textContent = GRADES[grade] + (pressedAt === null ? " · 入力なし" : "");
+  const defender = 1 - attacker;
+  $("impact-word").textContent = grades[attacker] === 0 ? "空振り" : grades[defender] === 2 ? "見切り" : strike === "heavy" ? fighters[attacker].skill : "斬撃";
+  $("impact-damage").textContent = damage ? "−" + damage + " HP" : "ダメージなし";
+  $("impact").dataset.hit = String(damage > 0);
+  if (local?.kind !== "tutorial") return;
+  if (grade > 0) local.learned[attacker === 0 ? 0 : 1] = true;
+  $("lesson-progress").textContent = local.learned.every(Boolean)
+    ? "攻撃と防御、両方クリア！ そのまま練習できるよ。"
+    : !local.learned[0] ? "次の攻撃ターンで、白い印を金色の帯に合わせよう。"
+    : "次は防御。白い印が金色に重なるところを狙おう。";
+}
+
+function showResult() {
+  if (online && !local) online.ended = true;
+  $("impact").hidden = true;
+  if (online && !local) $("lobby-status").textContent = "対戦終了";
+  const title = state.winner === null ? "引き分け" : state.winner === playerSide ? "勝利" : "敗北";
+  const detail = { ko: "決着", health: "残り体力で判定", left: "相手が退出しました。" }[state.reason] || "";
+  if (local) {
+    const { kind, opponent } = local;
+    overlay(title, detail, "もう一戦", () => startLocal(kind, opponent));
+  } else overlay(title, detail, "ホームへ戻る", goHome);
+}
+
+function setStrike(strike) {
+  if (!state || $("battle").hidden || state.phase !== "turn" || state.turn.attacker !== playerSide) return;
+  const now = inputTime();
+  const { number, readyAt, startAt } = state.turn;
+  if (now < readyAt || now >= startAt) return;
+  if (local) {
+    if (chooseStrike(local.battle, playerSide, number, strike, now)) acceptState(battleSnapshot(local.battle));
+  } else send({ type: "strike", id: online.id, turn: number, strike });
+}
+
+function tap() {
+  if (!state || $("battle").hidden || state.phase !== "turn" || pressedAt !== null) return;
+  const now = inputTime();
+  const turn = state.turn;
+  if (now < turn.startAt || now >= turn.endAt) return;
+  const accepted = local
+    ? submitTap(local.battle, playerSide, turn.number, now)
+    : send({ type: "tap", id: online.id, turn: turn.number });
+  if (accepted) {
+    pressedAt = now;
+    $("timing-result").textContent = "入力済み";
   }
 }
 
-function showBracket(rounds) {
-  $("bracket-panel").hidden = false;
-  $("bracket").replaceChildren(...rounds.map(round => {
-    const entry = node("li");
-    entry.append(node("b", round.title));
-    for (const player of round.players) {
-      const label = node(round.winner === player.id ? "strong" : "span", player.name + (round.winner === player.id ? "（勝利）" : ""));
-      entry.append(label);
-    }
-    if (!round.players.length) entry.append(node("span", "対戦相手が決まるまでお待ちください。"));
-    return entry;
-  }));
-}
-
-function startCup() {
-  const first = cpuFighter([chosen.id]);
-  const other = cpuFighter([chosen.id, first.id]);
-  const finalist = cpuFighter([chosen.id, first.id, other.id]);
-  const self = { id: "self", name };
-  const challenger = { id: finalist.id, name: finalist.name };
-  cup = { stage: 0, finalFighter: finalist, self, challenger, rounds: [
-    { title: "準決勝 A", players: [self, { id: first.id, name: first.name }] },
-    { title: "準決勝 B", players: [{ id: other.id, name: other.name }, challenger], winner: finalist.id },
-    { title: "決勝", players: [] }
-  ] };
-  showBracket(cup.rounds);
-  startLocal("cup", first, 2);
-}
-
+for (const button of $("strike-picker").children) button.onclick = () => setStrike(button.dataset.strike);
+$("timing-action").onclick = tap;
+$("timing-action").addEventListener("pointerdown", event => {
+  if (event.button === 0) tap();
+});
+window.addEventListener("keydown", event => {
+  if ($("battle").hidden || event.repeat || event.target.closest?.("input,select,textarea,dialog")) return;
+  if (event.code === "Space" && !event.target.closest?.("#battle-overlay button,a") && state?.phase !== "finished") {
+    event.preventDefault();
+    tap();
+  }
+  if (event.code === "Digit1") setStrike("slash");
+  if (event.code === "Digit2") setStrike("heavy");
+});
 $("start-cpu").onclick = () => startLocal("cpu");
-$("start-cup").onclick = startCup;
 $("tutorial-mode").onclick = $("restart-lesson").onclick = () => startLocal("tutorial");
 $("practice").onclick = () => {
   $("practice").hidden = true;
@@ -340,7 +344,7 @@ function send(message) {
 
 function openOnline(mode, { code, create } = {}) {
   showPlay();
-  online = { mode, code, create, playing: false };
+  online = { mode, create, clocks: new Map(), offset: 0, lead: 0, roundTrip: Infinity, probe: 0 };
   $("lobby-panel").hidden = false;
   $("lobby-title").textContent = MODE_NAMES[mode];
   $("lobby-status").textContent = "接続中…";
@@ -360,7 +364,7 @@ function openOnline(mode, { code, create } = {}) {
   }, 10000);
   connection.addEventListener("open", () => {
     if (connection !== socket) return;
-    heartbeat = setInterval(() => send({ type: "ping" }), 25000);
+    heartbeat = setInterval(syncClock, 8000);
   });
   connection.addEventListener("message", event => {
     if (connection === socket) onlineMessage(JSON.parse(event.data));
@@ -368,7 +372,10 @@ function openOnline(mode, { code, create } = {}) {
   connection.addEventListener("close", () => {
     if (connection !== socket) return;
     if (!online.ended) goHome("オンライン対戦との接続が切れました。もう一度入り直してね。");
-    else roomChat.setStatus("対戦部屋を閉じました。");
+    else {
+      clearInterval(heartbeat);
+      roomChat.setStatus("対戦部屋を閉じました。");
+    }
   });
 }
 
@@ -381,26 +388,44 @@ function showInvite(code) {
   $("invite").hidden = false;
 }
 
+function syncClock() {
+  if (!online || socket?.readyState !== WebSocket.OPEN) return;
+  if (online.clocks.size >= 4) online.clocks.delete(online.clocks.keys().next().value);
+  const probe = ++online.probe;
+  online.clocks.set(probe, Date.now());
+  send({ type: "ping", probe });
+}
+
+function receiveClock(probe, serverTime) {
+  const began = online.clocks.get(probe);
+  online.clocks.delete(probe);
+  if (began === undefined) return;
+  const elapsed = Date.now() - began;
+  if (elapsed < 0 || elapsed > 1800 || elapsed > online.roundTrip + 125) return;
+  online.roundTrip = elapsed;
+  online.offset = serverTime - (began + elapsed / 2);
+  online.lead = Math.min(140, elapsed / 2);
+}
+
 function startOnlineMatch(message) {
-  online.playing = false;
   online.ended = false;
   online.id = message.id;
-  online.side = message.side;
-  online.start = performance.now() + message.countdown;
-  online.lastCount = -1;
   $("invite").hidden = $("practice").hidden = true;
   $("lesson-panel").hidden = true;
   local = null;
-  $("lobby-status").textContent = message.suddenDeath ? "引き分けのため、体力1で再対戦！" : "対戦相手が決まりました。";
-  overlay(String(Math.ceil(message.countdown / 1000)), "まもなく対戦開始！");
-  setupBattle(message.players, message.state, message.side, message.suddenDeath ? "延長戦" : MODE_NAMES[online.mode]);
-  $("battle").scrollIntoView({ block: "start" });
+  syncClock();
+  setupBattle(message.players, message.state, message.side);
+  $("lobby-status").textContent = "対戦相手が決まりました。";
 }
 
 function onlineMessage(message) {
   if (message.type === "hello") {
     if (message.protocol !== BATTLE_PROTOCOL) return goHome("ページを読み直してから対戦に入り直してね。");
+    online.offset = message.time - Date.now();
     send({ type: "join", protocol: BATTLE_PROTOCOL, name, fighter: chosen });
+    syncClock();
+  } else if (message.type === "pong") {
+    receiveClock(message.probe, message.time);
   } else if (message.type === "queue") {
     clearTimeout(online.timeout);
     $("lobby-status").textContent = "マッチング中　" + message.count + " / " + message.needed + " 人";
@@ -417,32 +442,7 @@ function onlineMessage(message) {
   } else if (message.type === "match") {
     startOnlineMatch(message);
   } else if (message.type === "state" && message.id === online.id) {
-    state = message.state;
-    if (!online.playing) {
-      online.playing = true;
-      $("lobby-status").textContent = "対戦中";
-      overlay();
-    }
-  } else if (message.type === "result" && message.id === online.id) {
-    online.playing = false;
-    online.start = null;
-    online.ended = !message.advancing;
-    state = message.state;
-    controls.clear();
-    const advances = message.advancing && message.winner === online.side;
-    const title = online.mode === "tournament" && !message.advancing && message.winner === online.side
-      ? "優勝！" : resultTitle(message.winner, online.side);
-    $("lobby-status").textContent = advances ? "決勝を待っています。" : message.advancing ? "対戦表で勝敗を確認できます。" : "対戦終了";
-    overlay(title, advances ? "もう一方の準決勝が終わると、決勝が始まるよ。" : message.opponentLeft ? "相手が退出しました。" : "",
-      advances ? null : "ホームへ戻る", goHome);
-  } else if (message.type === "bracket") {
-    showBracket(message.rounds);
-    const final = message.rounds[2];
-    if (final.winner !== null) online.ended = true;
-  } else if (message.type === "champion") {
-    online.ended = true;
-    $("lobby-status").textContent = message.name ? "優勝　" + message.name : "トーナメントは終了しました。";
-    overlay(message.won ? "優勝！" : "トーナメント終了", "", "ホームへ戻る", goHome);
+    acceptState(message.state);
   } else if (message.type === "history") {
     roomChat.history(message.entries);
   } else if (message.type === "chat") {
@@ -459,7 +459,6 @@ function onlineMessage(message) {
 }
 
 $("match-mode").onclick = () => openOnline("match");
-$("start-tournament").onclick = () => openOnline("tournament");
 $("create-room").onclick = () => openOnline("friend", { code: randomCode(), create: true });
 $("join-form").onsubmit = event => {
   event.preventDefault();
@@ -480,37 +479,47 @@ $("copy-invite").onclick = async () => {
 window.addEventListener("pagehide", closeSocket);
 window.addEventListener("pageshow", event => { if (event.persisted && online && !socket) goHome(); });
 
-function frame(now) {
+function paintTiming(now) {
+  const { turn, phase } = state;
+  const attacking = turn.attacker === playerSide;
+  const prep = phase === "turn" && now < turn.startAt;
+  const able = phase === "turn" && !prep && now < turn.endAt && pressedAt === null;
+  const action = $("timing-action");
+  const label = attacking ? "攻撃" : "防御";
+  if (action.firstChild?.textContent !== label + " ") action.firstChild.textContent = label + " ";
+  action.disabled = !able;
+  $("strike-picker").hidden = !attacking || phase === "finished";
+  for (const button of $("strike-picker").children) button.disabled = !prep || now < turn.readyAt;
+  const progress = Math.max(0, Math.min(1, ((pressedAt ?? now) - turn.startAt) / WINDOW_MS));
+  $("timing-track").style.setProperty("--position", progress * 100 + "%");
+  $("timing-track").dataset.running = String(!prep && phase === "turn" && now < turn.endAt);
+  $("timing-deck").dataset.phase = phase;
+  $("impact").hidden = phase !== "result";
+  const instruction = phase === "finished" ? "対戦終了"
+    : phase === "result" ? (attacking ? "攻撃の結果" : "防御の結果")
+    : now < turn.readyAt ? "構え"
+    : prep ? attacking ? "技を選ぶ · 斬撃は合わせやすく、大技は高威力" : "防御の準備"
+    : pressedAt !== null ? "判定を待っています"
+    : now >= turn.endAt ? "入力終了"
+    : "白い印が金色の中心に重なったら " + label + "！";
+  if ($("turn-instruction").textContent !== instruction) $("turn-instruction").textContent = instruction;
+}
+
+function frame() {
   requestAnimationFrame(frame);
-  const dt = Math.min((now - (frameAt || now)) / 1000, 0.12);
-  frameAt = now;
-  if (online?.start && !online.playing) {
-    const count = Math.max(0, Math.ceil((online.start - now) / 1000));
-    if (count !== online.lastCount) {
-      $("overlay-title").textContent = count || "開始！";
-      online.lastCount = count;
-    }
+  if (!state || $("battle").hidden) return;
+  const time = timeNow();
+  if (local) {
+    cpuTurn(local.battle, time, local.level);
+    if (advanceBattle(local.battle, time) || local.battle.turn.strike !== state.turn.strike) acceptState(battleSnapshot(local.battle));
   }
-  if ($("battle").hidden || !state) return;
-  if (local?.running) {
-    const training = ["tutorial", "practice"].includes(local.kind);
-    carry += dt;
-    while (carry >= STEP && local.running) {
-      carry -= STEP;
-      const battle = local.battle;
-      stepBattle(battle, [controls.read(), local.kind === "tutorial" ? IDLE : cpuInput(battle, 1, local.level)], STEP, training);
-      if (local.kind === "tutorial") lessonStep(battle.players[0], STEP);
-      if (training) {
-        if (battle.remaining < 1) battle.remaining = ROUND_SECONDS;
-        for (const fighter of battle.players) if (!fighter.hp) fighter.hp = STYLES[fighter.fighter.style].hp;
-      }
-      if (battle.finished) endLocal();
-    }
-  } else if (online?.playing && now - lastSent >= 30) {
-    lastSent = now;
-    send({ type: "input", input: controls.read() });
-  }
-  paintHud();
-  scene?.draw(state, dt);
+  paintTiming(inputTime());
+  scene?.draw(state, time);
 }
 requestAnimationFrame(frame);
+const showHero = () => renderModule().then(module => {
+  hero = module.createBushoScene($("hero-canvas"), { hero: true });
+  hero.setPreview(chosen, ROSTER.find(fighter => fighter.id !== chosen.id));
+}).catch(() => {});
+if (window.requestIdleCallback) window.requestIdleCallback(showHero);
+else setTimeout(showHero, 200);

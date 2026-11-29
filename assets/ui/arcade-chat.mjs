@@ -1,4 +1,4 @@
-import { arcadeChatText, CHAT_COOLDOWN, CHAT_GROUPS, CHAT_LIMIT } from "./arcade-chat-rules.mjs?v=1";
+import { arcadeChatText, CHAT_COOLDOWN, CHAT_GROUPS, CHAT_LIMIT } from "./arcade-chat-rules.mjs?v=2";
 
 export function arcadeSocket(path, params = {}) {
   const endpoint = window.HKRankingConfig?.endpoint;

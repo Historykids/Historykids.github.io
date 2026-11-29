@@ -376,6 +376,7 @@ dialog input, dialog select { max-width: 100%; }
 .custom-portrait { position: relative; }
 #custom-preview-view { position: absolute; right: 8px; bottom: 8px; min-height: 36px; padding: 4px 8px; background: #211922e8; font-size: .77rem; }
 
+#timing-action-label { white-space: nowrap; }
 .timing-actions { display: grid; grid-template-columns: minmax(0, .83fr) minmax(0, 1.17fr); gap: 8px; }
 button.ultimate-action {
   display: grid; align-content: center; justify-items: center; gap: 5px;
@@ -435,6 +436,9 @@ button.ultimate-action[aria-pressed="true"] { background: linear-gradient(135deg
 .training-choices button { display: grid; gap: 4px; border-color: #8d7353; color: #ffe9c7; text-align: left; background: #2c2828; }
 .training-choices small { color: #ddd1bf; font-size: .72rem; }
 #training-controls { margin-top: 8px; color: var(--muted); font-size: .75rem; line-height: 1.7; }
+@media (max-width: 1070px) {
+  .timing-actions kbd { display: none; }
+}
 @media (max-width: 760px) {
   button.ultimate-action, button.timing-action { min-height: 57px; }
   .ultimate-label kbd { display: none; }

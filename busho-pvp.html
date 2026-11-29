@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#101014">
-  <meta name="description" content="歴史キッズの3D武将PVP。武将10人と自作武将で、CPUや友達と、攻撃と防御を交互に繰り出すタイミング勝負。">
-  <title>3D武将PVP｜歴史キッズ</title>
+  <meta name="description" content="歴史キッズの武将PVP。武将10人と自作武将で、CPUや友達と、攻撃と防御を交互に繰り出すタイミング勝負。">
+  <title>武将PVP｜歴史キッズ</title>
   <link rel="canonical" href="https://historykids.github.io/busho-pvp.html">
   <link rel="icon" href="./favicon.ico">
-  <link rel="stylesheet" href="./assets/ui/busho-pvp.css?v=5.1">
+  <link rel="stylesheet" href="./assets/ui/busho-pvp.css?v=6">
   <link rel="stylesheet" href="./assets/ui/arcade-chat.css?v=1">
   <script src="./assets/ui/ranking-config.js"></script>
-  <script type="module" src="./assets/ui/busho-pvp.mjs?v=5"></script>
+  <script type="module" src="./assets/ui/busho-pvp.mjs?v=6"></script>
 </head>
 <body>
   <header class="busho-top">
@@ -28,7 +28,7 @@
     <div id="home-view">
       <section class="busho-hero" aria-labelledby="hero-title">
         <div class="hero-content">
-          <h1 id="hero-title">3D武将<span>PVP</span></h1>
+          <h1 id="hero-title">武将<span>PVP</span></h1>
           <p>攻めと守りを交互に。一瞬を見極めるタイミング勝負。</p>
           <a class="hero-start" href="#mode-title">対戦モードを選ぶ <span aria-hidden="true">↓</span></a>
         </div>
@@ -64,12 +64,15 @@
               <p id="join-error" role="status"></p>
             </section>
 
-            <button class="mode-card" id="match-mode" type="button">
-              <span class="mode-mark" aria-hidden="true">戦</span>
-              <span class="mode-content"><strong>オンライン対戦</strong><small>相手を探す間はCPUと練習できる</small></span>
-              <span class="mode-arrow" aria-hidden="true">›</span>
-            </button>
-            <div class="survival-card">
+            <div class="mode-with-board">
+              <button class="mode-card" id="match-mode" type="button">
+                <span class="mode-mark" aria-hidden="true">戦</span>
+                <span class="mode-content"><strong>オンライン対戦</strong><small>勝敗でレートが変動。待ち時間はCPU練習</small></span>
+                <span class="mode-arrow" aria-hidden="true">›</span>
+              </button>
+              <button id="show-ratings" type="button">レート順位表</button>
+            </div>
+            <div class="mode-with-board">
               <button class="mode-card" id="survival-mode" type="button">
                 <span class="mode-mark" aria-hidden="true">連</span>
                 <span class="mode-content"><strong>連勝チャレンジ</strong><small>残り体力を引き継いで何人倒せるか挑戦</small></span>
@@ -77,11 +80,6 @@
               </button>
               <button id="show-leaderboard" type="button">ランキング</button>
             </div>
-            <button class="mode-card" id="training-mode" type="button">
-              <span class="mode-mark" aria-hidden="true">修</span>
-              <span class="mode-content"><strong>戦国修練</strong><small>大群を自動攻撃で倒して武将を育てる</small></span>
-              <span class="mode-arrow" aria-hidden="true">›</span>
-            </button>
             <button class="mode-card" id="tutorial-mode" type="button">
               <span class="mode-mark" aria-hidden="true">習</span>
               <span class="mode-content"><strong>チュートリアル</strong><small>攻撃と防御をためす</small></span>
@@ -96,7 +94,7 @@
             <div class="fighter-portrait">
               <canvas id="hero-canvas" aria-hidden="true"></canvas>
               <div class="fighter-details">
-                <span id="fighter-style"></span> <span id="fighter-training-rank"></span>
+                <span id="fighter-style"></span>
                 <p id="fighter-current"></p>
                 <p id="fighter-skill"></p>
                 <p id="fighter-ultimate"></p>
@@ -124,6 +122,7 @@
           <div>
             <h2 id="lobby-title"></h2>
             <p id="lobby-status" role="status"></p>
+            <p id="lobby-rating" hidden></p>
           </div>
           <button id="stop-online" type="button">退出</button>
         </div>
@@ -195,35 +194,11 @@
         </div>
         <dl class="controls-guide">
           <div><dt>攻撃ターン</dt><dd>金色の帯はターンごとに動く。白い印が中心に近いほど強くなるよ。入力はタップか <kbd>Space</kbd>。</dd></div>
-          <div><dt>防御ターン</dt><dd>相手の攻撃に合わせて「防御」を押そう。ぴったりなら通常攻撃を無効化。防御を貫通する必殺技もあるよ。</dd></div>
+          <div><dt>防御ターン</dt><dd>相手の攻撃に合わせて「防御」を押そう。ぴったりでダメージを大きく減らせる。命中した攻撃は少しダメージが入るよ。</dd></div>
           <div><dt>必殺技</dt><dd>ゲージが100％のとき、攻撃の準備中に「必殺技」を押そう。ゲージが動き出したら、いつもと同じようにタイミング入力。</dd></div>
           <div><dt>スキル</dt><dd>武将ごとの発動条件を満たすと、自動で効果が出るよ。</dd></div>
         </dl>
         <p>攻撃と防御を交互に行い、体力が先に0になった側が負け。12ターン続いたら残り体力の割合で決まるよ。</p>
-      </section>
-
-      <section class="training-panel busho-panel" id="training-panel" aria-labelledby="training-title" hidden>
-        <div class="panel-heading">
-          <div><h2 id="training-title">戦国修練</h2><p id="training-rank"></p><p id="training-rank-xp"></p></div>
-          <button id="training-pause" type="button" disabled>一時停止</button>
-        </div>
-        <div class="training-hud">
-          <span id="training-wave"></span><b id="training-time"></b><span id="training-kills"></span>
-        </div>
-        <div class="training-meters">
-          <label>体力 <progress id="training-hp" max="100"></progress></label>
-          <label><span id="training-run-lv"></span> <progress id="training-run-xp" max="17"></progress></label>
-        </div>
-        <div class="training-stage">
-          <canvas id="training-canvas" tabindex="0" aria-label="戦国修練の戦場" aria-describedby="training-controls"></canvas>
-          <div class="training-overlay" id="training-overlay">
-            <h3 id="training-overlay-title" role="status"></h3>
-            <p id="training-overlay-copy"></p>
-            <div id="training-choices" class="training-choices"></div>
-            <button id="training-begin" type="button" class="primary" hidden></button>
-          </div>
-        </div>
-        <p id="training-controls">PCはWASD・矢印キー。スマホは戦場を押したままスライド。武将Lvが上がると次の修練で攻撃力と体力が上がるよ。</p>
       </section>
 
       <section id="room-chat" hidden></section>
@@ -287,6 +262,7 @@
       <form method="dialog"><button type="submit" class="dialog-close" aria-label="閉じる">×</button></form>
     </div>
     <p id="leaderboard-status" role="status"></p>
+    <p id="leaderboard-personal" hidden></p>
     <ol id="leaderboard-entries" class="leaderboard-entries" aria-label="連勝ランキング"></ol>
   </dialog>
 

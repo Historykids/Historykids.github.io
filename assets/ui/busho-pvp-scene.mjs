@@ -430,7 +430,7 @@ export function createBushoScene(canvas, { hero = false, builder = false } = {})
     const result = state.phase === "result" ? state.result : null;
     const special = result?.strike === "ultimate" && result.offsets[result.attacker] !== null ? models[result.attacker]?.move : null;
     const elapsed = result ? Math.max(0, (time - result.at) / 1000 - (special ? .64 : 0)) : state.phase === "finished" ? 1 : 0;
-    const blocked = result?.grades[1 - result.attacker] === 2 && !result.damage;
+    const blocked = result?.grades[1 - result.attacker] === 2 && !special?.pierce;
     const beat = result ? smooth(elapsed / .16) * (1 - smooth((elapsed - .48) / .48)) : 0;
     const cut = result ? smooth((elapsed - .09) / .10) * (1 - smooth((elapsed - .19) / .21)) : 0;
     const hit = result?.grades[result.attacker] > 0;

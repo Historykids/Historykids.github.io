@@ -3,10 +3,9 @@ import { playerName } from "./arcade-chat-rules.mjs?v=2";
 import {
   BATTLE_PROTOCOL, FRIEND_CODE, GRADES, MAX_TURNS, RUN_TOKEN, STRIKES, WINDOW_MS,
   advanceBattle, battleSnapshot, chooseStrike, cpuTurn, createBattle, hitWindows, submitTap
-} from "./busho-pvp-rules.mjs?v=5";
+} from "./busho-pvp-rules.mjs?v=6";
 import { CHARGE, COLORS, ROSTER, SKILLS, STYLES, ULTIMATES, validFighter } from "./busho-pvp-fighters.mjs?v=5";
 import { createBuilder } from "./busho-pvp-builder.mjs?v=5";
-import { mountTraining, trainingRank } from "./busho-training.mjs?v=1";
 import { raceName, readRaceStorage, saveRaceStorage } from "./touge-racing-profile.mjs?v=6";
 
 const $ = id => document.getElementById(id);
@@ -20,9 +19,8 @@ const savedId = readRaceStorage(storage + "fighter");
 let chosen = [...ROSTER, custom].find(fighter => fighter?.id === savedId) || ROSTER[0];
 let socket, heartbeat, online, local, state, scene, hero, playerSide = 0, onOverlayAction;
 let fighters = [], pressedAt = null, lastTurn = 0, lastPhase = "";
-const renderModule = () => import("./busho-pvp-scene.mjs?v=5");
+const renderModule = () => import("./busho-pvp-scene.mjs?v=6");
 let sequence = 0;
-let stopTraining;
 let inviteUrl = "";
 const MODE_NAMES = { match: "オンライン対戦", friend: "友達と対戦", survival: "連勝チャレンジ" };
 const MODE_ERRORS = {
@@ -30,7 +28,7 @@ const MODE_ERRORS = {
   "room-full": "この部屋は満員です。",
   "invalid-player": "プレイヤー情報を確認できませんでした。ページを読み直してね。",
   "queue-timeout": "待ち時間が過ぎました。もう一度マッチングしてね。",
-  "already-playing": "別の画面で連勝チャレンジが進行中です。",
+  "already-playing": "別の画面ですでにこの対戦を始めています。",
   "inactive": "接続がタイムアウトしました。入り直してね。"
 };
 
@@ -45,12 +43,7 @@ function node(tag, text) {
   return element;
 }
 
-function updateTrainingRank() {
-  $("fighter-training-rank").textContent = "修練 Lv." + trainingRank(chosen).level;
-}
-
 function updateRoster() {
-  updateTrainingRank();
   hero?.setPreview(chosen);
   $("fighter-current").textContent = chosen.name;
   $("fighter-style").textContent = STYLES[chosen.style].label;
@@ -137,30 +130,14 @@ function closeSocket() {
 
 function goHome(message = "") {
   closeSocket();
-  if (stopTraining) {
-    stopTraining();
-    stopTraining = null;
-    updateTrainingRank();
-  }
   ++sequence;
   online = local = state = null;
   $("home-view").hidden = $("games-link").hidden = $("rename").hidden = false;
-  for (const id of ["play-view", "home-link", "lobby-panel", "battle", "room-chat", "lesson-panel", "training-panel"]) $(id).hidden = true;
+  for (const id of ["play-view", "home-link", "lobby-panel", "battle", "room-chat", "lesson-panel"]) $(id).hidden = true;
   refreshHomeChat();
   report(message);
   window.scrollTo(0, 0);
 }
-
-$("training-mode").onclick = () => {
-  showPlay();
-  const panel = $("training-panel");
-  panel.hidden = false;
-  try {
-    stopTraining = mountTraining(panel, chosen);
-  } catch {
-    goHome("戦国修練を開始できませんでした。");
-  }
-};
 
 function showOptions(target, scroll = true) {
   for (const mode of ["cpu", "friend"]) {
@@ -206,7 +183,7 @@ function setupBattle(players, snapshot, side) {
   pressedAt = null;
   $("battle").hidden = false;
   for (const [index, player] of players.entries()) {
-    $("name-" + index).textContent = player.name + (index === side ? "（自分）" : "");
+    $("name-" + index).textContent = player.name + (index === side ? "（自分）" : "") + (Number.isInteger(player.rating) ? " · R" + player.rating : "");
     $("fighter-" + index).textContent = player.fighter.name;
     $("hp-" + index).max = STYLES[player.fighter.style].hp;
   }
@@ -296,11 +273,11 @@ function showImpact() {
   $("timing-result").textContent = offsets[playerSide] === null ? "MISS · 入力なし"
     : GRADES[grade] + " · " + accuracy[playerSide] + "% · " + Math.abs(offsets[playerSide]) + "ms";
   const defender = 1 - attacker;
-  $("impact-word").textContent = grades[attacker] === 0 ? "空振り" : grades[defender] === 2 && !damage ? "見切り"
+  $("impact-word").textContent = grades[attacker] === 0 ? "空振り" : grades[defender] === 2 && strike !== "ultimate" ? "完全防御"
     : strike === "ultimate" ? fighters[attacker].ultimateName : STRIKES[strike].label;
   const recovery = healing[playerSide] ? " · 自分の体力 +" + healing[playerSide] : "";
   $("impact-damage").textContent = (damage ? "−" + damage + " HP" : "ダメージなし") + recovery;
-  $("impact").dataset.hit = String(damage > 0);
+  $("impact").dataset.hit = String(damage > 0 && (grades[defender] !== 2 || strike === "ultimate"));
   for (const [side, fighter] of fighters.entries()) {
     $("skill-trigger-" + side).textContent = skillActivated[side] ? fighter.skillName + " 発動" : "";
   }
@@ -323,7 +300,14 @@ function showResult() {
   $("impact").hidden = true;
   if (online && !local) $("lobby-status").textContent = "対戦終了";
   const title = state.winner === null ? "引き分け" : state.winner === playerSide ? "勝利" : "敗北";
-  const detail = { ko: "決着", health: "残り体力で判定", left: "相手が退出しました。" }[state.reason] || "";
+  let detail = { ko: "決着", health: "残り体力で判定", left: "対戦相手が退出しました。" }[state.reason] || "";
+  if (online?.mode === "match" && !local) {
+    const rating = online.ratingResult;
+    const explanation = rating ? "レート " + rating.previous + " → " + rating.rating + "（" +
+      (rating.change > 0 ? "+" : "") + rating.change + "）" : "対戦開始前の退出なのでレート変動なし";
+    detail += (detail ? " · " : "") + explanation;
+    $("lobby-rating").textContent = explanation;
+  }
   if (online?.run) {
     const { wins, canContinue } = online.run;
     if (canContinue) {
@@ -401,6 +385,8 @@ function openOnline(mode, { code, create } = {}) {
   $("lobby-panel").hidden = false;
   $("lobby-title").textContent = MODE_NAMES[mode];
   $("lobby-status").textContent = "接続中…";
+  $("lobby-rating").hidden = mode !== "match";
+  $("lobby-rating").textContent = mode === "match" ? "対戦開始後の退出は敗戦になるよ。" : "";
   $("invite").hidden = $("practice").hidden = true;
   $("invite-url").hidden = true;
   $("copy-status").textContent = "";
@@ -470,7 +456,11 @@ function startOnlineMatch(message) {
   syncClock();
   setupBattle(message.players, message.state, message.side);
   $("lobby-status").textContent = message.run ? (message.run.wins + 1) + "人目に挑戦" : "対戦相手が決まりました。";
-  if (message.run) clearTimeout(online.timeout);
+  if (online.mode === "match") {
+    const [you, opponent] = [message.players[message.side], message.players[1 - message.side]];
+    $("lobby-rating").textContent = "自分 R" + you.rating + " · 相手 R" + opponent.rating + "　開始後の退出は敗戦";
+  }
+  clearTimeout(online.timeout);
 }
 
 function onlineMessage(message) {
@@ -478,7 +468,9 @@ function onlineMessage(message) {
     if (message.protocol !== BATTLE_PROTOCOL) return goHome("ページを読み直してから対戦に入り直してね。");
     online.offset = message.time - Date.now();
     const join = { type: "join", protocol: BATTLE_PROTOCOL, name, fighter: chosen };
-    if (online.mode === "survival") join.token = survivalToken();
+    if (online.mode === "survival" || online.mode === "match") {
+      join.token = browserToken(online.mode === "survival" ? "survivalToken" : "ratingToken");
+    }
     send(join);
     syncClock();
   } else if (message.type === "pong") {
@@ -486,6 +478,7 @@ function onlineMessage(message) {
   } else if (message.type === "queue") {
     clearTimeout(online.timeout);
     $("lobby-status").textContent = "マッチング中　" + message.count + " / " + message.needed + " 人";
+    $("lobby-rating").textContent = "自分のレート " + message.rating + "　開始後の退出は敗戦";
     $("practice").hidden = Boolean(local);
   } else if (message.type === "room") {
     clearTimeout(online.timeout);
@@ -500,6 +493,7 @@ function onlineMessage(message) {
     startOnlineMatch(message);
   } else if (message.type === "state" && message.id === online.id) {
     if (message.run) online.run = message.run;
+    if (Object.hasOwn(message, "rating")) online.ratingResult = message.rating;
     acceptState(message.state);
   } else if (message.type === "history") {
     roomChat.history(message.entries);
@@ -522,36 +516,57 @@ function onlineMessage(message) {
 
 $("match-mode").onclick = () => openOnline("match");
 $("survival-mode").onclick = () => openOnline("survival");
-let rankToken = readRaceStorage(storage + "survivalToken");
-function survivalToken() {
-  if (!RUN_TOKEN.test(rankToken ?? "")) {
-    rankToken = crypto.randomUUID().replaceAll("-", "");
-    saveRaceStorage(storage + "survivalToken", rankToken);
-  }
-  return rankToken;
+const tokens = new Map();
+function browserToken(key) {
+  const saved = readRaceStorage(storage + key);
+  if (RUN_TOKEN.test(saved ?? "")) return saved;
+  if (!tokens.has(key)) tokens.set(key, crypto.randomUUID().replaceAll("-", ""));
+  const token = tokens.get(key);
+  saveRaceStorage(storage + key, token);
+  return token;
 }
 
-$("show-leaderboard").onclick = async () => {
+let leaderboardRequest = 0;
+async function showLeaderboard(rated) {
+  const id = ++leaderboardRequest;
   const board = $("leaderboard-dialog");
   const list = $("leaderboard-entries");
+  const status = $("leaderboard-status");
+  const personal = $("leaderboard-personal");
+  const title = rated ? "オンライン対戦レート順位表" : "連勝ランキング";
+  $("leaderboard-title").textContent = title;
+  list.setAttribute("aria-label", title);
   list.replaceChildren();
-  $("leaderboard-status").textContent = "ランキングを読み込み中…";
+  personal.hidden = true;
+  status.textContent = "ランキングを読み込み中…";
   board.showModal();
   try {
-    const url = new URL("/play/busho/leaderboard", window.HKRankingConfig.endpoint);
-    const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(12000) });
+    const path = rated ? "ratings" : "leaderboard";
+    const url = new URL("/play/busho/" + path, window.HKRankingConfig.endpoint);
+    const headers = rated ? { Authorization: "Bearer " + browserToken("ratingToken") } : {};
+    const response = await fetch(url, { headers, cache: "no-store", signal: AbortSignal.timeout(12000) });
     if (!response.ok) throw Error("rank");
-    const { entries } = await response.json();
+    const { entries, me } = await response.json();
+    if (id !== leaderboardRequest) return;
     entries.forEach((entry, index) => {
       const row = node("li");
-      row.append(node("b", (index + 1) + "位"), node("span", entry.name), node("small", entry.fighter), node("strong", entry.wins + "人"));
+      const note = rated ? entry.wins + "勝 " + entry.losses + "敗 " + entry.draws + "分" : entry.fighter;
+      row.append(node("b", (index + 1) + "位"), node("span", entry.name), node("small", note),
+        node("strong", rated ? "R" + entry.rating : entry.wins + "人"));
       list.append(row);
     });
-    $("leaderboard-status").textContent = entries.length ? "連続で倒した人数の上位30名" : "まだ記録がありません。";
+    if (me) {
+      personal.textContent = "自分のレート " + me.rating + " · " + (me.place === null ? "まだ対戦記録なし" : me.place + "位");
+      personal.hidden = false;
+    }
+    status.textContent = entries.length ? (rated ? "レート上位50名" : "連続で倒した人数の上位30名") : "まだ記録がありません。";
   } catch {
-    $("leaderboard-status").textContent = "ランキングを読み込めませんでした。時間をおいて試してね。";
+    if (id === leaderboardRequest) status.textContent = "ランキングを読み込めませんでした。時間をおいて試してね。";
   }
-};
+}
+$("show-leaderboard").onclick = () => showLeaderboard(false);
+$("show-ratings").onclick = () => showLeaderboard(true);
+
 $("create-room").onclick = () => openOnline("friend", { code: randomCode(), create: true });
 $("join-form").onsubmit = event => {
   event.preventDefault();

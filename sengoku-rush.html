@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10201f">
+  <meta name="description" content="歴史キッズの爽快2Dアクション。武将の自動攻撃で戦国の大群を切り抜け、技を強化して3分間を生き残ろう。">
+  <title>戦国ラッシュ 2D｜歴史キッズ</title>
+  <link rel="canonical" href="https://historykids.github.io/sengoku-rush.html">
+  <link rel="icon" href="./favicon.ico">
+  <link rel="stylesheet" href="./assets/ui/sengoku-rush.css?v=1">
+  <script type="module" src="./assets/ui/sengoku-rush.mjs?v=1"></script>
+</head>
+<body>
+  <header class="rush-top"><a href="./#games">‹ ゲームで遊ぶ</a><span>歴史キッズ</span></header>
+  <main class="rush-shell">
+      <section class="training-panel" id="training-panel" aria-labelledby="training-title">
+        <div class="panel-heading">
+          <div><h1 id="training-title">戦国ラッシュ <em>2D</em></h1><p id="training-rank"></p><p id="training-rank-xp"></p></div>
+          <div class="rush-actions">
+            <label for="rush-fighter">使用武将</label>
+            <select id="rush-fighter"></select>
+            <button id="training-pause" type="button" disabled>一時停止</button>
+          </div>
+        </div>
+        <div class="training-hud">
+          <span id="training-wave"></span><b id="training-time"></b><span id="training-kills"></span>
+        </div>
+        <div class="training-meters">
+          <label>体力 <progress id="training-hp" max="100"></progress></label>
+          <label><span id="training-run-lv"></span> <progress id="training-run-xp" max="17"></progress></label>
+        </div>
+        <div class="training-stage">
+          <canvas id="training-canvas" tabindex="0" aria-label="戦国ラッシュの戦場" aria-describedby="training-controls"></canvas>
+          <div class="training-overlay" id="training-overlay">
+            <h3 id="training-overlay-title" role="status"></h3>
+            <p id="training-overlay-copy"></p>
+            <div id="training-choices" class="training-choices"></div>
+            <button id="training-begin" type="button" class="primary" hidden></button>
+          </div>
+        </div>
+        <p id="training-controls">PCはWASD・矢印キー。スマホは戦場を押したままスライド。武将Lvが上がると次の出陣で攻撃力と体力が上がるよ。</p>
+      </section>
+    <noscript><p>このゲームを遊ぶにはJavaScriptを有効にしてね。</p></noscript>
+  </main>
+</body>
+</html>

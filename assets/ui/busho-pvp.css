@@ -334,8 +334,8 @@ dialog input, dialog select { max-width: 100%; }
   .impact { animation: none; }
 }
 
-.survival-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
-#show-leaderboard { color: var(--gold-bright); font-size: .77rem; align-self: stretch; }
+.mode-with-board { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+#show-leaderboard, #show-ratings { color: var(--gold-bright); font-size: .77rem; align-self: stretch; }
 #fighter-ultimate { color: var(--gold-bright); font-size: .8rem; margin-top: 3px; }
 .charge-meter { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; }
 .charge-meter small { color: var(--gold-bright); text-shadow: 0 1px 5px #100d12; white-space: nowrap; }
@@ -411,41 +411,16 @@ button.ultimate-action[aria-pressed="true"] { background: linear-gradient(135deg
   20%, 77% { opacity: 1; clip-path: inset(0); }
   100% { opacity: 0; }
 }
-#fighter-training-rank { font-size: .73rem; color: #b1dfc6; margin-left: 3px; }
-.training-panel { background: #171d20; }
-.training-panel .panel-heading { margin-bottom: 12px; }
-#training-rank { color: var(--gold-bright); font-weight: 800; }
-#training-rank-xp { font-size: .74rem; }
-.training-hud { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 9px; color: #ffead4; }
-#training-time { color: #ffd69a; font: 900 clamp(1.4rem, 4vw, 2.3rem)/1 Georgia, serif; font-variant-numeric: tabular-nums; }
-#training-kills { text-align: right; }
-.training-meters { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; padding: 7px 0 10px; }
-.training-meters label { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: 6px; font-size: .73rem; }
-.training-meters progress { width: 100%; height: 8px; accent-color: #d17e73; }
-#training-run-xp { accent-color: #81ddc6; }
-.training-stage { position: relative; border-radius: 7px; overflow: hidden; border: 1px solid #52605e; }
-#training-canvas { display: block; width: 100%; height: min(57dvh, 550px); min-height: 300px; touch-action: none; }
-.training-overlay {
-  position: absolute; inset: 0; padding: 16px; display: flex; flex-direction: column;
-  align-items: center; justify-content: center; gap: 10px; background: #13181cef; text-align: center;
-}
-.training-overlay h3 { margin: 0; font: 900 clamp(1.65rem, 5vw, 3.7rem)/1.1 var(--serif); color: #ffe2aa; }
-.training-overlay p { color: #e0d9ce; max-width: 460px; font-size: .9rem; }
-.training-overlay p:empty, .training-choices:empty { display: none; }
-.training-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; width: min(100%, 620px); }
-.training-choices button { display: grid; gap: 4px; border-color: #8d7353; color: #ffe9c7; text-align: left; background: #2c2828; }
-.training-choices small { color: #ddd1bf; font-size: .72rem; }
-#training-controls { margin-top: 8px; color: var(--muted); font-size: .75rem; line-height: 1.7; }
 @media (max-width: 1070px) {
   .timing-actions kbd { display: none; }
 }
 @media (max-width: 760px) {
   button.ultimate-action, button.timing-action { min-height: 57px; }
   .ultimate-label kbd { display: none; }
-  #training-canvas { height: 51dvh; }
-  .training-choices { grid-template-columns: minmax(0,1fr); }
-  .training-choices button { padding: 5px 8px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .ultimate-cut-in { animation: none; }
 }
+
+#lobby-rating, #leaderboard-personal { color: var(--gold-bright); font-weight: 800; }
+#leaderboard-personal { margin-top: 8px; }

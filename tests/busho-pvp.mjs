@@ -3,10 +3,10 @@ import { DatabaseSync } from "node:sqlite";
 import { arcadeChatText, CHAT_GROUPS } from "../assets/ui/arcade-chat-rules.mjs";
 import {
   BATTLE_PROTOCOL, MAX_TURNS, WINDOW_MS, advanceBattle, battleSnapshot, chooseStrike,
-  cpuTurn, createBattle, hitAccuracy, hitWindows, submitTap, survivalDifficulty
+  cpuTurn, createBattle, hitAccuracy, hitWindows, ratingDelta, submitTap, survivalDifficulty
 } from "../assets/ui/busho-pvp-rules.mjs";
 import { DEFAULT_CUSTOM, PARTS, ROSTER, SKILLS, STYLES, ULTIMATES, validFighter } from "../assets/ui/busho-pvp-fighters.mjs";
-import { TRAINING_DURATION, advanceTraining, createTraining, requiredXP, selectUpgrade, warriorRank } from "../assets/ui/busho-training-rules.mjs";
+import { RUSH_FIGHTERS, TRAINING_DURATION, advanceTraining, createTraining, requiredXP, selectUpgrade, warriorRank } from "../assets/ui/sengoku-rush-rules.mjs";
 import { ArcadeHomeChat, BushoPvp, arcadeRequest } from "../server/ranking-api/arcade-sockets.mjs";
 
 class TestSocket {
@@ -63,7 +63,14 @@ function play({ guard, strike = "slash", offset = 0 } = {}) {
 assert.equal(play().result.damage, 32);
 assert.equal(play().result.skillActivated[0], true);
 assert.equal(play({ offset: 160 }).result.skillActivated[0], false);
-assert.equal(play({ guard: 0 }).result.damage, 0);
+assert.equal(play({ guard: 0 }).result.damage, 6);
+assert.equal(play({ guard: 0, offset: 214 }).result.damage, 1);
+assert.equal(play({ guard: 0, offset: 225 }).result.damage, 0);
+assert.equal(ratingDelta(1500, 1500, 0), 16);
+assert.equal(ratingDelta(1500, 1500, 1), -16);
+assert.equal(ratingDelta(1500, 1500, null), 0);
+assert(ratingDelta(1400, 1600, 0) > 16);
+assert.equal(ratingDelta(100, 1500, 1), 0);
 assert.equal(play({ guard: 134 }).result.damage, 14);
 assert.equal(play({ offset: 160 }).result.damage, 12);
 assert.equal(play({ offset: -160 }).result.damage, play({ offset: 160 }).result.damage);
@@ -206,21 +213,55 @@ rooms.tick();
 assert.equal(host.socket.last("state").state.winner, 0);
 assert.equal(host.socket.last("state").state.reason, "left");
 
-const matching = arena();
-const one = join(matching, "1人目", "match");
-assert.deepEqual(one.socket.last("queue"), { type: "queue", count: 1, needed: 2 });
-const two = join(matching, "2人目", "match");
-const three = join(matching, "3人目", "match");
-one.socket.receive("chat", { text: "よろしく！" });
-assert.equal(two.socket.last("chat").entry.name, one.peer.name);
-assert.equal(three.socket.last("chat"), undefined);
-
 const scores = new DatabaseSync(":memory:");
 const rankingCtx = { storage: { sql: { exec(query, ...args) {
   const stmt = scores.prepare(query);
   if (query.startsWith("SELECT")) return { toArray: () => stmt.all(...args) };
   stmt.run(...args);
 } } } };
+const matching = new BushoPvp(rankingCtx, { clock: () => now, autoRun: false });
+const firstToken = "a".repeat(32), secondToken = "b".repeat(32);
+const one = join(matching, "1人目", "match", { token: firstToken });
+assert.deepEqual(one.socket.last("queue"), { type: "queue", count: 1, needed: 2, rating: 1500 });
+assert.equal(join(matching, "重複", "match", { token: firstToken }).socket.last("error").code, "already-playing");
+assert.equal(join(matching, "不明", "match", { token: "invalid" }).socket.last("error").code, "invalid-player");
+const two = join(matching, "2人目", "match", { token: secondToken });
+const thirdToken = "c".repeat(32);
+const three = join(matching, "3人目", "match", { token: thirdToken });
+one.socket.receive("chat", { text: "よろしく！" });
+assert.equal(two.socket.last("chat").entry.name, one.peer.name);
+assert.equal(three.socket.last("chat"), undefined);
+assert.deepEqual(one.socket.last("match").players.map(player => player.rating), [1500, 1500]);
+assert(one.socket.last("match").players.every(player => !("ratingToken" in player)));
+assert.deepEqual(matching.ratingBoard().board(firstToken), {
+  entries: [], me: { rating: 1500, wins: 0, losses: 0, draws: 0, place: null }
+});
+now = one.peer.duel.ratesFrom + 5;
+const onlineBattle = one.peer.duel.battle;
+onlineBattle.hp[1] = 0;
+onlineBattle.phase = "result";
+onlineBattle.nextAt = now;
+matching.tick();
+assert.equal(one.socket.last("state").rating.rating, 1516);
+assert.equal(one.socket.last("state").rating.change, 16);
+assert.equal(two.socket.last("state").rating.rating, 1484);
+assert.equal(two.socket.last("state").rating.change, -16);
+matching.tick();
+const onlineBoard = matching.ratingBoard().board(secondToken);
+assert.deepEqual(onlineBoard.entries.map(entry => entry.rating), [1516, 1484]);
+assert(onlineBoard.entries.every(entry => !("token" in entry)));
+assert.equal(onlineBoard.me.place, 2);
+assert.equal(onlineBoard.me.losses, 1);
+assert.equal(new BushoPvp(rankingCtx).ratingBoard().player(firstToken).wins, 1);
+const four = join(matching, "4人目", "match", { token: "d".repeat(32) });
+four.socket.close();
+matching.tick();
+assert.equal(three.socket.last("state").rating, null);
+assert.equal(matching.ratingBoard().board(thirdToken).me.place, null);
+one.socket.close();
+two.socket.close();
+three.socket.close();
+
 const survival = new BushoPvp(rankingCtx, { clock: () => now, autoRun: false });
 const token = "abc0".repeat(8);
 const contender = join(survival, "挑戦者", "survival", { token, fighter: designed });
@@ -257,7 +298,6 @@ contender.peer.duel.battle.nextAt = now;
 survival.tick();
 assert.deepEqual(contender.socket.last("state").run, { wins: 1, canContinue: false });
 assert.equal(new BushoPvp(rankingCtx).leaderboard()[0].wins, 1);
-scores.close();
 
 const origin = "https://historykids.github.io";
 const env = { ARCADE_CHAT: {}, BUSHO_PVP: {} };
@@ -268,9 +308,23 @@ assert.equal((await arcadeRequest(request("/play/chat/touge"), env, reply)).stat
 assert.equal((await arcadeRequest(request("/play/chat/touge", { Origin: "https://other.invalid" }), env, reply)).status, 403);
 assert.equal((await arcadeRequest(request("/play/chat/touge/private"), env, reply)).status, 404);
 assert.equal((await arcadeRequest(request("/play/busho/tournament"), env, reply)).status, 404);
+const ratingEnv = {
+  BUSHO_PVP: {
+    idFromName(key) { assert.equal(key, "match"); return key; },
+    get() { return matching; }
+  }
+};
+const boardRequest = request("/play/busho/ratings", { Origin: origin, Authorization: "Bearer " + firstToken });
+const boardResponse = await arcadeRequest(boardRequest, ratingEnv, reply);
+assert.equal(boardResponse.status, 200);
+assert.equal((await boardResponse.json()).me.place, 1);
+const publicBoard = await arcadeRequest(request("/play/busho/ratings"), ratingEnv, reply);
+assert(!("me" in await publicBoard.json()));
+assert.equal((await arcadeRequest(request("/play/busho/ratings", { Origin: origin, Authorization: "Bearer bad" }), ratingEnv, reply)).status, 400);
+scores.close();
 const view = { width: 640, height: 420 };
 const noMove = { x: 0, y: 0 };
-const drill = createTraining(ROSTER[0], 1, () => .5);
+const drill = createTraining(RUSH_FIGHTERS[0], 1, () => .5);
 drill.spawn = 20;
 drill.enemies.push({ x: drill.player.x + 42, y: drill.player.y, kind: "foot", hp: 15, hurt: 0 });
 for (let i = 0; i < 30; i++) advanceTraining(drill, .03, noMove, view);
@@ -297,6 +351,6 @@ assert.equal(drill.status, "victory");
 assert(drill.earned >= 100);
 assert.equal(warriorRank(56).level, 2);
 assert.equal(warriorRank(100000).level, 25);
-const veteran = createTraining(ROSTER[0], 2);
+const veteran = createTraining(RUSH_FIGHTERS[0], 2);
 assert(veteran.player.maxHP > drill.player.maxHP && veteran.power > drill.power);
-console.log("Busho PvP: passive triggers, ultimate, stronger survival, auto-attacks, upgrades and warrior XP passed");
+console.log("Busho PvP and Sengoku Rush: guard chip damage, Elo, ranked matches, auto-attacks and warrior XP passed");

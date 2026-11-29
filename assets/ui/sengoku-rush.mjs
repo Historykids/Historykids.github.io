@@ -1,12 +1,24 @@
-import { COLORS } from "./busho-pvp-fighters.mjs";
-import { readRaceStorage, saveRaceStorage } from "./touge-racing-profile.mjs?v=6";
 import {
-  ENEMY, GROUND, TRAINING_DURATION, TRAINING_LEVEL_CAP, UPGRADES,
+  ENEMY, GROUND, RUSH_FIGHTERS, TRAINING_DURATION, TRAINING_LEVEL_CAP, UPGRADES,
   advanceTraining, createTraining, orbitPoints, requiredXP, selectUpgrade, warriorRank
-} from "./busho-training-rules.mjs?v=1";
+} from "./sengoku-rush-rules.mjs?v=1";
 
-const rankKey = fighter => "historykids.bushoTraining.xp." + fighter.id;
-export const trainingRank = fighter => warriorRank(Number(readRaceStorage(rankKey(fighter))));
+const rankKey = fighter => "historykids.sengokuRush.xp." + fighter.id;
+const temporaryXP = new Map();
+function trainingRank(fighter) {
+  const key = rankKey(fighter);
+  try {
+    const data = localStorage.getItem(key) ?? localStorage.getItem("historykids.bushoTraining.xp." + fighter.id);
+    return warriorRank(Math.max(Number(data) || 0, temporaryXP.get(key) || 0));
+  } catch {
+    return warriorRank(temporaryXP.get(key) || 0);
+  }
+}
+function saveRank(fighter, xp) {
+  const key = rankKey(fighter);
+  temporaryXP.set(key, xp);
+  try { localStorage.setItem(key, String(xp)); } catch {}
+}
 
 const keyMap = new Map([
   ["ArrowLeft", "left"], ["KeyA", "left"], ["ArrowRight", "right"], ["KeyD", "right"],
@@ -78,7 +90,7 @@ function drawTraining(ctx, run, view, pixelRatio, orientation) {
     ctx.moveTo(bolt.x - Math.cos(bolt.angle) * 22, bolt.y - Math.sin(bolt.angle) * 22);
     ctx.lineTo(bolt.x, bolt.y); ctx.stroke();
   }
-  drawSoldier(ctx, p, 16, COLORS[run.fighter.color], p.angle, true, true);
+  drawSoldier(ctx, p, 16, run.fighter.color, p.angle, true, true);
   if (run.active.sparks) {
     for (const point of orbitPoints(run)) {
       ctx.fillStyle = "#ff9a4e";
@@ -161,7 +173,7 @@ function drawSoldier(ctx, actor, size, color, angle, banner, player = false) {
   ctx.restore();
 }
 
-export function mountTraining(panel, fighter) {
+function mountTraining(panel, fighter) {
   const el = id => panel.querySelector("#" + id);
   const canvas = el("training-canvas");
   const ctx = canvas.getContext("2d");
@@ -180,7 +192,7 @@ export function mountTraining(panel, fighter) {
     if (!run || run.earned <= savedThisRun) return;
     const increase = run.earned - savedThisRun;
     storedXP = trainingRank(fighter).xp + increase;
-    saveRaceStorage(rankKey(fighter), String(storedXP));
+    saveRank(fighter, storedXP);
     savedThisRun += increase;
   }
   function paintHud() {
@@ -210,6 +222,7 @@ export function mountTraining(panel, fighter) {
     if (status === paintedStatus) return;
     paintedStatus = status;
     pause.disabled = status !== "active" && status !== "paused";
+    el("rush-fighter").disabled = ["active", "paused", "upgrade"].includes(status);
     if (status === "active") {
       overlay.hidden = true;
       return;
@@ -217,7 +230,7 @@ export function mountTraining(panel, fighter) {
     keys.clear();
     drag = null;
     if (status === "ready") {
-      showOverlay("戦国修練", "移動して敵の群れをかわそう。武将は自動で攻撃し、拾った経験値で技を覚える。", "出陣");
+      showOverlay("戦国ラッシュ 2D", "移動して敵の群れをかわそう。武将は自動で攻撃し、拾った経験値で技を覚える。", "出陣");
     } else if (status === "paused") {
       showOverlay("一時停止", "", "再開");
     } else if (status === "upgrade") {
@@ -235,7 +248,7 @@ export function mountTraining(panel, fighter) {
       choiceList.firstElementChild?.focus({ preventScroll: true });
     } else {
       save();
-      showOverlay(status === "victory" ? "修練達成" : "修練終了",
+      showOverlay(status === "victory" ? "三分間生き残った！" : "戦闘終了",
         run.kills + "体撃破 · 武将経験値 +" + run.earned, "もう一度");
     }
   }
@@ -318,3 +331,24 @@ export function mountTraining(panel, fighter) {
     save();
   };
 }
+
+const panel = document.getElementById("training-panel");
+const picker = document.getElementById("rush-fighter");
+for (const fighter of RUSH_FIGHTERS) picker.add(new Option(fighter.name, fighter.id));
+try {
+  const saved = localStorage.getItem("historykids.sengokuRush.fighter");
+  if (RUSH_FIGHTERS.some(fighter => fighter.id === saved)) picker.value = saved;
+} catch {}
+let cleanup;
+function chooseFighter() {
+  cleanup?.();
+  const fighter = RUSH_FIGHTERS.find(entry => entry.id === picker.value) || RUSH_FIGHTERS[0];
+  try {
+    cleanup = mountTraining(panel, fighter);
+    try { localStorage.setItem("historykids.sengokuRush.fighter", fighter.id); } catch {}
+  } catch {
+    document.getElementById("training-overlay-title").textContent = "戦場を表示できませんでした";
+  }
+}
+picker.addEventListener("change", chooseFighter);
+chooseFighter();

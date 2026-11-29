@@ -1,3 +1,4 @@
+import { BushoRatings } from "./busho-ratings.mjs";
 import { ROSTER, validFighter } from "../../assets/ui/busho-pvp-fighters.mjs";
 import { arcadeChatText, CHAT_COOLDOWN, CHAT_HISTORY_MS, CHAT_LIMIT, playerName } from "../../assets/ui/arcade-chat-rules.mjs";
 import {
@@ -21,10 +22,10 @@ export async function arcadeRequest(request, env, reply) {
     return reply({ protocol: BATTLE_PROTOCOL, chat: !!env.ARCADE_CHAT, battle: !!env.BUSHO_PVP });
   }
   const home = kind === "chat" && ["touge", "busho"].includes(mode);
-  const pvp = kind === "busho" && ["match", "friend", "survival", "leaderboard"].includes(mode);
+  const pvp = kind === "busho" && ["match", "friend", "survival", "leaderboard", "ratings"].includes(mode);
   if (url.pathname !== "/play/" + kind + "/" + mode || (!home && !pvp)) return reply({ error: "not-found" }, 404);
   if (request.method === "OPTIONS") return reply({ ok: true });
-  const leaderboard = mode === "leaderboard";
+  const leaderboard = mode === "leaderboard" || mode === "ratings";
   if (request.method !== "GET" || (!leaderboard && request.headers.get("Upgrade")?.toLowerCase() !== "websocket")) {
     return reply({ error: "websocket-required" }, 426);
   }
@@ -36,7 +37,7 @@ export async function arcadeRequest(request, env, reply) {
   if (limiter && !(await limiter.limit({ key: "play:" + (request.headers.get("CF-Connecting-IP") || "anonymous") })).success) {
     return reply({ error: "rate-limited" }, 429);
   }
-  const key = mode === "friend" ? "friend-" + code : leaderboard ? "survival" : mode;
+  const key = mode === "friend" ? "friend-" + code : mode === "leaderboard" ? "survival" : mode === "ratings" ? "match" : mode;
   const response = await storage.get(storage.idFromName(key)).fetch(request);
   return leaderboard ? reply(await response.json(), response.status) : response;
 }
@@ -161,6 +162,7 @@ export class BushoPvp extends SocketGroup {
     super(clock);
     this.sql = ctx?.storage.sql;
     this.runs = new Map();
+    this.rankingPeers = new Map();
     this.autoRun = autoRun;
     this.duels = new Set();
     this.waiting = [];
@@ -173,6 +175,12 @@ export class BushoPvp extends SocketGroup {
     const mode = url.pathname.split("/").pop();
     if (request.headers.get("Origin") !== ORIGIN) return Response.json({ error: "origin-not-allowed" }, { status: 403 });
     if (mode === "leaderboard" && request.method === "GET") return Response.json({ entries: this.leaderboard() });
+    if (mode === "ratings" && request.method === "GET") {
+      const authorization = request.headers.get("Authorization");
+      const token = authorization?.match(/^Bearer ([0-9a-f]{32})$/)?.[1];
+      if (authorization && !token) return Response.json({ error: "invalid-player" }, { status: 400 });
+      return Response.json(this.ratingBoard().board(token));
+    }
     if (!["friend", "match", "survival"].includes(mode)) return new Response(null, { status: 404 });
     return this.upgrade(request, socket => this.connect(socket, {
       mode, code: url.searchParams.get("code"), create: url.searchParams.get("create") === "1"
@@ -241,10 +249,16 @@ export class BushoPvp extends SocketGroup {
       if (room.members.length === 2 && room.members.every(member => this.peers.has(member))) this.startDuel(room, now);
       return;
     }
+    const token = message.token;
+    if (typeof token !== "string" || !RUN_TOKEN.test(token)) return this.reject(peer, "invalid-player");
+    if (this.rankingPeers.has(token)) return this.reject(peer, "already-playing");
+    peer.ratingToken = token;
+    peer.rating = this.ratingBoard().player(token).rating;
+    this.rankingPeers.set(token, peer);
     this.waiting.push(peer);
     if (this.waiting.length < 2) return this.queueStatus();
     const members = this.waiting.splice(0, 2);
-    const room = { mode: peer.mode, members, chat: [] };
+    const room = { mode: "match", members, chat: [] };
     members.forEach(member => this.seat(member, room));
     this.startDuel(room, now);
     this.queueStatus();
@@ -257,23 +271,29 @@ export class BushoPvp extends SocketGroup {
   }
 
   queueStatus() {
-    this.broadcast(this.waiting, { type: "queue", count: this.waiting.length, needed: 2 });
+    for (const peer of this.waiting) {
+      this.send(peer, { type: "queue", count: this.waiting.length, needed: 2, rating: peer.rating });
+    }
   }
 
   broadcast(peers, message) {
     for (const peer of peers) this.send(peer, message);
   }
 
+  ratingBoard() {
+    return this.ratingStore ??= new BushoRatings(this.sql);
+  }
+
   startDuel(room, now) {
     const players = [...room.members];
     const battle = createBattle(players.map(peer => peer.fighter), now + COUNTDOWN_MS, { first: Math.random() < 0.5 ? 0 : 1 });
-    const duel = { room, players, battle, id: ++this.nextId };
+    const duel = { room, players, battle, id: ++this.nextId, ranked: room.mode === "match", ratesFrom: battle.turn.startAt };
     this.duels.add(duel);
     players.forEach((peer, side) => {
       peer.duel = duel;
       this.send(peer, {
         type: "match", side, id: duel.id, time: now,
-        players: players.map(({ name, fighter }) => ({ name, fighter })),
+        players: players.map(({ name, fighter, rating }) => ({ name, fighter, ...(duel.ranked ? { rating } : {}) })),
         state: battleSnapshot(battle)
       });
     });
@@ -339,13 +359,16 @@ export class BushoPvp extends SocketGroup {
       const run = duel.players[0].run;
       message.run = { wins: run.wins, canContinue: run.nextId === duel.id };
     }
-    this.broadcast(duel.players, message);
+    duel.players.forEach((peer, side) => this.send(peer, {
+      ...message, ...(duel.ranked && duel.battle.phase === "finished" ? { rating: duel.ratingResult?.[side] ?? null } : {})
+    }));
   }
 
   detach(peer) {
     if (!this.peers.has(peer)) return;
     super.detach(peer);
     if (peer.run) this.runs.delete(peer.run.token);
+    if (peer.ratingToken && !peer.duel) this.rankingPeers.delete(peer.ratingToken);
     if (this.waiting.includes(peer)) {
       this.waiting = this.waiting.filter(member => member !== peer);
       this.queueStatus();
@@ -355,6 +378,7 @@ export class BushoPvp extends SocketGroup {
     if (this.friendRoom && this.friendRoom.members.every(member => !this.peers.has(member))) this.friendRoom = null;
     if (this.peers.size) return;
     this.duels.clear();
+    this.rankingPeers.clear();
     clearInterval(this.timer);
     this.timer = null;
   }
@@ -385,7 +409,13 @@ export class BushoPvp extends SocketGroup {
         this.duels.delete(duel);
         if (duel.survival) this.finishSurvival(duel, now);
         else duel.room.endedAt = now;
-        players.forEach(peer => { peer.duel = null; });
+        if (duel.ranked && live.some(Boolean) && (battle.finishReason !== "left" || now >= duel.ratesFrom)) {
+          duel.ratingResult = this.ratingBoard().record(players, battle.winner, now);
+        }
+        players.forEach(peer => {
+          peer.duel = null;
+          if (peer.ratingToken && !this.peers.has(peer)) this.rankingPeers.delete(peer.ratingToken);
+        });
       }
       this.publish(duel);
     }

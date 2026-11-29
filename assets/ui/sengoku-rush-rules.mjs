@@ -1,4 +1,17 @@
-import { STYLES } from "./busho-pvp-fighters.mjs";
+const roster = [
+  ["nobunaga", "織田信長", "#c75149", 100, 170],
+  ["hideyoshi", "豊臣秀吉", "#cb9b42", 94, 181],
+  ["ieyasu", "徳川家康", "#5a9a69", 108, 160],
+  ["shingen", "武田信玄", "#b45145", 110, 158],
+  ["kenshin", "上杉謙信", "#79aed4", 103, 169],
+  ["masamune", "伊達政宗", "#737dd5", 99, 177],
+  ["yukimura", "真田幸村", "#cf648a", 102, 172],
+  ["mitsuhide", "明智光秀", "#a37ad2", 94, 185],
+  ["tadakatsu", "本多忠勝", "#8993a0", 109, 161],
+  ["motonari", "毛利元就", "#77af93", 99, 175],
+  ["custom", "遊撃の武者", "#d6a985", 100, 170]
+];
+export const RUSH_FIGHTERS = roster.map(([id, name, color, hp, speed]) => ({ id, name, color, hp, speed }));
 
 export const TRAINING_DURATION = 180;
 export const TRAINING_LEVEL_CAP = 25;
@@ -32,13 +45,12 @@ export function warriorRank(xp) {
 }
 
 export function createTraining(fighter, permanentLevel = 1, random = Math.random) {
-  const style = STYLES[fighter.style];
   const veteran = clamp(permanentLevel - 1, 0, TRAINING_LEVEL_CAP - 1);
-  const hp = 100 + (style.hp - 110) + veteran * 2;
+  const hp = fighter.hp + veteran * 2;
   return {
     fighter, random, time: 0, status: "active", enemies: [], orbs: [], bolts: [], effects: [],
     player: { x: GROUND.width / 2, y: GROUND.height / 2, hp, maxHP: hp, angle: -Math.PI / 2, hurt: 0 },
-    power: 1 + veteran * .024, speed: 170 + style.focus * .45,
+    power: 1 + veteran * .024, speed: fighter.speed,
     lv: 1, xp: 0, earned: 0, kills: 0, wave: 1, bossAt: 60, spawn: .18,
     active: { slash: 1, falcon: 0, thunder: 0, sparks: 0, pace: 0, armor: 0, frenzy: 0 },
     cooldown: { slash: .20, falcon: .3, thunder: 1, sparks: 0 },

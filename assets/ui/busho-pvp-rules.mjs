@@ -1,6 +1,7 @@
 import { CHARGE, SKILLS, STYLES, ULTIMATES } from "./busho-pvp-fighters.mjs";
 
-export const BATTLE_PROTOCOL = "busho-v4";
+export const BATTLE_PROTOCOL = "busho-v5";
+export const INITIAL_RATING = 1500;
 export const FRIEND_CODE = /^[A-Z2-9]{6}$/;
 export const RUN_TOKEN = /^[0-9a-f]{32}$/;
 export const MAX_TURNS = 12;
@@ -121,13 +122,15 @@ function scoreTurn(battle, now) {
   const guarded = grades[defender];
   const protection = (guardSkill.flatGuard || 0) + (low(defender) ? guardSkill.lowGuard || 0 : 0)
     + (guarded > 0 ? guardSkill.timedGuard || 0 : 0);
-  const shield = guarded === 2 ? 0 : guarded === 1 ? 1 - accuracy[defender] * .009 : 1;
-  const rawDamage = Math.round(power * accuracy[attacker] / 100 * Math.max(shield, ultimate?.pierce || 0));
-  const damage = Math.max(0, rawDamage - protection);
+  const shield = guarded === 2 ? .18 : guarded === 1 ? 1 - accuracy[defender] * .009 : 1;
+  const incoming = power * accuracy[attacker] / 100;
+  const minimum = incoming > 0 ? Math.max(1, Math.ceil(incoming * .15)) : 0;
+  const rawDamage = Math.round(incoming * Math.max(shield, ultimate?.pierce || 0));
+  const damage = Math.max(minimum, rawDamage - protection);
   const skillActivated = battle.fighters.map((fighter, side) =>
     grades[side] > 0 && passiveFocus(fighter, side === attacker, strike) > 0);
   skillActivated[attacker] ||= skillPower > 0 && rawDamage > 0;
-  skillActivated[defender] ||= protection > 0 && rawDamage > 0;
+  skillActivated[defender] ||= damage < rawDamage;
   const healing = [0, 0];
   if (damage) {
     healing[attacker] = Math.min(maxHP[attacker] - battle.hp[attacker], (ultimate?.heal || 0) + (aimed ? attackSkill.hitHeal || 0 : 0));
@@ -208,4 +211,11 @@ export function battleSnapshot(battle) {
     phase: battle.phase, hp: [...battle.hp], charge: [...battle.charge], turn: { number, attacker, readyAt, startAt, endAt, target, strike },
     result: battle.result, openingSkills: number === 1 ? battle.openingSkills : [], nextAt: battle.nextAt, winner: battle.winner, reason: battle.finishReason
   };
+}
+
+export function ratingDelta(first, second, winner) {
+  const expected = 1 / (1 + 10 ** ((second - first) / 400));
+  const score = winner === null ? .5 : winner === 0 ? 1 : 0;
+  const change = Math.round(32 * (score - expected));
+  return Math.max(100 - first, Math.min(second - 100, change)) || 0;
 }

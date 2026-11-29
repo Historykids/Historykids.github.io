@@ -1,12 +1,12 @@
-import { openRush } from "./sengoku-rush.mjs?v=5";
+import { openRush } from "./sengoku-rush.mjs?v=6";
 import { arcadeSocket, connectHomeChat, createArcadeChat } from "./arcade-chat.mjs?v=2";
 import { playerName } from "./arcade-chat-rules.mjs?v=2";
 import {
   BATTLE_PROTOCOL, FRIEND_CODE, GRADES, MAX_TURNS, RUN_TOKEN, STRIKES, WINDOW_MS,
   advanceBattle, battleSnapshot, chooseStrike, cpuTurn, createBattle, hitWindows, submitTap
-} from "./busho-pvp-rules.mjs?v=7";
-import { CHARGE, COLORS, ROSTER, SKILLS, STYLES, ULTIMATES, validFighter } from "./busho-pvp-fighters.mjs?v=5";
-import { createBuilder } from "./busho-pvp-builder.mjs?v=5";
+} from "./busho-pvp-rules.mjs?v=8";
+import { CHARGE, COLORS, ROSTER, SKILLS, STYLES, ULTIMATES, validFighter } from "./busho-pvp-fighters.mjs?v=6";
+import { createBuilder } from "./busho-pvp-builder.mjs?v=6";
 import { raceName, readRaceStorage, saveRaceStorage } from "./touge-racing-profile.mjs?v=6";
 
 const $ = id => document.getElementById(id);
@@ -20,7 +20,7 @@ const savedId = readRaceStorage(storage + "fighter");
 let chosen = [...ROSTER, custom].find(fighter => fighter?.id === savedId) || ROSTER[0];
 let socket, heartbeat, online, local, state, scene, hero, playerSide = 0, onOverlayAction;
 let fighters = [], pressedAt = null, lastTurn = 0, lastPhase = "";
-const renderModule = () => import("./busho-pvp-scene.mjs?v=6");
+const renderModule = () => import("./busho-pvp-scene.mjs?v=7");
 let sequence = 0;
 let inviteUrl = "";
 let stopRush;
@@ -238,12 +238,19 @@ function inputTime() {
 function showSkillActivations(active = []) {
   const callouts = $("skill-callouts");
   callouts.replaceChildren();
+  callouts.hidden = true;
   for (const [side, fighter] of fighters.entries()) {
     if (!active[side]) continue;
     const card = node("div");
     card.className = "skill-callout";
     card.dataset.side = side;
-    card.append(node("strong", "スキル発動！"), node("span", fighter.name + " · " + fighter.skillName));
+    card.style.setProperty("--skill-color", COLORS[fighter.color]);
+    const label = node("span", "スキル発動！");
+    label.className = "skill-label";
+    const trails = node("div");
+    trails.className = "skill-trails";
+    trails.setAttribute("aria-hidden", "true");
+    card.append(trails, label, node("strong", fighter.skillName), node("span", fighter.name));
     callouts.append(card);
   }
 }
@@ -256,7 +263,7 @@ function acceptState(next) {
     pressedAt = null;
     $("timing-result").textContent = "";
     delete $("timing-result").dataset.grade;
-    showSkillActivations(next.openingSkills);
+    showSkillActivations();
     if (online && !local) $("lobby-status").textContent = "対戦中";
   }
   const phaseChanged = state.phase !== lastPhase;
@@ -283,8 +290,7 @@ function acceptState(next) {
   $("ultimate-button-info").textContent = armed ? fighters[playerSide].ultimateName + " 準備中"
     : state.charge[playerSide] === 100 ? (turn.attacker === playerSide ? fighters[playerSide].ultimateName : "次の攻撃で使える")
     : "ゲージ " + state.charge[playerSide] + "%";
-  const windows = hitWindows(fighters[playerSide], turn.attacker === playerSide, turn.strike,
-    local?.kind === "tutorial", turn.openingFocus);
+  const windows = hitWindows(fighters[playerSide], turn.attacker === playerSide, turn.strike, local?.kind === "tutorial");
   const track = $("timing-track").style;
   track.setProperty("--aim", turn.target * 100 + "%");
   track.setProperty("--good", windows.good * 200 / WINDOW_MS + "%");
@@ -636,6 +642,8 @@ function paintTiming(now) {
   const cutIn = phase === "result" && state.result.strike === "ultimate" &&
     state.result.offsets[state.result.attacker] !== null && timeNow() - state.result.at < 790;
   $("ultimate-cut-in").hidden = !cutIn;
+  const callouts = $("skill-callouts");
+  callouts.hidden = phase !== "result" || cutIn || !callouts.childElementCount;
   $("impact").hidden = phase !== "result" || cutIn;
   const instruction = phase === "finished" ? "対戦終了"
     : phase === "result" ? (attacking ? "攻撃の結果" : "防御の結果")

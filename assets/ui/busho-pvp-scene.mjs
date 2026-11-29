@@ -1,5 +1,5 @@
 import * as THREE from "../vendor/three.module.js";
-import { COLORS, HAIR_COLORS, SKIN_COLORS, ULTIMATES } from "./busho-pvp-fighters.mjs?v=5";
+import { COLORS, HAIR_COLORS, SKIN_COLORS, ULTIMATES } from "./busho-pvp-fighters.mjs?v=6";
 
 function material(color, extra = {}) {
   return new THREE.MeshStandardMaterial({ color, roughness: 0.79, ...extra });
@@ -399,6 +399,18 @@ export function createBushoScene(canvas, { hero = false, builder = false } = {})
   shock.rotation.x = -Math.PI / 2;
   shock.visible = false;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const skillRings = hero || builder || reduced ? [] : [0, 1].map(() => {
+    const geometry = new THREE.RingGeometry(.91, 1, 42);
+    return [.08, .18].map(height => {
+      const ring = mesh(stage, geometry, new THREE.MeshBasicMaterial({
+        transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending
+      }), 0, height, 0, false);
+      ring.rotation.x = -Math.PI / 2;
+      ring.visible = false;
+      return ring;
+    });
+  });
+  const skillGold = new THREE.Color(0xffdf96);
   let models = [], preview;
 
   function resize() {
@@ -422,6 +434,13 @@ export function createBushoScene(canvas, { hero = false, builder = false } = {})
       swing.material.dispose();
     }
     models = fighters.map((fighter, i) => fighterModel(stage, fighter, i));
+    for (const [side, rings] of skillRings.entries()) {
+      if (!models[side]) continue;
+      for (const ring of rings) {
+        ring.visible = false;
+        ring.material.color.copy(models[side].armor.color).lerp(skillGold, .54);
+      }
+    }
   }
 
   function draw(state, time) {
@@ -430,6 +449,7 @@ export function createBushoScene(canvas, { hero = false, builder = false } = {})
     const result = state.phase === "result" ? state.result : null;
     const special = result?.strike === "ultimate" && result.offsets[result.attacker] !== null ? models[result.attacker]?.move : null;
     const elapsed = result ? Math.max(0, (time - result.at) / 1000 - (special ? .64 : 0)) : state.phase === "finished" ? 1 : 0;
+    const skillAge = result ? (time - result.at) / 1000 - (special ? .79 : 0) : -1;
     const blocked = result?.grades[1 - result.attacker] === 2 && !special?.pierce;
     const beat = result ? smooth(elapsed / .16) * (1 - smooth((elapsed - .48) / .48)) : 0;
     const cut = result ? smooth((elapsed - .09) / .10) * (1 - smooth((elapsed - .19) / .21)) : 0;
@@ -484,6 +504,21 @@ export function createBushoScene(canvas, { hero = false, builder = false } = {})
       }
       armor.emissive.setHex(attacking ? special?.color ?? sideColor : blocked ? 0x4a8dc3 : 0xff733f);
       armor.emissiveIntensity = attacking ? .018 + cut * (special ? .85 : .28) : cut * .32;
+      const rings = skillRings[side];
+      if (!rings) return;
+      const activated = result?.skillActivated?.[side];
+      for (const [index, ring] of rings.entries()) {
+        const progress = (skillAge - index * .13) / .64;
+        ring.visible = !!activated && progress >= 0 && progress < 1;
+        if (!ring.visible) continue;
+        ring.position.x = root.position.x;
+        ring.scale.setScalar(.48 + smooth(progress) * 1.45);
+        ring.material.opacity = (1 - progress) * .86;
+      }
+      if (activated && skillAge >= 0 && skillAge < .77) {
+        armor.emissive.copy(rings[0].material.color);
+        armor.emissiveIntensity += Math.sin(Math.PI * skillAge / .77) * .9;
+      }
     });
     effects(time, hit ? elapsed : 0, -focus, !!special, blocked, special?.color);
     renderer.render(stage, camera);

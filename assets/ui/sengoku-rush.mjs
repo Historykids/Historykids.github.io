@@ -1,7 +1,7 @@
 import {
-  ENEMY, GROUND, RUSH_FIGHTERS,
-  advanceTraining, advanceWarrior, createTraining, orbitPoints, rushFightersAt, warriorRank, warriorStats
-} from "./sengoku-rush-rules.mjs?v=4";
+  ENEMY, GROUND, RUSH_FIGHTERS, UPGRADES,
+  advanceTraining, advanceWarrior, createTraining, orbitPoints, requiredXP, rushFightersAt, selectUpgrade, warriorRank
+} from "./sengoku-rush-rules.mjs?v=5";
 
 const progressKey = "historykids.sengokuRush.sharedXP.v1";
 let temporaryXP = 0;
@@ -74,6 +74,12 @@ function drawTraining(ctx, run, view, pixelRatio, orientation) {
     ctx.fillRect(cx - 6, cy - 8, 12, 4);
   }
 
+  for (const orb of run.orbs) {
+    ctx.fillStyle = orb.xp > 5 ? "#ffe98e" : "#92e2cb";
+    ctx.beginPath();
+    ctx.moveTo(orb.x, orb.y - 6); ctx.lineTo(orb.x + 4, orb.y); ctx.lineTo(orb.x, orb.y + 6); ctx.lineTo(orb.x - 4, orb.y);
+    ctx.fill();
+  }
   for (const enemy of run.enemies) {
     const style = ENEMY[enemy.kind];
     drawSoldier(ctx, enemy, style.radius, style.color, Math.atan2(p.y - enemy.y, p.x - enemy.x), style.radius >= 21);
@@ -92,7 +98,7 @@ function drawTraining(ctx, run, view, pixelRatio, orientation) {
     ctx.lineTo(bolt.x, bolt.y); ctx.stroke();
   }
   drawSoldier(ctx, p, 16, run.fighter.color, p.angle, true, true);
-  if (run.stats.active.sparks) {
+  if (run.active.sparks) {
     for (const point of orbitPoints(run)) {
       ctx.fillStyle = "#ff9a4e";
       circle(ctx, point.x, point.y, 8); ctx.fill();
@@ -128,10 +134,6 @@ function drawTraining(ctx, run, view, pixelRatio, orientation) {
         const angle = i * Math.PI / 3, radius = (1 - fade) * 36;
         circle(ctx, fx.x + Math.cos(angle) * radius, fx.y + Math.sin(angle) * radius, 2.5); ctx.fill();
       }
-      ctx.font = "bold 13px system-ui";
-      ctx.textAlign = "center";
-      ctx.fillStyle = "#ffeab4";
-      ctx.fillText("+" + fx.xp + " XP", fx.x, fx.y - 14 - (1 - fade) * 25);
     }
   }
   ctx.globalAlpha = 1;
@@ -184,6 +186,7 @@ export function openRush(panel) {
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas unavailable");
   const overlay = el("training-overlay");
+  const choiceList = el("training-choices");
   const begin = el("training-begin");
   const pause = el("training-pause");
   const keys = new Set();
@@ -209,8 +212,6 @@ export function openRush(panel) {
         announcement.hidden = false;
       }
     }
-    const { power, maxHP, speed } = run?.stats ?? warriorStats(fighter, rank.level);
-    el("training-stats").textContent = `攻撃力 ×${power.toFixed(2)} · 最大体力 ${maxHP} · 移動速度 ${speed.toFixed(1)}`;
     return fighter;
   }
 
@@ -227,6 +228,9 @@ export function openRush(panel) {
     el("training-kills").textContent = (run?.kills || 0) + " 撃破";
     el("training-hp").max = run?.player.maxHP || preview.player.maxHP;
     el("training-hp").value = run?.player.hp ?? preview.player.hp;
+    el("training-run-lv").textContent = "戦闘中 Lv." + (run?.lv || 1);
+    el("training-run-xp").max = requiredXP(run?.lv || 1);
+    el("training-run-xp").value = run?.xp || 0;
   }
 
   function showOverlay(title, copy, action) {
@@ -235,6 +239,7 @@ export function openRush(panel) {
     el("training-overlay-copy").textContent = copy;
     begin.hidden = !action;
     if (action) begin.textContent = action;
+    choiceList.replaceChildren();
   }
   function present() {
     const status = paused ? "paused" : run?.status || "ready";
@@ -248,9 +253,22 @@ export function openRush(panel) {
     keys.clear();
     drag = null;
     if (status === "ready") {
-      showOverlay("戦国ラッシュ 2D", "敵を倒すと武将が育つ。Lv.3で弓矢、Lv.6で雷、Lv.10で火輪が自動攻撃に加わるよ。", storedXP ? "続きから出陣" : "出陣");
+      showOverlay("戦国ラッシュ 2D", "敵を倒して経験値を稼ごう。武将Lv.50・100と、以降50ごとに新しい武将が出陣するよ。", storedXP ? "続きから出陣" : "出陣");
     } else if (status === "paused") {
       showOverlay("一時停止", "", "再開");
+    } else if (status === "upgrade") {
+      showOverlay("戦闘中 Lv." + run.lv, "次に強化する技を選ぼう", "");
+      for (const key of run.offers) {
+        const button = document.createElement("button");
+        const name = document.createElement("strong"), copy = document.createElement("small");
+        button.type = "button";
+        name.textContent = UPGRADES[key].name + " Lv." + (run.active[key] + 1);
+        copy.textContent = UPGRADES[key].text;
+        button.append(name, copy);
+        button.onclick = () => selectUpgrade(run, key);
+        choiceList.append(button);
+      }
+      choiceList.firstElementChild?.focus({ preventScroll: true });
     } else {
       save();
       showOverlay("戦闘終了",

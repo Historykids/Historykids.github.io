@@ -1,4 +1,4 @@
-import { CHARGE, SKILLS, STYLES, ULTIMATES } from "./busho-pvp-fighters.mjs";
+import { CHARGE, SKILLS, STYLES, ULTIMATES } from "./busho-pvp-fighters.mjs?v=6";
 
 export const BATTLE_PROTOCOL = "busho-v5";
 export const INITIAL_RATING = 1500;
@@ -21,12 +21,12 @@ function passiveFocus(fighter, attacking, strike) {
   return (skill.aim || 0) + ((strike === "ultimate" ? skill.ultimateFocus : skill.slashFocus) || 0);
 }
 
-export function hitWindows(fighter, attacking, strike = "slash", lesson = false, openingFocus = false) {
+export function hitWindows(fighter, attacking, strike = "slash", lesson = false) {
   const style = STYLES[fighter.style];
   const base = attacking ? STRIKES[strike] : { perfect: 88, good: 220 };
   const innate = attacking ? style.focus + (strike === "ultimate" ? ULTIMATES[fighter.ultimate].focus : 0) : style.guard;
   const bonus = (lesson ? 75 : 0) + innate + passiveFocus(fighter, attacking, strike);
-  return { perfect: base.perfect + bonus + (openingFocus ? 14 : 0), good: base.good + bonus };
+  return { perfect: base.perfect + bonus, good: base.good + bonus };
 }
 
 export function gradeHit(difference, windows) {
@@ -49,8 +49,7 @@ function openTurn(battle, number, readyAt) {
   const startAt = readyAt + PREP_MS + (battle.charge[attacker] === 100 ? 1300 : 0);
   battle.turn = {
     number, attacker, readyAt, startAt, endAt: startAt + WINDOW_MS,
-    target: Math.round(target * 1000) / 1000, strike: "slash", taps: [null, null],
-    openingFocus: number === 1 && !battle.lesson
+    target: Math.round(target * 1000) / 1000, strike: "slash", taps: [null, null]
   };
   battle.phase = "turn";
 }
@@ -58,7 +57,7 @@ function openTurn(battle, number, readyAt) {
 export function createBattle(fighters, now, { first = 0, lesson = false, random = Math.random, carry } = {}) {
   const battle = {
     fighters, hp: fighters.map(fighter => STYLES[fighter.style].hp),
-    charge: fighters.map(fighter => SKILLS[fighter.skill].startingCharge || 0),
+    charge: [0, 0], firstChargeUsed: [false, false],
     first, lesson, random, phase: "turn", result: null, winner: null, finishReason: "", nextAt: 0
   };
   if (carry) {
@@ -109,23 +108,27 @@ function scoreTurn(battle, now) {
   const low = side => battle.hp[side] * 2 <= maxHP[side];
   const targetAt = startAt + target * WINDOW_MS;
   const offsets = taps.map(tap => tap === null ? null : Math.round(tap - targetAt));
-  const windows = battle.fighters.map((fighter, side) =>
-    hitWindows(fighter, side === attacker, strike, battle.lesson, battle.turn.openingFocus));
+  const windows = battle.fighters.map((fighter, side) => hitWindows(fighter, side === attacker, strike, battle.lesson));
   const grades = offsets.map((offset, side) => offset === null ? 0 : gradeHit(offset, windows[side]));
   const accuracy = offsets.map((offset, side) => offset === null ? 0 : hitAccuracy(offset, windows[side]));
   const aimed = accuracy[attacker] >= 90;
-  const skillPower = (aimed ? attackSkill.accuracyDamage || 0 : 0) + (low(attacker) ? attackSkill.lowDamage || 0 : 0)
-    + (low(defender) ? attackSkill.pursuit || 0 : 0) + (number <= 4 ? attackSkill.earlyDamage || 0 : 0)
-    + (number >= 7 ? attackSkill.lateDamage || 0 : 0);
+  const guarded = grades[defender];
+  const skillAim = accuracy[attacker] >= 74;
+  const retaliating = battle.result?.attacker === defender && battle.result.damage > 0;
+  const pressured = side => battle.hp[side] <= maxHP[side] * .80;
+  const skillPower = (skillAim ? attackSkill.accuracyDamage || 0 : 0)
+    + (pressured(attacker) || retaliating ? attackSkill.lowDamage || 0 : 0)
+    + (pressured(defender) || guarded < 2 ? attackSkill.pursuit || 0 : 0)
+    + (number <= 4 ? attackSkill.earlyDamage || 0 : 0) + (number >= 5 ? attackSkill.lateDamage || 0 : 0);
   const power = (ultimate?.power ?? STRIKES[strike].power) + STYLES[attackingFighter.style].power + skillPower
     + (aimed ? ultimate?.accuracyDamage || 0 : 0) + (low(attacker) ? ultimate?.lowDamage || 0 : 0);
-  const guarded = grades[defender];
-  const protection = (guardSkill.flatGuard || 0) + (low(defender) ? guardSkill.lowGuard || 0 : 0)
-    + (guarded > 0 ? guardSkill.timedGuard || 0 : 0);
   const shield = guarded === 2 ? .18 : guarded === 1 ? 1 - accuracy[defender] * .009 : 1;
   const incoming = power * accuracy[attacker] / 100;
   const minimum = incoming > 0 ? Math.max(1, Math.ceil(incoming * .15)) : 0;
   const rawDamage = Math.round(incoming * Math.max(shield, ultimate?.pierce || 0));
+  const protection = (guardSkill.flatGuard || 0)
+    + (battle.hp[defender] - rawDamage <= maxHP[defender] * .80 ? guardSkill.lowGuard || 0 : 0)
+    + (guarded > 0 ? guardSkill.timedGuard || 0 : 0);
   const damage = Math.max(minimum, rawDamage - protection);
   const skillActivated = battle.fighters.map((fighter, side) =>
     grades[side] > 0 && passiveFocus(fighter, side === attacker, strike) > 0);
@@ -133,11 +136,11 @@ function scoreTurn(battle, now) {
   skillActivated[defender] ||= damage < rawDamage;
   const healing = [0, 0];
   if (damage) {
-    healing[attacker] = Math.min(maxHP[attacker] - battle.hp[attacker], (ultimate?.heal || 0) + (aimed ? attackSkill.hitHeal || 0 : 0));
-    skillActivated[attacker] ||= aimed && !!attackSkill.hitHeal && healing[attacker] > (ultimate?.heal || 0);
+    healing[attacker] = Math.min(maxHP[attacker] - battle.hp[attacker], (ultimate?.heal || 0) + (skillAim ? attackSkill.hitHeal || 0 : 0));
+    skillActivated[attacker] ||= skillAim && !!attackSkill.hitHeal && healing[attacker] > (ultimate?.heal || 0);
   }
   battle.hp[defender] = Math.max(0, battle.hp[defender] - damage);
-  if (guarded === 2 && battle.hp[defender] > 0) {
+  if (guarded > 0 && battle.hp[defender] > 0) {
     healing[defender] = Math.min(maxHP[defender] - battle.hp[defender], guardSkill.guardHeal || 0);
     skillActivated[defender] ||= healing[defender] > 0;
   }
@@ -149,16 +152,20 @@ function scoreTurn(battle, now) {
     const nativeGain = side === attacker
       ? build.hit * accuracy[side] / 100 + (aimed ? build.precision || 0 : 0)
       : build.guard * accuracy[side] / 100 + (damage ? build.wounded || 0 : 0);
-    const skillGain = (skill.turnCharge || 0) + (side === attacker
-      ? (grades[side] > 0 ? skill.hitCharge || 0 : 0)
-      : (guarded === 2 ? skill.guardCharge || 0 : 0) + (damage ? skill.woundedCharge || 0 : 0));
+    const success = grades[side] > 0;
+    const firstGain = success && number <= 6 && !battle.firstChargeUsed[side] ? skill.firstActionCharge || 0 : 0;
+    const skillGain = (success ? skill.turnCharge || 0 : 0) + (side === attacker
+      ? (success ? skill.hitCharge || 0 : 0)
+      : (success ? skill.guardCharge || 0 : 0) + (damage ? skill.woundedCharge || 0 : 0));
     if (side === attacker && ultimate) {
-      battle.charge[side] = (ultimate.refund || 0) + (skill.refund || 0);
-      skillActivated[side] ||= !!skill.refund;
+      battle.charge[side] = (ultimate.refund || 0) + (skill.refund || 0) + firstGain;
+      skillActivated[side] ||= !!skill.refund || firstGain > 0;
+      battle.firstChargeUsed[side] ||= firstGain > 0;
     } else {
       const baseline = Math.min(100, battle.charge[side] + Math.round(backgroundCharge + nativeGain));
-      battle.charge[side] = Math.min(100, battle.charge[side] + Math.round(backgroundCharge + nativeGain + skillGain));
+      battle.charge[side] = Math.min(100, baseline + skillGain + firstGain);
       skillActivated[side] ||= battle.charge[side] > baseline;
+      battle.firstChargeUsed[side] ||= firstGain > 0 && battle.charge[side] > baseline;
     }
   }
   battle.result = { attacker, strike, damage, healing, grades, accuracy, offsets, skillActivated, at: now };
@@ -206,11 +213,11 @@ export function cpuTurn(battle, now, level, random = Math.random) {
 }
 
 export function battleSnapshot(battle) {
-  const { number, attacker, readyAt, startAt, endAt, target, strike, openingFocus } = battle.turn;
+  const { number, attacker, readyAt, startAt, endAt, target, strike } = battle.turn;
   return {
     phase: battle.phase, hp: [...battle.hp], charge: [...battle.charge],
-    turn: { number, attacker, readyAt, startAt, endAt, target, strike, openingFocus },
-    result: battle.result, openingSkills: openingFocus ? [true, true] : [], nextAt: battle.nextAt, winner: battle.winner, reason: battle.finishReason
+    turn: { number, attacker, readyAt, startAt, endAt, target, strike },
+    result: battle.result, nextAt: battle.nextAt, winner: battle.winner, reason: battle.finishReason
   };
 }
 

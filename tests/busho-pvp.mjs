@@ -6,7 +6,7 @@ import {
   cpuTurn, createBattle, hitAccuracy, hitWindows, ratingDelta, submitTap, survivalDifficulty
 } from "../assets/ui/busho-pvp-rules.mjs";
 import { DEFAULT_CUSTOM, PARTS, ROSTER, SKILLS, STYLES, ULTIMATES, validFighter } from "../assets/ui/busho-pvp-fighters.mjs";
-import { RUSH_FIGHTERS, advanceTraining, advanceWarrior, createTraining, rushFightersAt, warriorRank, warriorStats } from "../assets/ui/sengoku-rush-rules.mjs";
+import { RUSH_FIGHTERS, advanceTraining, advanceWarrior, createTraining, requiredXP, rushFightersAt, selectUpgrade, warriorRank } from "../assets/ui/sengoku-rush-rules.mjs";
 import { ArcadeHomeChat, BushoPvp, arcadeRequest } from "../server/ranking-api/arcade-sockets.mjs";
 
 class TestSocket {
@@ -62,6 +62,7 @@ function play({ guard, strike = "slash", offset = 0 } = {}) {
 
 assert.equal(play().result.damage, 32);
 assert.equal(play().result.skillActivated[0], true);
+assert.equal(play({ offset: 100 }).result.skillActivated[0], true);
 assert.equal(play({ offset: 160 }).result.skillActivated[0], false);
 assert.equal(play({ guard: 0 }).result.damage, 6);
 assert.equal(play({ guard: 0, offset: 214 }).result.damage, 1);
@@ -109,20 +110,30 @@ assert.equal(new Set(gains).size, 3);
 const carried = createBattle(ROSTER.slice(0, 2), 100, { carry: { hp: 42, charge: 72 } });
 assert.deepEqual([carried.hp[0], carried.charge[0]], [70, 72]);
 assert(hitWindows(ROSTER[1], true).perfect > hitWindows(ROSTER[0], true).perfect);
-const regular = hitWindows(ROSTER[0], true);
-const focused = hitWindows(ROSTER[0], true, "slash", false, true);
-assert(focused.perfect > regular.perfect && focused.good === regular.good);
 const lateSkill = { ...DEFAULT_CUSTOM, skill: "patient" };
-const opening = createBattle([lateSkill, lateSkill], 0, { carry: { hp: 54, charge: 100 } });
-assert.deepEqual(battleSnapshot(opening).openingSkills, [true, true]);
-assert.equal(battleSnapshot(opening).turn.openingFocus, true);
-submitTap(opening, 0, 1, targetAt(opening.turn) + regular.perfect + 1);
-advanceBattle(opening, opening.turn.endAt);
-assert.equal(opening.result.grades[0], 2);
-assert.deepEqual(opening.result.skillActivated, [false, false]);
-advanceBattle(opening, opening.nextAt);
-assert.deepEqual(battleSnapshot(opening).openingSkills, []);
-assert.equal(battleSnapshot(opening).turn.openingFocus, false);
+const middle = createBattle([lateSkill, lateSkill], 0);
+for (let number = 1; number <= 5; number++) {
+  const { attacker, endAt } = middle.turn;
+  submitTap(middle, attacker, number, targetAt(middle.turn));
+  advanceBattle(middle, endAt);
+  assert.deepEqual(middle.result.skillActivated, [number === 5, false]);
+  advanceBattle(middle, middle.nextAt);
+}
+const dawn = { ...DEFAULT_CUSTOM, skill: "dawn" };
+const firstCharge = createBattle([dawn, dawn], 0);
+assert.deepEqual(battleSnapshot(firstCharge).charge, [0, 0]);
+assert.equal(battleSnapshot(firstCharge).result, null);
+advanceBattle(firstCharge, firstCharge.turn.endAt);
+assert.deepEqual(firstCharge.result.skillActivated, [false, false]);
+advanceBattle(firstCharge, firstCharge.nextAt);
+submitTap(firstCharge, 1, 2, targetAt(firstCharge.turn) + 125);
+advanceBattle(firstCharge, firstCharge.turn.endAt);
+assert.deepEqual(firstCharge.result.skillActivated, [false, true]);
+assert(firstCharge.charge[1] >= 34);
+advanceBattle(firstCharge, firstCharge.nextAt);
+submitTap(firstCharge, 1, 3, targetAt(firstCharge.turn));
+advanceBattle(firstCharge, firstCharge.turn.endAt);
+assert.equal(firstCharge.result.skillActivated[1], false);
 
 const cpuOffset = level => {
   const duel = createBattle(ROSTER.slice(0, 2), 0);
@@ -147,7 +158,6 @@ assert.equal(battle.finishReason, "health");
 assert.equal(battle.phase, "finished");
 
 const lesson = createBattle(ROSTER.slice(0, 2), 0, { lesson: true });
-assert.deepEqual(battleSnapshot(lesson).openingSkills, []);
 cpuTurn(lesson, lesson.turn.readyAt, 0);
 cpuTurn(lesson, lesson.turn.endAt, 0);
 advanceBattle(lesson, lesson.turn.endAt);
@@ -355,8 +365,15 @@ drill.enemies.push({ x: drill.player.x + 42, y: drill.player.y, kind: "foot", hp
 for (let i = 0; i < 30; i++) advanceTraining(drill, .03, noMove, view);
 assert.equal(drill.kills, 1);
 assert.equal(drill.earned, 2);
-assert.equal(drill.status, "active");
-assert.deepEqual(drill.stats.active, { slash: 1, falcon: 0, thunder: 0, sparks: 0 });
+assert.equal(drill.xp, 2);
+drill.xp = requiredXP(drill.lv);
+advanceTraining(drill, .03, noMove, view);
+assert.equal(drill.status, "upgrade");
+assert.equal(drill.offers.length, 3);
+assert(!selectUpgrade(drill, "unknown"));
+const learned = drill.offers[0];
+assert(selectUpgrade(drill, learned));
+assert.equal(drill.active[learned], 1);
 const oldX = drill.player.x;
 advanceTraining(drill, .03, { x: 1, y: 0 }, view);
 assert(drill.player.x > oldX);
@@ -371,6 +388,12 @@ assert(drill.time > 180);
 assert.equal(drill.status, "active");
 assert.equal(drill.bossAt, 240);
 assert.equal(drill.earned, earnedBefore);
+for (const skill of Object.keys(drill.active)) drill.active[skill] = 5;
+drill.xp = requiredXP(drill.lv);
+const powerBefore = drill.power, maxHPBefore = drill.player.maxHP;
+advanceTraining(drill, .03, noMove, view);
+assert.equal(drill.status, "active");
+assert(drill.power > powerBefore && drill.player.maxHP > maxHPBefore);
 drill.player.hp = 0;
 advanceTraining(drill, .03, noMove, view);
 assert.equal(drill.status, "defeat");
@@ -381,18 +404,7 @@ assert.equal(warriorRank(5760).level, 25);
 assert.equal(warriorRank(6199).level, 25);
 assert.equal(warriorRank(6200).level, 26);
 const veteran = createTraining(RUSH_FIGHTERS[0], 2);
-assert(veteran.player.maxHP > RUSH_FIGHTERS[0].hp && veteran.stats.power > 1);
-const developed = createTraining(RUSH_FIGHTERS[0]);
-developed.player.hp -= 10;
-advanceWarrior(developed, 10, RUSH_FIGHTERS[0]);
-assert.deepEqual(developed.stats, createTraining(RUSH_FIGHTERS[0], 10).stats);
-assert.deepEqual(developed.stats.active, { slash: 1, falcon: 2, thunder: 1, sparks: 1 });
-assert.equal(developed.player.maxHP - developed.player.hp, 10);
-assert(developed.stats.cadence < veteran.stats.cadence && developed.stats.speed > veteran.stats.speed);
-for (const [level, technique] of [[3, "falcon"], [6, "thunder"], [10, "sparks"]]) {
-  assert.equal(warriorStats(RUSH_FIGHTERS[0], level - 1).active[technique], 0);
-  assert.equal(warriorStats(RUSH_FIGHTERS[0], level).active[technique], 1);
-}
+assert(veteran.player.maxHP > RUSH_FIGHTERS[0].hp && veteran.power > 1);
 assert.equal(rushFightersAt(49).fighter.id, "nobunaga");
 assert.equal(rushFightersAt(49).next.unlockLevel, 50);
 assert.equal(rushFightersAt(50).fighter.id, "hideyoshi");
@@ -401,12 +413,10 @@ assert.equal(rushFightersAt(100).fighter.id, "ieyasu");
 assert.equal(rushFightersAt(150).fighter.id, "shingen");
 const leveling = createTraining(RUSH_FIGHTERS[0], 49);
 const beforeUnlock = leveling.player.maxHP;
-const speedBeforeUnlock = leveling.stats.speed;
 advanceWarrior(leveling, 50, rushFightersAt(50).fighter);
 assert.equal(leveling.fighter.id, "hideyoshi");
 assert.equal(leveling.permanentLevel, 50);
 assert(leveling.player.maxHP > beforeUnlock);
-assert(leveling.stats.speed > speedBeforeUnlock);
 const laterWave = createTraining(RUSH_FIGHTERS[0], 1, () => .9);
 laterWave.time = 300;
 laterWave.spawn = 0;
@@ -423,7 +433,7 @@ stronger.hp = 1;
 laterWave.cooldown.slash = 0;
 advanceTraining(laterWave, .03, noMove, view);
 assert.equal(laterWave.earned, earned);
-assert.equal(laterWave.effects.find(effect => effect.type === "burst").xp, earned);
+assert.equal(laterWave.orbs[0].xp, earned);
 const higherLevel = createTraining(rushFightersAt(50).fighter, 50, () => .9);
 higherLevel.spawn = 0;
 advanceTraining(higherLevel, .03, noMove, view);

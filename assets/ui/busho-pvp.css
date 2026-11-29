@@ -392,18 +392,61 @@ button.ultimate-action:not(:disabled), button.ultimate-action[aria-pressed="true
 }
 button.ultimate-action[aria-pressed="true"] { background: linear-gradient(135deg,#a04742,#662333); }
 .skill-callouts {
-  position: absolute; inset: auto clamp(9px, 2.3vw, 28px) clamp(9px, 2vw, 24px);
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; pointer-events: none;
+  position: absolute; z-index: 1; inset: auto clamp(8px, 2.3vw, 25px) clamp(8px, 2vw, 20px);
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end;
+  gap: 8px; pointer-events: none;
 }
 .skill-callout {
-  display: grid; justify-self: start; gap: 4px; max-width: 100%; padding: 7px clamp(7px, 1.5vw, 18px);
-  border: 1px solid #e2b575; border-radius: 5px; background: linear-gradient(120deg,#51302bf0,#201823f5);
-  box-shadow: 0 2px 15px #150d16bd; color: #ffebba;
-  animation: impact-in .22s cubic-bezier(.16,1.15,.47,1) both;
+  --sweep-dir: 1;
+  --skill-light: color-mix(in srgb, var(--skill-color, #c64d42) 47%, #fff0b1);
+  position: relative; isolation: isolate; overflow: hidden; grid-row: 1; grid-column: 1;
+  display: grid; justify-self: start; gap: 3px; width: min(100%, 320px); min-width: 0;
+  padding: clamp(7px, 1.15vw, 13px) clamp(9px, 2vw, 23px);
+  border-block: 1px solid var(--skill-light);
+  background:
+    repeating-linear-gradient(128deg,transparent 0 11px,#ffedc112 12px 13px,transparent 14px 23px),
+    linear-gradient(115deg,color-mix(in srgb,var(--skill-color) 56%,#251523),#17121ef7 80%);
+  box-shadow: inset 0 0 23px #100a18b8, 0 4px 14px #120b19e3;
+  text-shadow: 0 2px 6px #170b18;
+  animation: skill-reveal .4s cubic-bezier(.16,.82,.24,1) both;
 }
-.skill-callout[data-side="1"] { grid-column: 2; grid-row: 1; justify-self: end; text-align: right; }
-.skill-callout strong { font: 900 clamp(1rem, 3.4vw, 1.7rem)/1.1 var(--serif); }
-.skill-callout span { font-size: clamp(.63rem, 1.6vw, .89rem); font-weight: 750; color: #fff0d9; overflow-wrap: anywhere; }
+.skill-callout[data-side="1"] { --sweep-dir: -1; grid-column: 2; justify-self: end; text-align: right; }
+.skill-callout strong {
+  font: 900 clamp(1rem, 3.5vw, 1.95rem)/1.08 var(--serif);
+  color: #fff5db; overflow-wrap: anywhere;
+}
+.skill-callout span { font-size: clamp(.63rem, 1.65vw, .82rem); font-weight: 800; color: #fff0dc; }
+.skill-callout .skill-label { color: var(--skill-light); letter-spacing: .1em; font-weight: 950; }
+.skill-trails { position: absolute; z-index: -1; inset: 0; pointer-events: none; overflow: hidden; }
+.skill-trails::before, .skill-trails::after { content: ""; position: absolute; pointer-events: none; }
+.skill-trails::before {
+  inset: -100% 24%;
+  background: linear-gradient(90deg,transparent,#fff2bcce 47%,#fffbeb 50%,transparent 56%);
+  animation: skill-sweep .72s ease-out both;
+}
+.skill-trails::after {
+  inset: 0;
+  background:
+    radial-gradient(circle at 9% 22%, #fff5c7 0 1px, transparent 3px),
+    radial-gradient(circle at 28% 72%, var(--skill-light) 0 2px, transparent 3.5px),
+    radial-gradient(circle at 61% 16%, #fff3c5 0 1px, transparent 3px),
+    radial-gradient(circle at 82% 70%, var(--skill-light) 0 1px, transparent 2.5px),
+    radial-gradient(circle at 94% 47%, #fff5c7 0 1.5px, transparent 3px);
+  animation: skill-sparks .94s ease-out both;
+}
+@keyframes skill-reveal {
+  from { opacity: 0; transform: translateX(calc(var(--sweep-dir) * -40px)); clip-path: polygon(0 45%,100% 45%,100% 55%,0 55%); }
+  to { opacity: 1; transform: none; clip-path: polygon(0 0,100% 0,100% 100%,0 100%); }
+}
+@keyframes skill-sweep {
+  from { opacity: .8; transform: translateX(calc(var(--sweep-dir) * -135%)) skewX(-24deg); }
+  to { opacity: 0; transform: translateX(calc(var(--sweep-dir) * 135%)) skewX(-24deg); }
+}
+@keyframes skill-sparks {
+  0% { opacity: 0; transform: scale(.78); }
+  22% { opacity: .9; }
+  100% { opacity: 0; transform: scale(1.22); }
+}
 .ultimate-cut-in {
   --ultimate-hue: #ffb96d; position: absolute; inset: 0; z-index: 2; pointer-events: none;
   display: grid; place-items: center; overflow: hidden; background: #100d17c8;
@@ -432,6 +475,7 @@ button.ultimate-action[aria-pressed="true"] { background: linear-gradient(135deg
 }
 @media (prefers-reduced-motion: reduce) {
   .ultimate-cut-in, .skill-callout { animation: none; }
+  .skill-trails { display: none; }
 }
 
 #lobby-rating, #leaderboard-personal { color: var(--gold-bright); font-weight: 800; }
@@ -445,8 +489,10 @@ button.ultimate-action[aria-pressed="true"] { background: linear-gradient(135deg
 #training-rank-xp { font-size: .74rem; }
 .training-hud { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 9px; color: #ffead4; }
 #training-kills { text-align: right; }
-.training-health { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: 8px; padding: 7px 0 10px; font-size: .73rem; }
-.training-health progress { width: 100%; height: 8px; accent-color: #d17e73; }
+.training-meters { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; padding: 7px 0 10px; }
+.training-meters label { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: 6px; font-size: .73rem; }
+.training-meters progress { width: 100%; height: 8px; accent-color: #d17e73; }
+#training-run-xp { accent-color: #81ddc6; }
 .training-stage { position: relative; border-radius: 7px; overflow: hidden; border: 1px solid #52605e; }
 #training-canvas { display: block; width: 100%; height: min(57dvh, 550px); min-height: 300px; touch-action: none; }
 .training-overlay {
@@ -455,12 +501,17 @@ button.ultimate-action[aria-pressed="true"] { background: linear-gradient(135deg
 }
 .training-overlay h3 { margin: 0; font: 900 clamp(1.65rem, 5vw, 3.7rem)/1.1 var(--serif); color: #ffe2aa; }
 .training-overlay p { color: #e0d9ce; max-width: 460px; font-size: .9rem; }
-.training-overlay p:empty { display: none; }
+.training-overlay p:empty, .training-choices:empty { display: none; }
+.training-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; width: min(100%, 620px); }
+.training-choices button { display: grid; gap: 4px; border-color: #8d7353; color: #ffe9c7; text-align: left; background: #2c2828; }
+.training-choices small { color: #ddd1bf; font-size: .72rem; }
 #training-controls { margin-top: 8px; color: var(--muted); font-size: .75rem; line-height: 1.7; }
 
 
 @media (max-width: 760px) {
   #training-canvas { height: 51dvh; }
+  .training-choices { grid-template-columns: minmax(0,1fr); }
+  .training-choices button { padding: 5px 8px; }
 }
 
 .lobby-search-status { display: flex; align-items: center; gap: 10px; margin-top: 7px; }

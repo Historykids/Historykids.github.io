@@ -1,7 +1,7 @@
 import {
   CHARGE, COLORS, DEFAULT_CUSTOM, HAIR_COLORS, HAIR_STYLES, HELMETS, PARTS, SKILLS,
   STYLES, ULTIMATES, validFighter
-} from "./busho-pvp-fighters.mjs?v=5";
+} from "./busho-pvp-fighters.mjs?v=6";
 
 const COLOR_NAMES = ["朱", "藍", "緑", "紫", "金", "水色", "鉄紺", "桃"];
 const skinNames = ["明るい肌", "淡い褐色", "小麦色", "褐色", "濃い褐色", "深い褐色"];

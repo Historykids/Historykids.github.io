@@ -27,25 +27,25 @@ export const PARTS = {
 export const DEFAULT_PARTS = Object.fromEntries(Object.entries(PARTS).map(([id, [, , , value]]) => [id, value]));
 
 export const SKILLS = {
-  fire: { name: "火力集中", text: "命中率90%以上の攻撃でダメージ＋7。", accuracyDamage: 7 },
+  fire: { name: "火力集中", text: "命中率74%以上の攻撃でダメージ＋7。", accuracyDamage: 7 },
   gold: { name: "勢いに乗る", text: "命中した攻撃で必殺ゲージ＋6。", hitCharge: 6 },
   stone: { name: "鉄壁の備え", text: "防御に失敗しても、受けるダメージを4軽減。", flatGuard: 4 },
-  tempest: { name: "風の踏み込み", text: "必殺技のタイミング判定が30ms広がる。", ultimateFocus: 30 },
+  tempest: { name: "風の踏み込み", text: "斬撃のタイミング判定が12ms、必殺技の判定が30ms広がる。", slashFocus: 12, ultimateFocus: 30 },
   clarity: { name: "心眼", text: "防御のタイミング判定が25ms広がる。", guardFocus: 25 },
-  pursuit: { name: "追撃の構え", text: "相手の残り体力が半分以下なら、命中ダメージ＋5。", pursuit: 5 },
-  grit: { name: "背水の陣", text: "自分の残り体力が半分以下なら、命中ダメージ＋7。", lowDamage: 7 },
-  poise: { name: "集中の呼吸", text: "完全防御で体力が4回復。", guardHeal: 4 },
-  steadfast: { name: "不動の守り", text: "完全防御で必殺ゲージ＋9。", guardCharge: 9 },
-  triple: { name: "勢いの継承", text: "毎ターンの必殺ゲージ上昇量＋3。", turnCharge: 3 },
-  dawn: { name: "先陣", text: "必殺ゲージが24たまった状態で開始。", startingCharge: 24 },
+  pursuit: { name: "追撃の構え", text: "相手の体力が80％以下か、防御がPERFECT未満なら命中ダメージ＋5。", pursuit: 5 },
+  grit: { name: "背水の陣", text: "直前に被弾するか、自分の体力が80％以下になると命中ダメージ＋7。", lowDamage: 7 },
+  poise: { name: "集中の呼吸", text: "GOOD以上の防御で体力が4回復。", guardHeal: 4 },
+  steadfast: { name: "不動の守り", text: "GOOD以上の防御で必殺ゲージ＋9。", guardCharge: 9 },
+  triple: { name: "勢いの継承", text: "攻撃か防御がGOOD以上なら必殺ゲージ＋3。", turnCharge: 3 },
+  dawn: { name: "先陣", text: "最初の6ターンの成功入力で、1回だけ必殺ゲージ＋24。", firstActionCharge: 24 },
   moon: { name: "静かな太刀", text: "斬撃のタイミング判定が24ms広がる。", slashFocus: 24 },
-  courage: { name: "堅忍", text: "自分の残り体力が半分以下ならダメージを6軽減。", lowGuard: 6 },
-  resolve: { name: "手当て", text: "命中率90%以上の攻撃で体力が3回復。", hitHeal: 3 },
+  courage: { name: "堅忍", text: "体力が80％以下になる被弾のダメージを6軽減。", lowGuard: 6 },
+  resolve: { name: "手当て", text: "命中率74%以上の攻撃で体力が3回復。", hitHeal: 3 },
   opening: { name: "序盤の猛攻", text: "最初の4ターンの命中ダメージ＋5。", earlyDamage: 5 },
-  patient: { name: "終盤の一手", text: "7ターン目以降の命中ダメージ＋6。", lateDamage: 6 },
+  patient: { name: "終盤の一手", text: "5ターン目以降の命中ダメージ＋6。", lateDamage: 6 },
   echo: { name: "間合いの達人", text: "すべての攻撃のタイミング判定が12ms広がる。", aim: 12 },
   shield: { name: "受け流し", text: "防御入力をGOOD以上で成功させるとダメージを6軽減。", timedGuard: 6 },
-  spirit: { name: "気力温存", text: "必殺技を使うとゲージが15残る。", refund: 15 },
+  spirit: { name: "気力温存", text: "GOOD以上の防御で必殺ゲージ＋4。必殺技を使うとゲージが15残る。", guardCharge: 4, refund: 15 },
   rage: { name: "反撃の意志", text: "ダメージを受けたターンに必殺ゲージ＋7。", woundedCharge: 7 }
 };
 

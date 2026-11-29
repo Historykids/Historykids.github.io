@@ -8,10 +8,10 @@
   <title>武将PVP｜歴史キッズ</title>
   <link rel="canonical" href="https://historykids.github.io/busho-pvp.html">
   <link rel="icon" href="./favicon.ico">
-  <link rel="stylesheet" href="./assets/ui/busho-pvp.css?v=9">
+  <link rel="stylesheet" href="./assets/ui/busho-pvp.css?v=10">
   <link rel="stylesheet" href="./assets/ui/arcade-chat.css?v=1">
   <script src="./assets/ui/ranking-config.js"></script>
-  <script type="module" src="./assets/ui/busho-pvp.mjs?v=10"></script>
+  <script type="module" src="./assets/ui/busho-pvp.mjs?v=11"></script>
 </head>
 <body>
   <header class="busho-top">
@@ -171,7 +171,7 @@
             <div class="ultimate-cut-in-text"><span id="ultimate-caster"></span><b id="ultimate-title"></b></div>
           </div>
           <div class="impact" id="impact" aria-hidden="true" hidden><b id="impact-word"></b><span id="impact-damage"></span></div>
-          <div id="skill-callouts" class="skill-callouts" role="status"></div>
+          <div id="skill-callouts" class="skill-callouts" role="status" hidden></div>
           <div class="battle-overlay" id="battle-overlay" hidden>
             <div>
               <strong id="overlay-title" role="status"></strong>
@@ -210,7 +210,7 @@
           <div><dt>攻撃ターン</dt><dd>金色の帯はターンごとに動く。白い印が中心に近いほど強くなるよ。入力はタップか <kbd>Space</kbd>。</dd></div>
           <div><dt>防御ターン</dt><dd>相手の攻撃に合わせて「防御」を押そう。ぴったりでダメージを大きく減らせる。命中した攻撃は少しダメージが入るよ。</dd></div>
           <div><dt>必殺技</dt><dd>ゲージが100％のとき、攻撃の準備中に「必殺技」を押そう。ゲージが動き出したら、いつもと同じようにタイミング入力。</dd></div>
-          <div><dt>スキル</dt><dd>対戦の初手に両武将のスキルが発動して、完全成功の範囲が少し広がるよ。対戦中も武将ごとの条件で自動発動する。</dd></div>
+          <div><dt>スキル</dt><dd>攻撃をうまく当てたり、防御を成功させたりすると、武将ごとのスキルが自動で発動するよ。</dd></div>
         </dl>
         <p>攻撃と防御を交互に行い、体力が先に0になった側が負け。12ターン続いたら残り体力の割合で決まるよ。</p>
       </section>
@@ -226,19 +226,22 @@
             <span id="training-rank-xp"></span>
           </div>
           <progress id="training-xp" value="0" max="56" aria-label="引き継ぎ経験値"></progress>
-          <p id="training-stats"></p>
           <p id="training-unlock-next"></p>
           <p id="training-unlock-announcement" role="status" hidden></p>
         </div>
         <div class="training-hud">
           <span id="training-wave"></span><span id="training-kills"></span>
         </div>
-        <label class="training-health">体力 <progress id="training-hp" max="100"></progress></label>
+        <div class="training-meters">
+          <label>体力 <progress id="training-hp" max="100"></progress></label>
+          <label><span id="training-run-lv"></span> <progress id="training-run-xp" max="17"></progress></label>
+        </div>
         <div class="training-stage">
           <canvas id="training-canvas" tabindex="0" aria-label="戦国ラッシュの戦場" aria-describedby="training-controls"></canvas>
           <div class="training-overlay" id="training-overlay">
             <h3 id="training-overlay-title" role="status"></h3>
             <p id="training-overlay-copy"></p>
+            <div id="training-choices" class="training-choices"></div>
             <button id="training-begin" type="button" class="primary" hidden></button>
           </div>
         </div>

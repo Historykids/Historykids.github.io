@@ -9,7 +9,9 @@
   <link rel="canonical" href="https://historykids.github.io/touge-racing.html">
   <link rel="icon" href="./favicon.ico">
   <link rel="stylesheet" href="./assets/ui/touge-racing.css?v=31">
-  <script type="module" src="./assets/ui/touge-racing-home.js?v=29"></script>
+  <link rel="stylesheet" href="./assets/ui/arcade-chat.css?v=1">
+  <script src="./assets/ui/ranking-config.js"></script>
+  <script type="module" src="./assets/ui/touge-racing-home.js?v=30"></script>
 </head>
 <body>
   <header class="topbar"><a class="back" href="./#games">← ゲームで遊ぶ</a><button type="button" id="change-name" class="profile-link" hidden>名前を変更</button></header>
@@ -29,6 +31,7 @@
       <a href="./touge-racing-ranking.html" class="portal-card"><strong>ランキング</strong><span>コース・速度別のタイムアタック記録</span><b aria-hidden="true">↗</b></a>
       <a href="./touge-racing-tutorial.html" class="portal-card portal-tutorial"><strong>チュートリアル</strong><span>基本操作・ドリフト・アイテム</span><b aria-hidden="true">↗</b></a>
     </nav>
+    <section id="racing-home-chat"></section>
     <dialog id="name-dialog" class="name-dialog" aria-labelledby="name-title">
       <form id="name-form">
         <h2 id="name-title">レーサー名を決めよう</h2>

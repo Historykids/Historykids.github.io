@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#181c29">
+  <meta name="description" content="歴史キッズの3D武将PVP。武将10人と自作武将で、CPU、友達、オンライン対戦や4人トーナメントに挑戦。">
+  <title>3D武将PVP｜歴史キッズ</title>
+  <link rel="canonical" href="https://historykids.github.io/busho-pvp.html">
+  <link rel="icon" href="./favicon.ico">
+  <link rel="stylesheet" href="./assets/ui/busho-pvp.css?v=1">
+  <link rel="stylesheet" href="./assets/ui/arcade-chat.css?v=1">
+  <script src="./assets/ui/ranking-config.js"></script>
+  <script type="module" src="./assets/ui/busho-pvp.mjs?v=1"></script>
+</head>
+<body>
+  <main class="busho-shell">
+    <header class="busho-top">
+      <a id="games-link" href="./#games">← ゲームで遊ぶ</a>
+      <button id="home-link" type="button" hidden>← 武将PVPホーム</button>
+      <button id="rename" type="button">プレイヤー名</button>
+    </header>
+
+    <p id="game-error" class="game-error" role="alert" hidden></p>
+    <div id="home-view">
+      <section class="busho-hero">
+        <div class="hero-content">
+          <h1>3D武将<span>PVP</span></h1>
+          <p>お気に入りの武将で、1対1の真剣勝負。</p>
+        </div>
+      </section>
+
+      <section class="busho-panel" aria-labelledby="fighter-title">
+        <div class="panel-heading">
+          <h2 id="fighter-title">使用武将</h2>
+          <button id="edit-custom" type="button">自分で武将を作る</button>
+        </div>
+        <p class="fighter-current" id="fighter-current"></p>
+        <details id="roster-detail">
+          <summary>武将を選ぶ</summary>
+          <div id="fighter-roster" class="fighter-roster" aria-label="武将一覧"></div>
+        </details>
+      </section>
+
+      <section class="mode-grid" aria-label="対戦モード">
+        <button class="mode-card" id="cpu-mode" type="button"><span class="mode-mark" aria-hidden="true">⚔</span><strong>CPUと対戦</strong><span>難易度を選んで一騎打ち</span></button>
+        <button class="mode-card" id="friend-mode" type="button"><span class="mode-mark" aria-hidden="true">🤝</span><strong>友達と対戦</strong><span>招待リンク・部屋コードで合流</span></button>
+        <button class="mode-card" id="match-mode" type="button"><span class="mode-mark" aria-hidden="true">🌐</span><strong>オンラインの誰かと対戦</strong><span>マッチング中はCPUと練習</span></button>
+        <button class="mode-card" id="tournament-mode" type="button"><span class="mode-mark" aria-hidden="true">🏆</span><strong>トーナメント戦</strong><span>4人で準決勝・決勝</span></button>
+        <button class="mode-card tutorial-mode" id="tutorial-mode" type="button"><span class="mode-mark" aria-hidden="true">📖</span><strong>チュートリアル</strong><span>操作を見ながら実戦練習</span></button>
+      </section>
+
+      <section class="busho-panel mode-options" id="cpu-options" hidden>
+        <h2>CPUと対戦</h2>
+        <label>難易度 <select id="difficulty"><option value="0">やさしい</option><option value="1" selected>ふつう</option><option value="2">むずかしい</option></select></label>
+        <button id="start-cpu" class="primary" type="button">対戦スタート</button>
+      </section>
+      <section class="busho-panel mode-options" id="friend-options" hidden>
+        <h2>友達と対戦</h2>
+        <button id="create-room" class="primary" type="button">部屋を作る</button>
+        <form id="join-form">
+          <label>部屋コード <input id="join-code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="6" placeholder="6文字"></label>
+          <button type="submit">部屋に入る</button>
+        </form>
+        <p id="join-error" role="status"></p>
+      </section>
+      <section class="busho-panel mode-options" id="tournament-options" hidden>
+        <h2>トーナメント戦</h2>
+        <button id="start-tournament" class="primary" type="button">オンライン4人戦</button>
+        <button id="start-cup" type="button">CPUトーナメント</button>
+      </section>
+
+      <section id="home-chat"></section>
+    </div>
+
+    <div id="play-view" hidden>
+      <section class="busho-panel" id="lobby-panel" hidden>
+        <div class="panel-heading">
+          <div>
+            <h2 id="lobby-title"></h2>
+            <p id="lobby-status" role="status"></p>
+          </div>
+          <button id="stop-online" type="button">退出</button>
+        </div>
+        <div id="invite" hidden>
+          <span>部屋コード</span> <strong id="room-code"></strong>
+          <button id="copy-invite" type="button">招待リンクをコピー</button>
+          <input id="invite-url" type="url" aria-label="招待リンク" readonly hidden>
+          <span id="copy-status" role="status"></span>
+        </div>
+        <button id="practice" class="primary" type="button" hidden>待っている間にCPUと練習</button>
+      </section>
+
+      <section class="busho-panel" id="bracket-panel" hidden>
+        <h2>対戦表</h2>
+        <ol class="bracket" id="bracket"></ol>
+      </section>
+
+      <section class="battle-area" id="battle" aria-label="3D武将対戦" hidden>
+        <div class="battle-hud">
+          <div class="battle-player">
+            <strong id="name-0"></strong><span id="fighter-0"></span>
+            <progress id="hp-0" aria-label="左の武将の体力"></progress>
+            <progress id="energy-0" max="100" aria-label="左の武将の気力"></progress>
+          </div>
+          <div class="battle-timer"><b id="timer">75</b><small id="turn-label"></small></div>
+          <div class="battle-player rival">
+            <strong id="name-1"></strong><span id="fighter-1"></span>
+            <progress id="hp-1" aria-label="右の武将の体力"></progress>
+            <progress id="energy-1" max="100" aria-label="右の武将の気力"></progress>
+          </div>
+        </div>
+        <div id="lesson-task" class="lesson-task" hidden><p id="lesson-progress" role="status"></p></div>
+        <div class="battle-stage">
+          <canvas id="battle-canvas" aria-label="3D対戦アリーナ"></canvas>
+          <div class="battle-overlay" id="battle-overlay" hidden>
+            <div>
+              <strong id="overlay-title" role="status"></strong>
+              <p id="overlay-copy"></p>
+              <button id="overlay-action" class="primary" type="button" hidden></button>
+            </div>
+          </div>
+        </div>
+        <div class="touch-controls" id="touch-controls" aria-label="タッチ操作">
+          <div class="joystick" id="joystick" aria-label="移動スティック"><span></span></div>
+          <div class="touch-actions">
+            <button type="button" data-action="dodge">回避</button>
+            <button type="button" data-action="guard">ガード</button>
+            <button type="button" data-action="attack">攻撃</button>
+            <button type="button" data-action="skill">必殺技</button>
+          </div>
+        </div>
+        <p class="control-hint">移動 <kbd>WASD</kbd> / <kbd>矢印</kbd>　攻撃 <kbd>J</kbd>　必殺技 <kbd>K</kbd>　ガード <kbd>L</kbd>　回避 <kbd>Shift</kbd></p>
+      </section>
+
+      <section class="busho-panel" id="lesson-panel" hidden>
+        <div class="panel-heading">
+          <h2>チュートリアル</h2>
+          <button id="restart-lesson" type="button">最初から</button>
+        </div>
+        <dl class="controls-guide">
+          <div><dt>移動</dt><dd>PCは <kbd>WASD</kbd> か矢印キー。スマホは左のスティック。相手の方を自動で向くよ。</dd></div>
+          <div><dt>攻撃</dt><dd><kbd>J</kbd> または「攻撃」。相手に近づいて斬る。先に間合いを詰めよう。</dd></div>
+          <div><dt>ガード</dt><dd><kbd>L</kbd> または「ガード」を押し続けると、受けるダメージが小さくなる。</dd></div>
+          <div><dt>回避</dt><dd><kbd>Shift</kbd> または「回避」。移動中はその方向、止まっているときは後ろにステップ。気力23を使うよ。</dd></div>
+          <div><dt>必殺技</dt><dd><kbd>K</kbd> または「必殺技」。気力42で強力な攻撃。準備に時間がかかるので、相手のすきを狙おう。</dd></div>
+        </dl>
+        <p>体力を先に0にするか、75秒の終了時に体力の残り割合が高ければ勝ち。気力は時間経過で回復するよ。</p>
+      </section>
+
+      <section id="room-chat" hidden></section>
+    </div>
+    <noscript><p>このゲームを遊ぶにはJavaScriptを有効にしてね。</p></noscript>
+  </main>
+
+  <dialog id="custom-dialog" aria-labelledby="custom-title">
+    <form id="custom-form">
+      <h2 id="custom-title">自分だけの武将</h2>
+      <label>武将名 <input id="custom-name" maxlength="14" required></label>
+      <label>戦い方 <select id="custom-style"></select></label>
+      <label>兜 <select id="custom-helmet"></select></label>
+      <fieldset class="color-palette">
+        <legend>よろいの色</legend>
+        <div id="custom-colors"></div>
+      </fieldset>
+      <p id="custom-error" role="status"></p>
+      <div class="dialog-actions"><button id="close-custom" type="button">戻る</button><button class="primary" type="submit">保存して使う</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="name-dialog" aria-labelledby="name-title">
+    <form id="name-form">
+      <h2 id="name-title">プレイヤー名</h2>
+      <p>オンライン対戦とホームチャットに表示されるよ。</p>
+      <label>名前 <input id="player-name" maxlength="14" autocomplete="nickname" required></label>
+      <p id="name-error" role="status"></p>
+      <div class="dialog-actions"><button id="close-name" type="button">戻る</button><button class="primary" type="submit">この名前で遊ぶ</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

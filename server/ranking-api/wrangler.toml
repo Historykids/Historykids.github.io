@@ -100,3 +100,15 @@ class_name = "TougeRaceHub"
 [[migrations]]
 tag = "touge-race-hub-v1"
 new_sqlite_classes = ["TougeRaceHub"]
+
+[[durable_objects.bindings]]
+name = "ARCADE_CHAT"
+class_name = "ArcadeHomeChat"
+
+[[durable_objects.bindings]]
+name = "BUSHO_PVP"
+class_name = "BushoPvp"
+
+[[migrations]]
+tag = "arcade-busho-v1"
+new_sqlite_classes = ["ArcadeHomeChat", "BushoPvp"]

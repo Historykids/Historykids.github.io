@@ -1,3 +1,4 @@
+import { connectHomeChat } from "./arcade-chat.mjs?v=1";
 import { getTrack } from "./touge-racing-tracks.mjs?v=29";
 import { createRacer, ROOM_CODE } from "./touge-racing-rules.mjs?v=29";
 import { raceName, safeRacePage, saveRaceName, suggestedName } from "./touge-racing-profile.mjs?v=6";
@@ -38,9 +39,11 @@ document.getElementById("name-form").addEventListener("submit", event => {
   }
   dialog.close();
   showProfile(name);
+  refreshChatName();
   if (next) location.replace(next);
 });
 
+const refreshChatName = connectHomeChat(document.getElementById("racing-home-chat"), "touge", raceName);
 const existing = raceName();
 if (!existing || params.get("edit") === "1") showName();
 else if (next) location.replace(next);

@@ -383,7 +383,7 @@ export function createBushoScene(canvas, { hero = false } = {}) {
   }
 
   function draw(state, time) {
-    if (!state || models.length !== 2) return;
+    if (!state || !models.length) return;
     const turn = state.turn;
     const result = state.phase === "result" ? state.result : null;
     const elapsed = result ? Math.max(0, (time - result.at) / 1000) : state.phase === "finished" ? 1 : 0;
@@ -398,8 +398,8 @@ export function createBushoScene(canvas, { hero = false } = {}) {
     const wide = Math.max(1, 1.40 / camera.aspect);
     const kick = reduced ? 0 : Math.sin(elapsed * 71) * cut * (result?.damage > 0 ? .08 : .019);
     if (hero) {
-      camera.position.set(-3.45, 2.28, 5.7 * wide);
-      camera.lookAt(camera.aspect > 2 ? -2.8 : -1.32, 1.49, 0);
+      camera.position.set(-2.72, 2.33, 4.18 * wide);
+      camera.lookAt(-2.25, 1.72, 0);
     } else {
       camera.position.set(focus * .46 * (1 - beat) + kick, (mobile ? 2.58 : 2.28) + beat * .13, (mobile ? 7.65 : 7.15) * wide - (reduced ? 0 : beat * .5));
       camera.lookAt(0, 1.43 + beat * .08, -.05);
@@ -409,7 +409,7 @@ export function createBushoScene(canvas, { hero = false } = {}) {
       const attacking = side === turn.attacker;
       const breath = reduced ? 0 : Math.sin(time / 430 + side);
       const approach = attacking ? beat * (hit ? 1.09 : .78) : result ? cut * (blocked ? .04 : .37) : 0;
-      root.position.set(hero ? (side ? 3.5 : -.62) : sign * (2.02 - (attacking ? approach : -approach)), 0, hero && side ? -1.62 : 0);
+      root.position.set(hero ? -.62 : sign * (2.02 - (attacking ? approach : -approach)), 0, 0);
       root.rotation.y = hero && side === 0 ? -.44 : -sign * (Math.PI / 2 - .36);
       model.position.y = -beat * .072 + breath * .015;
       model.rotation.x = attacking ? -.08 * charge + beat * .32 : -.10 * charge - cut * .23;
@@ -434,8 +434,8 @@ export function createBushoScene(canvas, { hero = false } = {}) {
     renderer.render(stage, camera);
   }
 
-  function setPreview(fighter, opponent) {
-    setFighters([fighter, opponent]);
+  function setPreview(fighter) {
+    setFighters([fighter]);
     preview = { turn: { attacker: 0, readyAt: -500 }, phase: "turn", hp: [1, 1] };
     draw(preview, 0);
   }

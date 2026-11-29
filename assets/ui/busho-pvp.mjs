@@ -18,7 +18,7 @@ const savedId = readRaceStorage(storage + "fighter");
 let chosen = [...ROSTER, custom].find(fighter => fighter?.id === savedId) || ROSTER[0];
 let socket, heartbeat, online, local, state, scene, hero, playerSide = 0, onOverlayAction;
 let fighters = [], pressedAt = null, lastTurn = 0, lastPhase = "";
-const renderModule = () => import("./busho-pvp-scene.mjs?v=2");
+const renderModule = () => import("./busho-pvp-scene.mjs?v=3");
 let sequence = 0;
 let inviteUrl = "";
 const MODE_NAMES = { match: "オンライン対戦", friend: "友達と対戦" };
@@ -42,8 +42,11 @@ function node(tag, text) {
 }
 
 function updateRoster() {
-  hero?.setPreview(chosen, ROSTER.find(fighter => fighter.id !== chosen.id));
-  $("fighter-current").textContent = chosen.name + " · " + STYLES[chosen.style].label + " · " + chosen.skill;
+  hero?.setPreview(chosen);
+  $("fighter-current").textContent = chosen.name;
+  $("fighter-style").textContent = STYLES[chosen.style].label;
+  $("fighter-skill").textContent = chosen.skill;
+  $("fighter-panel").style.setProperty("--armor", COLORS[chosen.color]);
   $("fighter-roster").replaceChildren(...[...ROSTER, ...(custom ? [custom] : [])].map(fighter => {
     const button = node("button");
     button.type = "button";
@@ -54,11 +57,16 @@ function updateRoster() {
       chosen = fighter;
       saveRaceStorage(storage + "fighter", chosen.id);
       updateRoster();
-      $("fighter-roster").querySelector('[aria-pressed="true"]').focus();
+      $("roster-dialog").close();
     });
     return button;
   }));
 }
+
+$("choose-fighter").onclick = () => {
+  $("roster-dialog").showModal();
+  $("fighter-roster").querySelector('[aria-pressed="true"]')?.focus();
+};
 
 for (const [id, label] of Object.entries(STYLES)) $("custom-style").add(new Option(label.label, id));
 for (const [id, label] of Object.entries(HELMETS)) $("custom-helmet").add(new Option(label, id));
@@ -98,7 +106,7 @@ $("custom-form").onsubmit = event => {
   updateRoster();
 };
 
-function updateName() { $("rename").textContent = name + " · 名前変更"; }
+function updateName() { $("profile-name").textContent = name; }
 $("rename").onclick = () => {
   $("player-name").value = name;
   $("name-error").textContent = "";
@@ -155,13 +163,17 @@ function goHome(message = "") {
 }
 
 function showOptions(target, scroll = true) {
-  for (const id of ["cpu-options", "friend-options"]) $(id).hidden = id !== target;
-  if (scroll) $(target).scrollIntoView({ block: "nearest" });
+  for (const mode of ["cpu", "friend"]) {
+    const options = $(mode + "-options");
+    options.hidden = options.id !== target;
+    $(mode + "-mode").setAttribute("aria-expanded", String(!options.hidden));
+  }
+  if (scroll && target) $(target).scrollIntoView({ block: "nearest" });
 }
 
 $("home-link").onclick = $("stop-online").onclick = () => goHome();
-$("cpu-mode").onclick = () => showOptions("cpu-options");
-$("friend-mode").onclick = () => showOptions("friend-options");
+$("cpu-mode").onclick = () => showOptions($("cpu-options").hidden ? "cpu-options" : null);
+$("friend-mode").onclick = () => showOptions($("friend-options").hidden ? "friend-options" : null);
 const inviteCode = new URL(location.href).searchParams.get("room");
 if (FRIEND_CODE.test(inviteCode ?? "")) {
   $("join-code").value = inviteCode;
@@ -237,6 +249,7 @@ function acceptState(next) {
     lastTurn = turn.number;
     pressedAt = null;
     $("timing-result").textContent = "";
+    delete $("timing-result").dataset.grade;
     if (online && !local) $("lobby-status").textContent = "対戦中";
   }
   const phaseChanged = state.phase !== lastPhase;
@@ -261,6 +274,7 @@ function acceptState(next) {
 function showImpact() {
   const { attacker, strike, damage, grades } = state.result;
   const grade = grades[playerSide];
+  $("timing-result").dataset.grade = grade;
   $("timing-result").textContent = GRADES[grade] + (pressedAt === null ? " · 入力なし" : "");
   const defender = 1 - attacker;
   $("impact-word").textContent = grades[attacker] === 0 ? "空振り" : grades[defender] === 2 ? "見切り" : strike === "heavy" ? fighters[attacker].skill : "斬撃";
@@ -486,7 +500,7 @@ function paintTiming(now) {
   const able = phase === "turn" && !prep && now < turn.endAt && pressedAt === null;
   const action = $("timing-action");
   const label = attacking ? "攻撃" : "防御";
-  if (action.firstChild?.textContent !== label + " ") action.firstChild.textContent = label + " ";
+  if ($("timing-action-label").textContent !== label) $("timing-action-label").textContent = label;
   action.disabled = !able;
   $("strike-picker").hidden = !attacking || phase === "finished";
   for (const button of $("strike-picker").children) button.disabled = !prep || now < turn.readyAt;
@@ -519,7 +533,8 @@ function frame() {
 requestAnimationFrame(frame);
 const showHero = () => renderModule().then(module => {
   hero = module.createBushoScene($("hero-canvas"), { hero: true });
-  hero.setPreview(chosen, ROSTER.find(fighter => fighter.id !== chosen.id));
+  hero.setPreview(chosen);
+  $("fighter-panel").classList.add("has-portrait");
 }).catch(() => {});
 if (window.requestIdleCallback) window.requestIdleCallback(showHero);
 else setTimeout(showHero, 200);

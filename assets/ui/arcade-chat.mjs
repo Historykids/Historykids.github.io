@@ -1,4 +1,4 @@
-import { arcadeChatText, CHAT_COOLDOWN, CHAT_GROUPS, CHAT_LIMIT } from "./arcade-chat-rules.mjs?v=2";
+import { arcadeChatText, CHAT_COOLDOWN, CHAT_GROUPS, CHAT_LIMIT } from "./arcade-chat-rules.mjs?v=3";
 
 export function arcadeSocket(path, params = {}) {
   const endpoint = window.HKRankingConfig?.endpoint;
@@ -16,18 +16,20 @@ function element(tag, text, className) {
   return node;
 }
 
-export function createArcadeChat(root, { game, title, send }) {
+export function createArcadeChat(root, { game, title, send, loadEarlier }) {
   const heading = element("h2", title);
   const status = element("p", "接続中…", "arcade-chat-status");
   status.setAttribute("role", "status");
   const feed = element("ol", "", "arcade-chat-feed");
   feed.setAttribute("role", "log");
   feed.setAttribute("aria-label", title + "のメッセージ");
+  feed.tabIndex = 0;
   const empty = element("li", "最初のメッセージを送ろう。", "arcade-chat-empty");
+  const earlier = loadEarlier && element("button", "", "arcade-chat-earlier");
   const groups = element("div", "", "arcade-chat-groups");
   const choices = element("div", "", "arcade-chat-choices");
   let group = 0, open = false, available = false, busy = false, cooling = 0;
-  let messages = [];
+  let before = null, loadingEarlier = false, browsingHistory = false;
   const tabs = CHAT_GROUPS[game].map(([label], index) => {
     const tab = element("button", label);
     tab.type = "button";
@@ -50,6 +52,19 @@ export function createArcadeChat(root, { game, title, send }) {
 
   function updateDisabled() {
     for (const button of choices.children) button.disabled = !available || busy;
+    if (!earlier) return;
+    earlier.hidden = before === null;
+    earlier.disabled = !available || loadingEarlier;
+    earlier.textContent = loadingEarlier ? "読み込み中…" : "以前のメッセージを表示";
+  }
+
+  if (earlier) {
+    earlier.type = "button";
+    earlier.addEventListener("click", () => {
+      if (!available || before === null || loadingEarlier || !loadEarlier(before)) return;
+      loadingEarlier = true;
+      updateDisabled();
+    });
   }
 
   function updateChoices() {
@@ -72,49 +87,77 @@ export function createArcadeChat(root, { game, title, send }) {
     updateDisabled();
   }
 
-  function renderFeed() {
-    const atBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 32;
-    feed.replaceChildren(...messages.map(({ name, text }) => {
-      const row = element("li");
-      row.append(element("b", name), element("span", text));
-      return row;
-    }));
-    if (!messages.length) feed.append(empty);
-    if (atBottom) feed.scrollTop = feed.scrollHeight;
+  function messageRow({ id, name, text }) {
+    const row = element("li");
+    if (Number.isSafeInteger(id) && id > 0) row.dataset.messageId = id;
+    row.append(element("b", name), element("span", text));
+    return row;
+  }
+
+  function messageRows(entries) {
+    return entries.filter(entry => loadEarlier ? typeof entry?.text === "string" && entry.text.length > 0
+      : arcadeChatText(game, entry?.text)).slice(-CHAT_LIMIT).map(messageRow);
+  }
+
+  function updateCursor(cursor) {
+    before = Number.isSafeInteger(cursor) && cursor > 0 ? cursor : null;
+    updateDisabled();
   }
 
   root.classList.add("arcade-chat");
   root.replaceChildren(heading, status, feed, toggle, groups, choices);
+  if (earlier) feed.before(earlier);
   groups.hidden = choices.hidden = true;
   updateChoices();
-  renderFeed();
+  feed.append(empty);
   return {
     setStatus(label, connected = false) {
       if (status.textContent !== label) status.textContent = label;
       available = connected;
       updateDisabled();
     },
-    history(entries) {
-      messages = entries.filter(entry => arcadeChatText(game, entry?.text)).slice(-CHAT_LIMIT);
-      renderFeed();
+    history(entries, cursor) {
+      loadingEarlier = browsingHistory = false;
+      const rows = messageRows(entries);
+      feed.replaceChildren(...(rows.length ? rows : [empty]));
+      feed.scrollTop = feed.scrollHeight;
+      updateCursor(cursor);
+    },
+    earlier(entries, cursor) {
+      if (!loadingEarlier) return;
+      const focused = document.activeElement === earlier;
+      loadingEarlier = false;
+      browsingHistory = true;
+      feed.prepend(...messageRows(entries));
+      updateCursor(cursor);
+      if (focused && earlier.hidden) feed.focus({ preventScroll: true });
+      feed.scrollTop = 0;
     },
     receive(entry) {
       if (!arcadeChatText(game, entry?.text)) return;
-      messages = [...messages, entry].slice(-CHAT_LIMIT);
-      renderFeed();
+      const atBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 32;
+      empty.remove();
+      feed.append(messageRow(entry));
+      if (!browsingHistory && !loadingEarlier && feed.childElementCount > CHAT_LIMIT) {
+        feed.firstElementChild.remove();
+        if (earlier) updateCursor(Number(feed.firstElementChild.dataset.messageId));
+      }
+      if (atBottom) feed.scrollTop = feed.scrollHeight;
     }
   };
 }
 
 export function connectHomeChat(root, game, getName) {
   let socket, currentName, retry, heartbeat, attempts = 0;
+  function send(message) {
+    if (socket?.readyState !== WebSocket.OPEN) return false;
+    socket.send(JSON.stringify(message));
+    return true;
+  }
   const panel = createArcadeChat(root, {
     game, title: "ホームチャット",
-    send(text) {
-      if (socket?.readyState !== WebSocket.OPEN) return false;
-      socket.send(JSON.stringify({ type: "chat", text }));
-      return true;
-    }
+    send: text => send({ type: "chat", text }),
+    loadEarlier: before => send({ type: "history-before", before })
   });
 
   function disconnect() {
@@ -150,8 +193,10 @@ export function connectHomeChat(root, game, getName) {
       const message = JSON.parse(data);
       if (message.type === "history") {
         attempts = 0;
-        panel.history(message.entries);
-        panel.setStatus("定型文・絵文字で話せるよ。", true);
+        panel.history(message.entries, message.before);
+        panel.setStatus("定型文・絵文字で話せるよ。送ったメッセージは履歴に残るよ。", true);
+      } else if (message.type === "history-page") {
+        panel.earlier(message.entries, message.before);
       } else if (message.type === "chat") panel.receive(message.entry);
     });
     connection.addEventListener("close", () => {

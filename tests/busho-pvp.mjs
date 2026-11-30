@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { arcadeChatText, CHAT_GROUPS } from "../assets/ui/arcade-chat-rules.mjs";
+import { arcadeChatText, CHAT_GROUPS, CHAT_LIMIT } from "../assets/ui/arcade-chat-rules.mjs";
 import {
   BATTLE_PROTOCOL, MAX_TURNS, WINDOW_MS, advanceBattle, battleSnapshot, chooseStrike,
   cpuTurn, createBattle, hitAccuracy, hitWindows, ratingDelta, submitTap, survivalDifficulty
@@ -174,11 +174,12 @@ assert(CHAT_GROUPS.touge.at(-1)[1].length > 30);
 assert.equal(arcadeChatText("touge", "ナイスドリフト！"), "ナイスドリフト！");
 assert.equal(arcadeChatText("busho", "ナイスドリフト！"), "");
 const db = new DatabaseSync(":memory:");
-const home = new ArcadeHomeChat({ storage: { sql: { exec(query, ...args) {
+const chatStorage = { storage: { sql: { exec(query, ...args) {
   const prepared = db.prepare(query);
-  if (query.startsWith("SELECT")) return { toArray: () => prepared.all(...args) };
+  if (query.startsWith("SELECT") || query.includes(" RETURNING ")) return { toArray: () => prepared.all(...args) };
   prepared.run(...args);
-} } } });
+} } } };
+const home = new ArcadeHomeChat(chatStorage);
 let now = 10000;
 home.clock = () => now;
 const alpha = new TestSocket(), beta = new TestSocket();
@@ -199,6 +200,35 @@ const gamma = new TestSocket();
 home.attach(gamma, { game: "touge" });
 gamma.receive("join", { name: "C" });
 assert.equal(gamma.last("history").entries.length, 2);
+assert.equal(gamma.last("history").before, null);
+
+now += 31 * 60 * 1000;
+for (let i = 0; i < CHAT_LIMIT * 2 + 5; i++) {
+  alpha.receive("chat", { text: "🏁" });
+  now += 1600;
+}
+const restartedHome = new ArcadeHomeChat(chatStorage);
+restartedHome.clock = () => now;
+const reopened = new TestSocket();
+restartedHome.attach(reopened, { game: "touge" });
+reopened.receive("join", { name: "履歴の確認" });
+const recent = reopened.last("history");
+assert.equal(recent.entries.length, CHAT_LIMIT);
+assert.equal(recent.before, recent.entries[0].id);
+reopened.receive("history-before", { before: -1 });
+assert.equal(reopened.last("history-page"), undefined);
+
+reopened.receive("chat", { text: "いい勝負！" });
+assert(reopened.last("chat").entry.id > recent.entries.at(-1).id);
+reopened.receive("history-before", { before: recent.before });
+const older = reopened.last("history-page");
+assert.equal(older.entries.length, CHAT_LIMIT);
+assert.equal(older.entries.at(-1).id + 1, recent.entries[0].id);
+reopened.receive("history-before", { before: older.before });
+const oldest = reopened.last("history-page");
+assert.equal(oldest.entries.length, 7);
+assert.equal(oldest.before, null);
+assert.deepEqual(oldest.entries.slice(0, 2).map(({ text }) => text), ["🏁", "こんにちは！"]);
 db.close();
 
 function arena() { return new BushoPvp(null, { clock: () => now, autoRun: false }); }

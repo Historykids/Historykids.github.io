@@ -16,7 +16,6 @@ export const CHAT_GROUPS = {
 };
 export const CHAT_LIMIT = 30;
 export const CHAT_COOLDOWN = 1500;
-export const CHAT_HISTORY_MS = 30 * 60 * 1000;
 
 export function arcadeChatText(game, value) {
   return typeof value === "string" && CHAT_GROUPS[game]?.some(([, items]) => items.includes(value)) ? value : "";

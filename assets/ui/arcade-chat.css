@@ -28,5 +28,5 @@
   border-color: var(--chat-accent, #9ae9fb); color: var(--chat-accent, #9ae9fb);
 }
 .arcade-chat button:disabled { opacity: .55; cursor: default; }
-.arcade-chat .arcade-chat-toggle { justify-self: start; font-weight: 700; }
+.arcade-chat .arcade-chat-toggle, .arcade-chat .arcade-chat-earlier { justify-self: start; font-weight: 700; }
 .arcade-chat-choices[data-emoji="true"] button { font-size: 1.2rem; min-width: 40px; padding-inline: 4px; }

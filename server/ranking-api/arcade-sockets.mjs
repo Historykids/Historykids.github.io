@@ -1,6 +1,6 @@
 import { BushoRatings } from "./busho-ratings.mjs";
 import { ROSTER, validFighter } from "../../assets/ui/busho-pvp-fighters.mjs";
-import { arcadeChatText, CHAT_COOLDOWN, CHAT_HISTORY_MS, CHAT_LIMIT, playerName } from "../../assets/ui/arcade-chat-rules.mjs";
+import { arcadeChatText, CHAT_COOLDOWN, CHAT_LIMIT, playerName } from "../../assets/ui/arcade-chat-rules.mjs";
 import {
   BATTLE_PROTOCOL, FRIEND_CODE, RUN_TOKEN, advanceBattle, battleSnapshot, chooseStrike,
   cpuTurn, createBattle, finishBattle, submitTap, survivalDifficulty
@@ -133,19 +133,33 @@ export class ArcadeHomeChat extends SocketGroup {
     });
   }
 
+  historyPage(before) {
+    const entries = before === undefined
+      ? this.sql.exec("SELECT id, name, text, time FROM home_chat ORDER BY id DESC LIMIT ?", CHAT_LIMIT + 1).toArray()
+      : this.sql.exec("SELECT id, name, text, time FROM home_chat WHERE id < ? ORDER BY id DESC LIMIT ?", before, CHAT_LIMIT + 1).toArray();
+    const next = entries.length > CHAT_LIMIT ? entries[CHAT_LIMIT - 1].id : null;
+    return { entries: entries.slice(0, CHAT_LIMIT).reverse(), before: next };
+  }
+
   message(peer, message, now) {
     if (!peer.name) {
       peer.name = message.type === "join" && playerName(message.name);
       if (!peer.name) return this.reject(peer, "invalid-name");
-      const entries = this.sql.exec("SELECT name, text, time FROM home_chat WHERE time > ? ORDER BY id", now - CHAT_HISTORY_MS).toArray();
-      this.send(peer, { type: "history", entries });
+      this.send(peer, { type: "history", ...this.historyPage() });
+      return;
+    }
+    if (message.type === "history-before") {
+      const { before } = message;
+      if (Number.isSafeInteger(before) && before > 0) {
+        this.send(peer, { type: "history-page", ...this.historyPage(before) });
+      }
       return;
     }
     if (message.type !== "chat") return;
     const entry = this.chatEntry(peer, message.text, peer.game, now);
     if (!entry) return;
-    this.sql.exec("INSERT INTO home_chat (name, text, time) VALUES (?, ?, ?)", entry.name, entry.text, entry.time);
-    this.sql.exec("DELETE FROM home_chat WHERE time <= ? OR id NOT IN (SELECT id FROM home_chat ORDER BY id DESC LIMIT ?)", now - CHAT_HISTORY_MS, CHAT_LIMIT);
+    const [{ id }] = this.sql.exec("INSERT INTO home_chat (name, text, time) VALUES (?, ?, ?) RETURNING id", entry.name, entry.text, entry.time).toArray();
+    entry.id = id;
     for (const member of this.peers) if (member.name) this.send(member, { type: "chat", entry });
   }
 

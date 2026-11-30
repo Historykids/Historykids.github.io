@@ -1,5 +1,5 @@
 import { openRush } from "./sengoku-rush.mjs?v=6";
-import { arcadeSocket, connectHomeChat, createArcadeChat } from "./arcade-chat.mjs?v=3";
+import { arcadeSocket, connectHomeChat, createArcadeChat } from "./arcade-chat.mjs?v=4";
 import { playerName } from "./arcade-chat-rules.mjs?v=2";
 import {
   BATTLE_PROTOCOL, FRIEND_CODE, GRADES, MAX_TURNS, RUN_TOKEN, STRIKES, WINDOW_MS,

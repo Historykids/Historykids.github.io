@@ -17,6 +17,10 @@
 }
 .arcade-chat-feed li { display: flex; flex-wrap: wrap; gap: 2px 10px; padding: 4px 0; overflow-wrap: anywhere; font-size: .88rem; }
 .arcade-chat-feed b { color: var(--chat-accent, #9ae9fb); }
+.arcade-chat-time {
+  align-self: center; margin-inline-start: auto; white-space: nowrap;
+  font-size: .75rem; font-variant-numeric: tabular-nums; opacity: .82;
+}
 .arcade-chat-empty { opacity: .75; }
 .arcade-chat-groups, .arcade-chat-choices { display: flex; flex-wrap: wrap; gap: 6px; }
 .arcade-chat [hidden] { display: none !important; }

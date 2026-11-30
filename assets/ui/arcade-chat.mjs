@@ -1,5 +1,10 @@
 import { arcadeChatText, CHAT_COOLDOWN, CHAT_GROUPS, CHAT_LIMIT } from "./arcade-chat-rules.mjs?v=3";
 
+const homeChatTime = new Intl.DateTimeFormat("ja-JP", {
+  timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit",
+  hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+});
+
 export function arcadeSocket(path, params = {}) {
   const endpoint = window.HKRankingConfig?.endpoint;
   if (!endpoint) throw new Error("接続先を確認できませんでした。");
@@ -16,7 +21,7 @@ function element(tag, text, className) {
   return node;
 }
 
-export function createArcadeChat(root, { game, title, send, loadEarlier }) {
+export function createArcadeChat(root, { game, title, send, loadEarlier, showTime = false }) {
   const heading = element("h2", title);
   const status = element("p", "接続中…", "arcade-chat-status");
   status.setAttribute("role", "status");
@@ -87,10 +92,19 @@ export function createArcadeChat(root, { game, title, send, loadEarlier }) {
     updateDisabled();
   }
 
-  function messageRow({ id, name, text }) {
+  function messageRow({ id, name, text, time }) {
     const row = element("li");
     if (Number.isSafeInteger(id) && id > 0) row.dataset.messageId = id;
     row.append(element("b", name), element("span", text));
+    if (showTime && Number.isFinite(time)) {
+      const sentAt = new Date(time);
+      if (Number.isFinite(sentAt.getTime())) {
+        const stamp = element("time", homeChatTime.format(sentAt), "arcade-chat-time");
+        stamp.dateTime = sentAt.toISOString();
+        stamp.title = "日本時間";
+        row.append(stamp);
+      }
+    }
     return row;
   }
 
@@ -155,7 +169,7 @@ export function connectHomeChat(root, game, getName) {
     return true;
   }
   const panel = createArcadeChat(root, {
-    game, title: "ホームチャット",
+    game, title: "ホームチャット", showTime: true,
     send: text => send({ type: "chat", text }),
     loadEarlier: before => send({ type: "history-before", before })
   });

@@ -1,4 +1,4 @@
-import { connectHomeChat } from "./arcade-chat.mjs?v=3";
+import { connectHomeChat } from "./arcade-chat.mjs?v=4";
 import { getTrack } from "./touge-racing-tracks.mjs?v=29";
 import { createRacer, ROOM_CODE } from "./touge-racing-rules.mjs?v=29";
 import { raceName, safeRacePage, saveRaceName, suggestedName } from "./touge-racing-profile.mjs?v=6";

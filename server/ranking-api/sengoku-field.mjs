@@ -3,6 +3,8 @@ import {
 } from "../../assets/ui/sengoku-field-rules.mjs";
 import { STAGES } from "../../assets/ui/sengoku-field-stages.mjs";
 import { playerName } from "../../assets/ui/arcade-chat-rules.mjs";
+import { RUN_TOKEN } from "../../assets/ui/busho-pvp-rules.mjs";
+import { FieldRatings } from "./sengoku-field-ratings.mjs";
 
 const ORIGIN = "https://historykids.github.io";
 export const FIELD_WAIT = 22000;
@@ -18,8 +20,9 @@ export async function fieldRequest(request, env, reply) {
   if (path === "/play/field/status" && request.method === "GET") {
     return reply({ protocol: FIELD_PROTOCOL, available: Boolean(env.SENGOKU_FIELD), capacity: MAX_FIGHTERS, roomCapacity: ROOM_LIMIT });
   }
-  if (path !== "/play/field/match") return reply({ error: "not-found" }, 404);
-  if (request.method !== "GET" || request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+  const board = path === "/play/field/ratings";
+  if (path !== "/play/field/match" && !board) return reply({ error: "not-found" }, 404);
+  if (request.method !== "GET" || (!board && request.headers.get("Upgrade")?.toLowerCase() !== "websocket")) {
     return reply({ error: "websocket-required" }, 426);
   }
   if (!env.SENGOKU_FIELD) return reply({ error: "unavailable" }, 503);
@@ -27,17 +30,20 @@ export async function fieldRequest(request, env, reply) {
     key: "field:" + (request.headers.get("CF-Connecting-IP") || "anonymous")
   })).success) return reply({ error: "rate-limited" }, 429);
   const world = env.SENGOKU_FIELD;
-  return world.get(world.idFromName("matchmaking")).fetch(request);
+  const result = await world.get(world.idFromName("matchmaking")).fetch(request);
+  return board ? reply(await result.json(), result.status) : result;
 }
 
 export class SengokuField {
-  constructor(_state, { clock = Date.now, automatic = true } = {}) {
+  constructor(state, { clock = Date.now, automatic = true } = {}) {
     this.clock = clock;
     this.automatic = automatic;
     this.peers = new Set();
     this.waiting = [];
     this.matches = new Set();
     this.rooms = new Map();
+    this.ratingTokens = new Set();
+    this.sql = state?.storage.sql;
     this.nextId = 0;
     this.nextRoom = 0;
     this.waitUntil = 0;
@@ -46,6 +52,12 @@ export class SengokuField {
 
   fetch(request) {
     if (request.headers.get("Origin") !== ORIGIN) return new Response(null, { status: 403 });
+    if (request.method === "GET" && new URL(request.url).pathname === "/play/field/ratings") {
+      const authorization = request.headers.get("Authorization");
+      const token = authorization?.match(/^Bearer ([0-9a-f]{32})$/)?.[1];
+      if (authorization && !token) return Response.json({ error: "invalid-player" }, { status: 400 });
+      return Response.json(this.ratingBoard().board(token));
+    }
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return new Response(null, { status: 426 });
     if (this.peers.size >= MAX_CONNECTIONS) return new Response(null, { status: 503 });
     const [client, server] = Object.values(new WebSocketPair());
@@ -75,8 +87,13 @@ export class SengokuField {
     this.send(peer, { type: "room-error", reason });
   }
 
+  ratingBoard() {
+    return this.ratingStore ??= new FieldRatings(this.sql);
+  }
+
   detach(peer) {
     if (!this.peers.delete(peer)) return;
+    if (peer.ratingToken && !peer.match) this.ratingTokens.delete(peer.ratingToken);
     this.waiting = this.waiting.filter(entry => entry !== peer);
     if (!this.waiting.length) this.waitUntil = 0;
     this.leaveRoom(peer, false);
@@ -93,10 +110,13 @@ export class SengokuField {
   leaveMatch(peer) {
     const match = peer.match;
     if (!match) return;
+    if (match.field.time < 0) match.rated = match.rated.filter(player => player !== peer);
     leaveField(match.field, peer.id);
     match.peers = match.peers.filter(entry => entry !== peer);
     peer.match = peer.fighter = null;
+    if (peer.ratingToken && !match.rated.includes(peer)) this.ratingTokens.delete(peer.ratingToken);
     if (!match.peers.length) {
+      for (const player of match.rated) this.ratingTokens.delete(player.ratingToken);
       this.matches.delete(match);
       if (match.room) match.room.match = null;
     }
@@ -189,6 +209,13 @@ export class SengokuField {
       peer.name = name;
       peer.mode = message.mode === "rooms" ? "rooms" : "queue";
       if (peer.mode === "rooms") { this.sendDirectory(); return; }
+      if (typeof message.token !== "string" || !RUN_TOKEN.test(message.token) || this.ratingTokens.has(message.token)) {
+        this.send(peer, { type: "error", code: "ranked-player" });
+        return this.detach(peer);
+      }
+      peer.ratingToken = message.token;
+      peer.rating = this.ratingBoard().player(peer.ratingToken).rating;
+      this.ratingTokens.add(peer.ratingToken);
       this.waiting.push(peer);
       this.waitUntil ||= now + FIELD_WAIT;
       this.queueState = "";
@@ -209,7 +236,7 @@ export class SengokuField {
   startMatch(peers, now, room = null) {
     const field = createField(peers.map(({ id, name }) => ({ id, name, bot: false })), Math.random,
       room ? { stage: room.stage, mode: room.mode, fill: false } : undefined);
-    const match = { field, peers, last: now, phase: 0, room, loot: "", eventSerial: 0 };
+    const match = { field, peers, rated: room ? [] : [...peers], last: now, phase: 0, room, loot: "", eventSerial: 0 };
     this.matches.add(match);
     if (room) room.match = match;
     const state = fieldSnapshot(field);
@@ -226,18 +253,18 @@ export class SengokuField {
 
   tick(now = this.clock()) {
     for (const peer of this.peers) if (now - peer.seen > IDLE) this.detach(peer);
-    if (this.waiting.length && (this.waiting.length === MAX_FIGHTERS || now >= this.waitUntil)) {
+    if (this.waiting.length >= 2 && (this.waiting.length === MAX_FIGHTERS || now >= this.waitUntil)) {
       const ready = this.waiting.splice(0, MAX_FIGHTERS);
       this.waitUntil = this.waiting.length ? now + FIELD_WAIT : 0;
       this.queueState = "";
       this.startMatch(ready, now);
     }
     if (this.waiting.length) {
-      const seconds = Math.ceil(Math.max(0, this.waitUntil - now) / 1000);
+      const seconds = this.waiting.length < 2 ? null : Math.ceil(Math.max(0, this.waitUntil - now) / 1000);
       const queueState = this.waiting.length + ":" + seconds;
       if (queueState !== this.queueState) {
         this.queueState = queueState;
-        for (const peer of [...this.waiting]) this.send(peer, { type: "queue", count: this.waiting.length, seconds });
+        for (const peer of [...this.waiting]) this.send(peer, { type: "queue", count: this.waiting.length, seconds, rating: peer.rating });
       }
     }
     for (const match of this.matches) {
@@ -263,10 +290,17 @@ export class SengokuField {
       const snapshot = fieldSnapshot(match.field, loot !== match.loot, match.eventSerial);
       match.loot = loot;
       match.eventSerial = match.field.serial;
-      for (const peer of [...match.peers]) this.send(peer, { type: "state", state: snapshot });
+      let results;
+      const peers = [...match.peers];
       if (match.field.ended) {
+        if (match.rated.length >= 2) results = this.ratingBoard().record(match.rated, match.field, now);
         this.matches.delete(match);
-        for (const peer of match.peers) peer.match = peer.fighter = null;
+        for (const peer of peers) peer.match = peer.fighter = null;
+        for (const peer of match.rated) this.ratingTokens.delete(peer.ratingToken);
+      }
+      for (const peer of peers) this.send(peer, { type: "state", state: snapshot,
+        ...(match.field.ended && !match.room ? { rating: results?.get(peer.id) ?? null } : {}) });
+      if (match.field.ended) {
         if (match.room) {
           match.room.match = null;
           this.publishRoom(match.room);

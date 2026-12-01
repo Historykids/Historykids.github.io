@@ -1,11 +1,11 @@
 import { arcadeSocket } from "./arcade-chat.mjs?v=4";
 import { playerName } from "./arcade-chat-rules.mjs?v=3";
-import { raceName, readRaceStorage } from "./touge-racing-profile.mjs?v=6";
+import { raceName, readRaceStorage, saveRaceStorage } from "./touge-racing-profile.mjs?v=6";
 import {
   FIELD_PROTOCOL, INVENTORY_SIZE, MAX_FIGHTERS, ROOM_LIMIT, MODES, STEP, SUPPLIES, WEAPONS,
   activeWeapon, advanceField, canTake, cleanInput, createField, fieldSnapshot, interpolateView, moveFighter, nearestLoot, reserveAmmo, safeZone
-} from "./sengoku-field-rules.mjs?v=6";
-import { DEFAULT_STAGE, STAGES, riverX } from "./sengoku-field-stages.mjs?v=1";
+} from "./sengoku-field-rules.mjs?v=7";
+import { DEFAULT_STAGE, STAGES, riverX } from "./sengoku-field-stages.mjs?v=2";
 
 const el = id => document.getElementById(id);
 const canvas = el("battlefield");
@@ -27,7 +27,9 @@ let connected = false, heldFire = false, heldAim = false, touchAim = false, touc
 let lockedAt = 0;
 let hitUntil = 0, damageUntil = 0, nextFootstep = 0, audible = true, audio, noise;
 let notices = [], lootMark = "", lastHud = -1, onlineDeadline = 0;
-let spectatorId, viewTime, history = [], bannerUntil = 0;
+let spectatorId, viewOwner, viewTime, history = [], bannerUntil = 0;
+let fieldRatingToken;
+let ratingRequest = 0;
 
 const own = () => snapshot?.fighters.find(peer => peer.id === myId);
 const currentStage = () => STAGES[snapshot?.stage ?? DEFAULT_STAGE];
@@ -173,7 +175,7 @@ function event(entry) {
   }
 }
 
-function receive(state, starting = false) {
+function receive(state, starting = false, rating) {
   const old = own();
   const previousTime = snapshot?.time ?? state.time;
   snapshot = { ...state, loot: state.loot ?? snapshot?.loot ?? [] };
@@ -227,7 +229,7 @@ function receive(state, starting = false) {
     resetControls();
     const standings = matchStandings(state);
     showOverlay("result", title, result, local ? "もう一戦" : room ? "ルームに戻る" : "再マッチング",
-      { kind: resultKind, place: standings.find(peer => peer.id === myId)?.place, kills: me.kills, standings });
+      { kind: resultKind, place: standings.find(peer => peer.id === myId)?.place, kills: me.kills, standings, rating });
     cue(resultKind);
     if (document.pointerLockElement) document.exitPointerLock?.();
   }
@@ -314,6 +316,11 @@ function showOverlay(type, title, copy, action, result) {
   panel.querySelector(".result-mark").hidden = !result;
   el("result-stats").hidden = !result;
   el("result-ranking").hidden = !result;
+  const rating = result?.rating;
+  el("result-rating").hidden = rating === undefined;
+  el("result-rating").textContent = rating === undefined ? "" : rating
+    ? "レート " + rating.previous + " → " + rating.rating + "（" + (rating.change > 0 ? "+" : "") + rating.change + "）"
+    : "レート変動なし";
   if (result) {
     el("result-place").textContent = result.place ? result.place + "位" : "—";
     el("result-kills").textContent = result.kills;
@@ -349,7 +356,7 @@ function enterBattle(id, state) {
   serial = 0;
   lootMark = "";
   notices = [];
-  spectatorId = viewTime = null;
+  spectatorId = viewOwner = viewTime = null;
   survivalPlaces.clear();
   history = [];
   bannerUntil = 0;
@@ -383,6 +390,46 @@ function practice() {
   lock();
 }
 
+function ratingToken() {
+  const key = "historykids.sengokuField.ratingToken";
+  const stored = readRaceStorage(key);
+  if (/^[0-9a-f]{32}$/.test(stored ?? "")) return stored;
+  fieldRatingToken ??= crypto.randomUUID().replaceAll("-", "");
+  saveRaceStorage(key, fieldRatingToken);
+  return fieldRatingToken;
+}
+
+async function openRatingBoard() {
+  const request = ++ratingRequest;
+  const board = el("field-ratings");
+  const list = el("field-rating-entries");
+  const caption = el("field-rating-status");
+  const personal = el("field-rating-personal");
+  list.replaceChildren();
+  personal.hidden = true;
+  caption.textContent = "ランキングを読み込み中…";
+  board.showModal();
+  try {
+    const url = new URL("/play/field/ratings", window.HKRankingConfig.endpoint);
+    const response = await fetch(url, { headers: { Authorization: "Bearer " + ratingToken() }, cache: "no-store",
+      signal: AbortSignal.timeout(12000) });
+    if (!response.ok) throw Error("rating leaderboard");
+    const { entries, me } = await response.json();
+    if (request !== ratingRequest || !board.open) return;
+    list.replaceChildren(...entries.map((entry, index) => {
+      const row = node("li"), details = node("div");
+      details.append(node("span", entry.name), node("small", entry.games + "戦 " + entry.wins + "勝"));
+      row.append(node("b", (index + 1) + "位"), details, node("strong", "R " + entry.rating));
+      return row;
+    }));
+    personal.textContent = "自分のレート " + me.rating + " ／ " + (me.place ? me.place + "位" : "まだ対戦記録なし");
+    personal.hidden = false;
+    caption.textContent = entries.length ? "レート上位50名" : "まだ対戦記録がありません。";
+  } catch {
+    if (request === ratingRequest) caption.textContent = "ランキングを読み込めませんでした。";
+  }
+}
+
 function join(mode = "queue") {
   enableAudio();
   disconnect();
@@ -400,18 +447,21 @@ function join(mode = "queue") {
     const message = JSON.parse(data);
     if (message.type === "hello") {
       if (message.protocol !== FIELD_PROTOCOL) return returnToLobby("ページを読み直してから出陣してね。");
-      send({ type: "join", protocol: FIELD_PROTOCOL, name: alias(), mode });
+      send({ type: "join", protocol: FIELD_PROTOCOL, name: alias(), mode, ...(mode === "queue" ? { token: ratingToken() } : {}) });
       heartbeat = setInterval(() => send({ type: "ping" }), 12000);
     } else if (message.type === "queue") {
       connecting = false;
-      setQueue("対戦相手を探しています", message.count + " / 4人　残り " + message.seconds + "秒");
+      const wait = message.seconds === null ? "あと1人で対戦可能" : "残り " + message.seconds + "秒";
+      setQueue("対戦相手を探しています", message.count + " / 4人　" + wait + " ／ R " + message.rating);
     } else if (message.type === "start") {
       connected = true;
       connecting = false;
       enterBattle(message.id, message.state);
       if (!touchDevice) showOverlay("start", "出陣", "クリックで視点操作を開始。待機中も試合は進むよ。", "戦場に入る");
     } else if (message.type === "state" && connected) {
-      receive(message.state);
+      receive(message.state, false, message.rating);
+    } else if (message.type === "error" && message.code === "ranked-player") {
+      returnToLobby("このブラウザーのレート対戦が進行中です。終了後にもう一度試してね。");
     } else if (mode === "rooms") {
       receiveRoom(message);
     }
@@ -657,6 +707,8 @@ el("leave").onclick = () => returnToLobby();
 el("practice").onclick = practice;
 el("queue").onclick = () => join();
 el("cancel-queue").onclick = () => returnToLobby();
+el("show-field-ratings").onclick = openRatingBoard;
+el("close-field-ratings").onclick = () => el("field-ratings").close();
 el("open-guide").onclick = () => el("guide").showModal();
 el("close-guide").onclick = () => el("guide").close();
 el("open-create").onclick = () => openRooms("create");
@@ -789,15 +841,21 @@ function spectate(dt) {
   const active = snapshot.fighters.find(peer => peer.alive && peer.id === spectatorId) ?? snapshot.fighters.find(peer => peer.alive);
   if (!active) return null;
   spectatorId = active.id;
-  const target = snapshot.time - (local ? .10 : .19);
-  if (viewTime == null || Math.abs(target - viewTime) > .55) viewTime = target;
-  else viewTime += dt * Math.max(.42, Math.min(1.45, 1 + (target - viewTime) * 3));
+  const target = Math.max(history[0].time, snapshot.time - (local ? .12 : .24));
+  if (viewOwner !== active.id || viewTime == null || target - viewTime > .55) {
+    viewTime = target;
+    viewOwner = active.id;
+  } else {
+    const speed = Math.max(.25, Math.min(1.5, 1 + (target - viewTime) * 6));
+    viewTime = Math.min(snapshot.time, viewTime + dt * speed);
+  }
   const after = history.findIndex(sample => sample.time >= viewTime);
   if (after <= 0) return (after === 0 ? history[0] : history.at(-1))?.fighters.find(peer => peer.id === active.id && peer.alive) ?? active;
   const lower = history[after - 1], higher = history[after];
   const from = lower.fighters.find(peer => peer.id === active.id && peer.alive);
   const to = higher.fighters.find(peer => peer.id === active.id && peer.alive);
-  return from && to ? interpolateView(from, to, (viewTime - lower.time) / (higher.time - lower.time)) : active;
+  if (!from || !to || higher.time <= lower.time) return to ?? from ?? active;
+  return interpolateView(from, to, (viewTime - lower.time) / (higher.time - lower.time));
 }
 
 let previous = performance.now();
@@ -866,7 +924,7 @@ function frame(now) {
 
 buildArsenal();
 try {
-  const module = await import("./sengoku-field-scene.mjs?v=7");
+  const module = await import("./sengoku-field-scene.mjs?v=8");
   scene = module.createFieldScene(canvas);
   scene.draw({ elapsed: 0, dt: 0, input: empty });
   showMessage();

@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
 import {
   FIELD_PROTOCOL, MAX_FIGHTERS, ROOM_LIMIT, INVENTORY_SIZE, STEP, WEAPONS, createField, cleanInput,
   advanceField, fieldSnapshot, interpolateView, leaveField, moveFighter, reserveAmmo, safeZone
 } from "../assets/ui/sengoku-field-rules.mjs";
-import { STAGES } from "../assets/ui/sengoku-field-stages.mjs";
+import { STAGES, riverX } from "../assets/ui/sengoku-field-stages.mjs";
 import { FIELD_WAIT, SengokuField, fieldRequest } from "../server/ranking-api/sengoku-field.mjs";
 
 const human = index => ({ id: "p" + index, name: "武将" + index, bot: false });
@@ -49,6 +50,14 @@ for (const stage of Object.keys(STAGES)) {
   assert.equal(new Set(fullRoom.fighters.map(position)).size, ROOM_LIMIT);
   assert(fullRoom.fighters.every(fighter => emptyBag(fighter) && nearGun(fighter, fullRoom.loot)));
   assert.deepEqual(STAGES[stage].spawns.map(point => point.join(",")), originalSpawns);
+  const shelters = STAGES[stage].props.filter(prop => prop.kind === "shelter");
+  assert.equal(shelters.length, 8);
+  const hut = shelters[0];
+  const scout = { ...early, x: hut.x, z: hut.z + hut.depth / 2 + 2 };
+  for (let i = 0; i < 25; i++) moveFighter(scout, cleanInput({ z: 1 }), STEP, STAGES[stage]);
+  assert(Math.abs(scout.x - hut.x) < .1 && scout.z < hut.z + 1 && scout.z > hut.z - hut.depth / 2,
+    "the shelter entrance is open and the back wall stops movement");
+  assert(shelters.every(prop => Math.abs(prop.x - riverX(prop.z, STAGES[stage])) > 15));
 }
 field.time = 1;
 Object.assign(shooter, { x: -23, z: 16 });
@@ -207,7 +216,14 @@ while (grenadeField.grenades.length) advanceField(grenadeField);
 assert.equal(behindWall.hp, 100, "the castle wall blocks blast damage");
 
 const cpuRound = createField([human(0)], fixed);
-for (let i = 0; i < 4500 && !cpuRound.ended; i++) advanceField(cpuRound);
+for (let i = 0; i < 4500 && !cpuRound.ended; i++) {
+  const before = cpuRound.fighters.map(peer => peer.yaw);
+  advanceField(cpuRound);
+  for (const [index, peer] of cpuRound.fighters.entries()) {
+    const delta = peer.yaw - before[index];
+    if (peer.bot) assert(Math.abs(Math.atan2(Math.sin(delta), Math.cos(delta))) <= 3.8 * STEP + 1e-8);
+  }
+}
 assert(cpuRound.ended);
 assert(cpuRound.events.some(event => event.type === "down"));
 assert.equal(new Set(fieldSnapshot(cpuRound).standings).size, MAX_FIGHTERS);
@@ -256,16 +272,26 @@ class Socket {
 }
 
 let now = 3000;
-const hub = new SengokuField(null, { clock: () => now, automatic: false });
+const db = new DatabaseSync(":memory:");
+const storage = { storage: { sql: { exec(query, ...args) {
+  const statement = db.prepare(query);
+  if (query.startsWith("SELECT")) return { toArray: () => statement.all(...args) };
+  statement.run(...args);
+} } } };
+const tokenFor = i => (i + 1).toString(16).padStart(32, "0");
+const hub = new SengokuField(storage, { clock: () => now, automatic: false });
 function connect(i, mode) {
   const socket = new Socket();
   const peer = hub.attach(socket);
   assert.equal(socket.last("hello").protocol, FIELD_PROTOCOL);
-  socket.emit({ type: "join", name: "隊員" + i, protocol: FIELD_PROTOCOL, mode });
+  socket.emit({ type: "join", name: "隊員" + i, protocol: FIELD_PROTOCOL, mode, token: tokenFor(i) });
   return { peer, socket };
 }
 const first = connect(0);
 assert.equal(first.socket.last("queue").count, 1);
+assert.equal(first.socket.last("queue").rating, 1500);
+assert.equal(first.socket.last("queue").seconds, null);
+assert.equal(connect(0).socket.last("error").code, "ranked-player");
 const group = [first, connect(1), connect(2), connect(3)];
 for (const { socket } of group) {
   assert.equal(socket.last("start").state.fighters.length, 4);
@@ -276,7 +302,9 @@ assert.equal(fifth.socket.last("queue").count, 1);
 assert.equal(fifth.socket.last("start"), undefined);
 now += FIELD_WAIT;
 hub.tick();
-assert.equal(fifth.socket.last("start").state.fighters.filter(fighter => fighter.bot).length, 3);
+assert.equal(fifth.socket.last("start"), undefined, "rated play requires a real opponent");
+const sixth = connect(5);
+assert.equal(fifth.socket.last("start").state.fighters.filter(fighter => fighter.bot).length, 2);
 assert(fifth.socket.last("start").state.fighters.every(emptyBag));
 assert.notEqual(fifth.peer.match, first.peer.match);
 first.socket.emit({ type: "input", actions: { z: 900, hp: 0, ammo: 999, fire: true } });
@@ -303,9 +331,35 @@ assert.equal(first.peer.fighter.slot, 1, "a new movement packet cannot discard a
 assert.equal(first.peer.fighter.input.trigger, false);
 first.socket.close();
 assert.equal(group[1].peer.match.field.fighters[0].alive, false);
-for (const { socket } of [...group, fifth]) socket.close();
+assert.equal(connect(0).socket.last("error").code, "ranked-player", "a player cannot start a second rated match before settlement");
+for (const [index, { peer }] of group.slice(1).entries()) peer.fighter.hp = 90 - index * 20;
+quickMatch.field.time = 218;
+now += STEP * 1000;
+hub.tick();
+assert.equal(group[1].socket.last("state").rating.change, 16);
+assert.equal(group[2].socket.last("state").rating.change, 5);
+assert.equal(group[3].socket.last("state").rating.change, -5);
+assert.equal(hub.ratingBoard().player(tokenFor(0)).rating, 1484);
+assert.equal(hub.ratingBoard().player(tokenFor(1)).wins, 1);
+assert.equal(hub.ratingBoard().player(tokenFor(4)).games, 0);
+for (const { socket } of [...group, fifth, sixth]) socket.close();
 assert.equal(hub.peers.size, 0);
 assert.equal(hub.matches.size, 0);
+assert.equal(hub.ratingTokens.size, 0);
+
+const persisted = new SengokuField(storage, { automatic: false });
+const boardURL = "https://worker.example/play/field/ratings";
+const board = await fieldRequest(new Request(boardURL, {
+  headers: { Origin: "https://historykids.github.io", Authorization: "Bearer " + tokenFor(0) }
+}), { SENGOKU_FIELD: { idFromName: name => name, get: () => persisted } },
+(body, status = 200) => Response.json(body, { status }));
+assert.deepEqual(await board.json(), {
+  entries: [
+    { name: "隊員1", rating: 1516, games: 1, wins: 1 }, { name: "隊員2", rating: 1505, games: 1, wins: 0 },
+    { name: "隊員3", rating: 1495, games: 1, wins: 0 }, { name: "隊員0", rating: 1484, games: 1, wins: 0 }
+  ],
+  me: { rating: 1484, games: 1, wins: 0, place: 4 }
+});
 
 const roomHost = connect(0, "rooms");
 roomHost.socket.emit({ type: "create-room", stage: "bamboo", mode: "skirmish", limit: 17 });
@@ -351,6 +405,7 @@ current.time = 150;
 now += STEP * 1000;
 hub.tick();
 assert.equal(roomHost.socket.last("state").state.standings.length, ROOM_LIMIT);
+assert.equal(roomHost.socket.last("state").rating, undefined);
 assert.deepEqual(roomHost.socket.last("state").state.standings, guests[0].socket.last("state").state.standings);
 assert.equal(roomHost.socket.last("room").room.active, false);
 roomHost.socket.emit({ type: "leave-room" });

@@ -1,7 +1,7 @@
 import * as THREE from "../vendor/three.module.js";
 import { mergeGeometries } from "../vendor/BufferGeometryUtils.js";
-import { WEAPONS } from "./sengoku-field-rules.mjs?v=6";
-import { DEFAULT_STAGE, STAGES, alongPath, groundHeight, riverX } from "./sengoku-field-stages.mjs?v=1";
+import { WEAPONS } from "./sengoku-field-rules.mjs?v=7";
+import { DEFAULT_STAGE, STAGES, alongPath, groundHeight, riverX } from "./sengoku-field-stages.mjs?v=2";
 
 const lowMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const palettes = [0xd8915a, 0x599884, 0xa56e8e, 0x719eae];
@@ -207,6 +207,16 @@ function buildings(world, stage) {
       box(g, stone, 0, .63, 0, w, 1.45, d);
       box(g, plaster, 0, h * .56, 0, w - .1, h * .72, d - .22);
       box(g, trim, 0, h, 0, w + .40, .24, d + .38);
+    } else if (kind === "shelter") {
+      const sideX = (w - .5) / 2, backZ = -(d - .5) / 2;
+      box(g, timber, 0, h / 2, backZ, w, h, .5);
+      for (const side of [-1, 1]) {
+        const x = side * sideX;
+        box(g, timber, x, h / 2, 0, .5, h, d);
+        for (const z of [backZ, 0, -backZ]) box(g, trim, x, h / 2, z, .7, h, .45, false);
+      }
+      box(g, painted, 0, h - .35, d / 2 - .18, w, .4, .33);
+      roof(g, 0, h, 0, w + 1.2, d + 1.4, h * .46, straw, timber);
     } else {
       box(g, stone, 0, .25, 0, w, .65, d);
       box(g, timber, 0, h * .39, 0, w, h * .8, d);
@@ -672,10 +682,10 @@ export function createFieldScene(canvas) {
     const owner = me?.id ?? "preview";
     const yaw = -(look?.yaw ?? fighter.yaw), pitch = look?.pitch ?? fighter.pitch;
     const newCamera = cameraOwner !== owner || camera.position.distanceToSquared(eyePoint) > 120;
-    if (newCamera) camera.position.copy(eyePoint);
+    if (newCamera || spectating) camera.position.copy(eyePoint);
     else {
-      const horizontal = 1 - Math.exp(-dt * (spectating ? 10 : 25));
-      const vertical = 1 - Math.exp(-dt * (spectating ? 6 : 13));
+      const horizontal = 1 - Math.exp(-dt * 25);
+      const vertical = 1 - Math.exp(-dt * 13);
       camera.position.x += (eyePoint.x - camera.position.x) * horizontal;
       camera.position.y += (eyePoint.y - camera.position.y) * vertical;
       camera.position.z += (eyePoint.z - camera.position.z) * horizontal;
@@ -715,7 +725,7 @@ export function createFieldScene(canvas) {
       (defending ? -.155 : aiming ? -.19 : -.234 - .051 * narrow) - reload * .12, -.35 + recoil * .13);
     tool.rotation.set((kind ? .35 : .065) + recoil * .15 - reload * .63,
       kind ? -.12 - cut * 2.0 - (defending ? .42 : 0) : .014, kind ? -.63 + cut * 1.65 - (defending ? .30 : 0) : -.036);
-    flash.visible = pulse > 0 && elapsed - pulse < .07 && !lowMotion;
+    flash.visible = !spectating && pulse > 0 && elapsed - pulse < .07 && !lowMotion;
     lamp.intensity = flash.visible ? 9 : 0;
     if (zone) {
       ring.visible = true;

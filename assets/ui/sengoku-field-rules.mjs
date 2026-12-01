@@ -1,6 +1,6 @@
-import { STAGES, DEFAULT_STAGE, groundHeight, riverX } from "./sengoku-field-stages.mjs?v=1";
+import { STAGES, DEFAULT_STAGE, groundHeight, riverX } from "./sengoku-field-stages.mjs?v=2";
 
-export const FIELD_PROTOCOL = "sengoku-field-v3";
+export const FIELD_PROTOCOL = "sengoku-field-v4";
 export const MAX_FIGHTERS = 4;
 export const STEP = .05;
 export const ROOM_LIMIT = 16;
@@ -169,7 +169,7 @@ function deploy(fighter, [x, z]) {
     x, z, y: 0, vy: 0, yaw, pitch: 0, hp: 100, stamina: 100, crouch: false, aim: false,
     jumpHeld: false, slide: 0, slot: 0, inventory: Array(INVENTORY_SIZE).fill(null), ammoReserve: {},
     firedAt: -Infinity, threwAt: -Infinity, reloadAt: 0, healAt: 0, healing: null, input: cleanInput({ yaw }),
-    alive: true, respawnAt: 0, botDecision: 0
+    alive: true, respawnAt: 0, botDecision: 0, botTarget: null
   });
 }
 
@@ -438,11 +438,14 @@ function explodeGrenades(field) {
   field.grenades = pending;
 }
 
-function botInput(field, bot, zone) {
+function botInput(field, bot, zone, dt) {
   const { stage } = field;
   const rivals = field.fighters.filter(other => other.alive && other !== bot).sort((a, b) => distance(bot, a) - distance(bot, b));
-  const target = rivals[0];
-  if (!target) return cleanInput();
+  const nearest = rivals[0];
+  if (!nearest) return cleanInput({ yaw: bot.yaw, pitch: bot.pitch });
+  const previous = rivals.find(other => other.id === bot.botTarget);
+  const target = previous && distance(bot, previous) <= distance(bot, nearest) + 5 ? previous : nearest;
+  bot.botTarget = target.id;
   const gap = distance(bot, target);
   const near = gap < 82;
   const outside = zone && distance(bot, zone) > zone.radius - 7;
@@ -462,18 +465,33 @@ function botInput(field, bot, zone) {
     .sort((a, b) => distance(a, bot) - distance(b, bot))[0];
   const landmarks = stage.landmarks;
   const order = outside ? zone : loot || (near ? target : landmarks[(Number(bot.id.at(-1)) + 2) % landmarks.length]);
-  const yaw = Math.atan2(order.x - bot.x, bot.z - order.z);
   const aim = near && !outside && !loot;
+  const orderGap = distance(bot, order);
+  const arrived = orderGap < (aim ? .45 : loot ? 1 : 2.8);
+  const heading = arrived ? bot.yaw : Math.atan2(order.x - bot.x, bot.z - order.z);
+  const turn = wrap(heading + (aim && !arrived ? bot.botError : 0) - bot.yaw);
+  const yaw = wrap(bot.yaw + clamp(turn, -3.8 * dt, 3.8 * dt));
   const melee = blade !== -1 && (rifle === -1 || gap < 3.3 || needsAmmo);
   const slot = melee ? blade : rifle;
   const strafe = bot.botStrafe;
   const dir = { x: Math.sin(yaw), y: 0, z: -Math.cos(yaw) };
   const height = eye(bot, stage);
-  const blocked = castCover(stage, { x: bot.x, y: height, z: bot.z }, dir, Math.min(gap, 7)) < Math.min(gap, 7);
+  const origin = { x: bot.x, y: height, z: bot.z };
+  const lookAhead = Math.min(orderGap, 7);
+  const blocked = castCover(stage, origin, dir, lookAhead) < lookAhead;
+  const targetY = eye(target, stage) - .47;
+  const pitch = aim ? Math.atan2(targetY - height, gap) : 0;
+  const aimDistance = Math.hypot(gap, targetY - height);
+  const visible = aim && aimDistance > 0 && castCover(stage, origin, {
+    x: (target.x - bot.x) / aimDistance, y: (targetY - height) / aimDistance, z: (target.z - bot.z) / aimDistance
+  }, aimDistance) >= aimDistance - .05;
+  const aligned = Math.abs(turn) <= Math.max(.105, 3.8 * dt);
   return cleanInput({
-    yaw: yaw + (aim ? bot.botError : 0), pitch: aim ? Math.atan2(eye(target, stage) - .47 - height, gap) : 0,
-    x: blocked ? (strafe > 0 ? 1 : -1) : aim ? strafe : 0, z: aim && !melee && gap < 34 && gap > 3.5 ? 0 : 1,
-    aim: aim && gap > 5 && !melee && !needsWeapon, fire: aim && !needsWeapon && gap <= (melee ? 3.2 : 70) && !blocked,
+    yaw, pitch: bot.pitch + clamp(pitch - bot.pitch, -2.8 * dt, 2.8 * dt),
+    x: blocked ? (strafe > 0 ? 1 : -1) : aim ? strafe : 0,
+    z: arrived || Math.abs(turn) > 1 || (visible && !melee && gap < 34 && gap > 3.5) ? 0 : 1,
+    aim: aim && visible && gap > 5 && !melee && !needsWeapon,
+    fire: visible && aligned && !needsWeapon && gap <= (melee ? 3.2 : 70) && Math.abs(pitch - bot.pitch) < .22,
     slot, sprint: !aim || melee, loot: Boolean(loot) || bot.hp < 72, use: bot.hp < 63
   });
 }
@@ -500,7 +518,7 @@ export function advanceField(field, dt = STEP) {
       if (fighter.respawnAt && field.time >= fighter.respawnAt && !fighter.left) respawn(field, fighter);
       continue;
     }
-    const input = fighter.bot ? botInput(field, fighter, zone) : fighter.input;
+    const input = fighter.bot ? botInput(field, fighter, zone, dt) : fighter.input;
     moveFighter(fighter, input, dt, stage);
     if (zone && distance(fighter, zone) > zone.radius) {
       fighter.hp = Math.max(0, fighter.hp - dt * (3 + field.time * .061));

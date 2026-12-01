@@ -15,7 +15,14 @@ const castleProps = [
   ["rock", -136, 6, 10, 9, 4], ["rock", -158, 27, 11, 22, 8], ["rock", -90, 92, 6, 9, 6],
   ["rock", 71, -46, 9, 14, 7], ["rock", 100, -73, 10, 8, 4], ["rock", 114, 4, 7, 15, 5],
   ["rock", 98, 143, 10, 9, 6], ["rock", 62, 35, 10, 15, 6], ["rock", 167, 36, 22, 12, 7],
-  ["rock", -185, 120, 19, 12, 8], ["rock", 58, -125, 8, 12, 6]
+  ["rock", -185, 120, 19, 12, 8], ["rock", 58, -125, 8, 12, 6],
+  ["shelter", -151, -109, 10, 8, 3.7], ["shelter", -92, -66, 11, 8, 4.1],
+  ["shelter", -127, 38, 10, 8, 3.5], ["shelter", -97, 130, 11, 8, 4],
+  ["shelter", 67, -105, 10, 8, 3.8], ["shelter", 146, -49, 11, 9, 4],
+  ["shelter", 100, 45, 10, 8, 3.8], ["shelter", 68, 119, 11, 8, 3.8],
+  ["hut", -75, -32, 11, 8, 4], ["hut", 58, 80, 10, 9, 4.2],
+  ["wall", -115, -1, 12, 2.5, 2.45], ["wall", -61, 115, 14, 2.5, 2.3],
+  ["wall", 94, -23, 12, 3, 2.35], ["wall", 139, 62, 15, 3, 2.55]
 ];
 
 export const DEFAULT_STAGE = "castle";
@@ -28,7 +35,14 @@ const bambooProps = [
   ["rock", -52, -41, 13, 11, 5], ["rock", -63, -51, 13, 15, 7], ["rock", -78, -9, 9, 15, 6],
   ["rock", -39, 1, 12, 9, 4], ["rock", 63, 0, 13, 17, 6], ["rock", 80, 11, 18, 9, 7],
   ["rock", 83, -41, 12, 12, 5], ["rock", 105, -18, 13, 19, 6], ["rock", 72, 65, 13, 10, 5],
-  ["rock", 102, 77, 14, 11, 5], ["rock", -109, -65, 16, 11, 6], ["rock", -97, 41, 11, 15, 6]
+  ["rock", 102, 77, 14, 11, 5], ["rock", -109, -65, 16, 11, 6], ["rock", -97, 41, 11, 15, 6],
+  ["shelter", -70, -103, 11, 8, 3.8], ["shelter", -130, -21, 10, 8, 3.65],
+  ["shelter", -64, 33, 11, 8, 3.9], ["shelter", -71, 117, 10, 8, 3.65],
+  ["shelter", 65, -82, 11, 9, 3.9], ["shelter", 110, -77, 10, 8, 3.65],
+  ["shelter", 41, 30, 11, 8, 3.9], ["shelter", 108, 108, 11, 9, 4.05],
+  ["hut", -53, 68, 11, 8, 4], ["hut", 56, 109, 10, 8, 3.9],
+  ["wall", -46, -89, 12, 2.5, 2.3], ["wall", -121, 47, 12, 2.5, 2.4],
+  ["wall", 54, -41, 13, 2.5, 2.4], ["wall", 129, 55, 13, 2.5, 2.55]
 ];
 
 const propList = entries => entries.map(([kind, x, z, width, depth, height]) => ({ kind, x, z, width, depth, height }));
@@ -82,6 +96,20 @@ function box(stage, p, width = p.width, depth = p.depth, x = p.x, z = p.z) {
   return { x, z, width, depth, y: y - 1, top: y + p.height };
 }
 
+function propCover(stage, p) {
+  if (p.kind === "gate") {
+    return [-1, 1].map(side => box(stage, p, 1.45, 1.8, p.x + side * (p.width / 2 - .8)));
+  }
+  if (p.kind === "shelter") {
+    const thickness = .5;
+    return [
+      box(stage, p, p.width, thickness, p.x, p.z - (p.depth - thickness) / 2),
+      ...[-1, 1].map(side => box(stage, p, thickness, p.depth, p.x + side * (p.width - thickness) / 2))
+    ];
+  }
+  return [box(stage, p)];
+}
+
 function terrain(stage) {
   const trees = [];
   let seed = stage.seed;
@@ -98,9 +126,7 @@ function terrain(stage) {
     }
   }
   stage.trees = trees;
-  stage.cover = stage.props.flatMap(p => p.kind === "gate"
-    ? [-1, 1].map(side => box(stage, p, 1.45, 1.8, p.x + side * (p.width / 2 - .8)))
-    : [box(stage, p)]).concat(trees.filter(tree => !tree.bamboo).map(tree =>
+  stage.cover = stage.props.flatMap(p => propCover(stage, p)).concat(trees.filter(tree => !tree.bamboo).map(tree =>
       box(stage, { x: tree.x, z: tree.z, width: .54, depth: .54, height: tree.h * .7 })));
 }
 for (const stage of Object.values(STAGES)) terrain(stage);

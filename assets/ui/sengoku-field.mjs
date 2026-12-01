@@ -4,7 +4,7 @@ import { raceName, readRaceStorage, saveRaceStorage } from "./touge-racing-profi
 import {
   ARMOR, FIELD_PROTOCOL, INVENTORY_SIZE, MAX_FIGHTERS, MAX_HEALTH, ROOM_LIMIT, MODES, STEP, SUPPLIES, WEAPONS,
   activeWeapon, advanceField, canTake, cleanInput, createField, fieldSnapshot, interpolateView, moveFighter, nearestLoot, reserveAmmo, safeZone
-} from "./sengoku-field-rules.mjs?v=10";
+} from "./sengoku-field-rules.mjs?v=11";
 import { DEFAULT_STAGE, STAGES, riverX } from "./sengoku-field-stages.mjs?v=2";
 
 const el = id => document.getElementById(id);
@@ -154,7 +154,8 @@ function event(entry) {
     notices.push({ message, expires: elapsed + 6.7 });
     if (notices.length > 3) notices.shift();
     if (entry.from === myId && entry.to !== myId) {
-      banner("kill", "撃破", victim + "を倒した · 合計 " + own().kills + " 撃破");
+      const detail = entry.dropped ? "所持品が " + entry.dropped + " 個落ちた" : "合計 " + own().kills + " 撃破";
+      banner("kill", "撃破", victim + "を倒した · " + detail);
       if (!snapshot.ended) cue("kill");
     }
     if (entry.to === myId) {
@@ -987,7 +988,7 @@ function frame(now) {
 
 buildArsenal();
 try {
-  const module = await import("./sengoku-field-scene.mjs?v=12");
+  const module = await import("./sengoku-field-scene.mjs?v=13");
   scene = module.createFieldScene(canvas);
   scene.draw({ elapsed: 0, dt: 0, input: empty });
   showMessage();

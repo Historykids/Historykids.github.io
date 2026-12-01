@@ -357,20 +357,51 @@ function castCover(stage, origin, direction, range) {
   return end;
 }
 
+function dropDefeatedGear(field, fighter) {
+  const items = fighter.inventory.filter(Boolean);
+  for (const [gun, count] of Object.entries(fighter.ammoReserve)) {
+    if (count > 0) items.push({ type: "ammo", gun, count });
+  }
+  if (fighter.armor) items.push({ type: fighter.armor });
+
+  const { stage } = field;
+  const origin = { x: fighter.x, z: fighter.z, y: groundHeight(fighter.x, fighter.z, true, stage) + .9 };
+  const limit = stage.size / 2 - 4;
+  for (const item of items) {
+    let spot = origin;
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const angle = attempt * 2.39996;
+      const radius = .85 + Math.floor(attempt / 12) * .56;
+      const direction = { x: Math.cos(angle), y: 0, z: Math.sin(angle) };
+      const candidate = { x: origin.x + direction.x * radius, z: origin.z + direction.z * radius };
+      const { x, z } = candidate;
+      if (Math.abs(x) > limit || Math.abs(z) > limit) continue;
+      if (stage.cover.some(box => Math.abs(x - box.x) < box.width / 2 + .48 && Math.abs(z - box.z) < box.depth / 2 + .48)) continue;
+      if (field.loot.some(loot => !loot.used && distance(loot, candidate) < .92)) continue;
+      if (castCover(stage, origin, direction, radius) < radius) continue;
+      spot = candidate;
+      break;
+    }
+    drop(field, fighter, item, spot.x, spot.z);
+  }
+  fighter.inventory.fill(null);
+  fighter.ammoReserve = {};
+  fighter.armor = null;
+  fighter.reloadAt = 0;
+  return items.length;
+}
+
 function knockOut(field, fighter, source) {
   if (!fighter.alive) return;
   fighter.alive = false;
   fighter.hp = 0;
   fighter.healing = null;
-  if (fighter.armor) {
-    drop(field, fighter, { type: fighter.armor });
-    fighter.armor = null;
-  }
+  const dropped = dropDefeatedGear(field, fighter);
   if (source && source !== fighter) source.kills++;
   if (field.mode === "skirmish" && !fighter.left) fighter.respawnAt = field.time + 3;
   const place = field.fighters.filter(peer => peer.alive).length + 1;
   if (field.mode === "survival") fighter.place = place;
-  event(field, { type: "down", from: source?.id ?? null, to: fighter.id, place });
+  event(field, { type: "down", from: source?.id ?? null, to: fighter.id, place, dropped });
 }
 
 function hurt(field, fighter, source, amount, blockable = true) {

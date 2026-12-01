@@ -169,6 +169,44 @@ assert(withArmor.events.some(entry => entry.type === "hit" && entry.damage === 1
 leaveField(withArmor, guarded.id);
 assert(withArmor.loot.some(item => item.type === "armor4"), "defeated players drop their equipment");
 
+const lootRound = createField([human(0), human(1)], fixed, { fill: false, mode: "skirmish" });
+const [looter, defeated] = lootRound.fighters;
+lootRound.time = 1;
+lootRound.loot = [];
+const defeatedItems = [
+  { type: "pocket", ammo: 2 }, { type: "wakizashi" }, { type: "med", count: 2 },
+  { type: "grenade", count: 3 }, { type: "elixir", count: 2 },
+  { type: "ammo", gun: "pocket", count: 17 }, { type: "ammo", gun: "long", count: 9 }, { type: "armor2" }
+];
+Object.assign(looter, { x: -23, z: 16, input: cleanInput({ fire: true }) });
+looter.inventory[0] = { type: "uchigatana" };
+Object.assign(defeated, { x: -23, z: 13.7, hp: 15, inventory: defeatedItems.slice(0, 5),
+  armor: "armor2", ammoReserve: { pocket: 17, long: 9, thunder: 0 } });
+advanceField(lootRound);
+assert.equal(looter.kills, 1);
+assert.equal(defeated.alive, false);
+assert(emptyBag(defeated));
+assert.deepEqual(defeated.ammoReserve, {});
+assert.equal(defeated.armor, null);
+const dropped = fieldSnapshot(lootRound).loot;
+assert.deepEqual(dropped.map(({ id, x, z, blockedFor, blockedUntil, ...item }) => item), defeatedItems);
+assert.equal(new Set(dropped.map(position)).size, defeatedItems.length);
+assert(dropped.every(item => Math.hypot(item.x - defeated.x, item.z - defeated.z) < 3.5));
+assert(lootRound.events.some(entry => entry.type === "down" && entry.to === defeated.id && entry.dropped === defeatedItems.length));
+
+Object.assign(looter, { x: dropped[0].x, z: dropped[0].z, input: cleanInput({ loot: true }) });
+advanceField(lootRound);
+assert.deepEqual(looter.inventory[1], { type: "pocket", ammo: 2 }, "the looted gun retains its loaded rounds");
+Object.assign(looter, { x: dropped[6].x, z: dropped[6].z });
+advanceField(lootRound);
+assert.equal(reserveAmmo(looter, "long"), 9, "the looter can pick up a caliber the defeated fighter had no gun for");
+looter.input = cleanInput();
+const uncollected = dropped.slice(1).filter(item => item.id !== dropped[6].id).map(item => item.id);
+while (!defeated.alive) advanceField(lootRound);
+assert(emptyBag(defeated) && defeated.armor === null && Object.keys(defeated.ammoReserve).length === 0);
+assert.deepEqual(lootRound.loot.filter(item => uncollected.includes(item.id)).map(item => item.id), uncollected,
+  "respawning preserves the original drop without duplicating it");
+
 const stash = field.loot.find(item => item.type === "long");
 Object.assign(shooter, { x: stash.x, z: stash.z, slot: 0 });
 shooter.inventory[0].ammo = 1;

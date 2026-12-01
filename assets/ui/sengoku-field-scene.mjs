@@ -302,6 +302,7 @@ function woodland(world) {
   instances(world, new THREE.CylinderGeometry(.27, .56, 1, 6), std(0x66523b), trees,
     ({ x, z, h, turn }) => ({ x, z, y: groundHeight(x, z) + h * .32, sx: 1, sy: h * .68, sz: 1, turn }));
   const needles = speckle(["#a7b194", "#546248", "#777a58", "#c0bf99"], 118, true);
+  const replacement = [];
   for (let layer = 0; layer < 3; layer++) {
     const bough = new THREE.ConeGeometry(1, 1, 19, 5);
     const boughPoints = bough.getAttribute("position");
@@ -313,11 +314,28 @@ function woodland(world) {
       boughPoints.setXYZ(i, x * spread, y + r * (.105 * Math.cos(theta * 4 + layer) + .057 * Math.sin(theta * 7)), z * spread);
     }
     bough.computeVertexNormals();
-    instances(world, bough, std(0xffffff, 1, { map: needles }), trees,
+    replacement.push(instances(world, bough, std(0xffffff, 1, { map: needles }), trees,
       ({ x, z, h, turn }, i) => ({ x, z, y: groundHeight(x, z) + h * (.53 + layer * .17),
         sx: h * (.32 - layer * .056), sy: h * .66, sz: h * (.29 - layer * .04), turn: turn + layer,
-        paint: color((i % 7 === 1 ? [0x8f6544, 0xb27d47, 0xa66b3b] : [0x425745, 0x596c4e, 0x728054])[layer]).multiplyScalar(.83 + random() * .3) }));
+        paint: color((i % 7 === 1 ? [0x8f6544, 0xb27d47, 0xa66b3b] : [0x425745, 0x596c4e, 0x728054])[layer]).multiplyScalar(.83 + random() * .3) })));
   }
+  new THREE.TextureLoader().load(new URL("../sengoku-field/kirimine-pine.webp", import.meta.url).href, map => {
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = 4;
+    const leaves = std(0xffffff, 1, { map, alphaTest: .34, side: THREE.DoubleSide });
+    const plane = new THREE.PlaneGeometry(1, 1);
+    for (let angle = 0; angle < 3; angle++) {
+      instances(world, plane, leaves, trees, ({ x, z, h, turn }, i) => ({ x, z, y: groundHeight(x, z) + h * .5,
+        sx: h * (.83 + .10 * Math.sin(i * 1.13)), sy: h, sz: 1, turn: turn + angle * Math.PI / 3,
+        paint: color(i % 11 === 4 ? 0xd1c899 : 0xffffff).multiplyScalar(.84 + .16 * Math.sin(i * 1.68)) }));
+    }
+    for (const fallback of replacement) {
+      fallback.removeFromParent();
+      fallback.material.dispose();
+      fallback.geometry.dispose();
+    }
+    needles.dispose();
+  }, undefined, () => {});
   instances(world, new THREE.CylinderGeometry(.15, .21, 1, 5), std(0x69854f), bamboo,
     ({ x, z, h, turn }) => ({ x, z, y: groundHeight(x, z) + h * .5, sx: 1, sy: h, sz: 1, turn }));
   for (let layer = 0; layer < 2; layer++) {
@@ -351,23 +369,36 @@ const cloth = std(0x312a27, .94);
 const timber = std(0x84563a, .6);
 const skin = std(0xb88f72, .84);
 
+function rounded(parent, material, geometry, x, y, z, rx = 0) {
+  const object = new THREE.Mesh(geometry, material);
+  object.position.set(x, y, z);
+  object.rotation.x = rx;
+  object.castShadow = object.receiveShadow = true;
+  parent.add(object);
+  return object;
+}
+
 function weaponModel(parent, type, hands) {
   const group = new THREE.Group();
   const weapon = WEAPONS[type];
   parent.add(group);
   if (!weapon.kind) {
     const barrel = .74 * weapon.size;
-    box(group, timber, 0, -.035, -.16, .105, .085, .47);
-    box(group, cloth, .015, -.045, .035, .14, .128, .20);
-    box(group, iron, 0, .020, -barrel * .53, .075, .065, barrel);
+    const width = type === "thunder" ? .055 : .036;
+    const cylinder = (material, top, bottom, length, y, z) => rounded(group, material,
+      new THREE.CylinderGeometry(top, bottom, length, 14), 0, y, z, Math.PI / 2);
+    cylinder(timber, .048, .058, .48, -.036, -.16);
+    rounded(group, timber, new THREE.CapsuleGeometry(.059, .14, 4, 12), 0, -.05, .035, Math.PI / 2).scale.y = 1.14;
+    cylinder(iron, width, width * .91, barrel, .019, -barrel * .51);
     box(group, iron, .05, -.003, -.19, .037, .054, .165);
-    box(group, bands, 0, .018, -barrel * .26, .094, .101, .052);
-    box(group, bands, 0, .018, -barrel * .78, .092, .097, .037);
+    cylinder(bands, width + .005, width + .005, .032, .019, -barrel * .28);
+    cylinder(bands, width + .004, width + .004, .025, .019, -barrel * .78);
+    cylinder(iron, width + .009, width + .005, .048, .019, -barrel * .975);
     box(group, bright, 0, .062, -barrel + .018, .025, .037, .035);
     if (type === "long") box(group, bands, 0, .08, -.32, .061, .09, .16);
     if (type === "thunder") box(group, iron, 0, .016, -barrel * .75, .104, .095, .27);
     if (type === "volley") box(group, bands, .034, -.026, -.31, .08, .11, .24);
-    if (hands) box(group, skin, -.054, -.073, -.28, .145, .096, .17);
+    if (hands) rounded(group, skin, new THREE.CapsuleGeometry(.044, .065, 4, 10), -.051, -.063, -.28, Math.PI / 2).scale.x = 1.26;
   } else {
     const length = .72 * weapon.size;
     const shape = new THREE.Shape();
@@ -385,8 +416,9 @@ function weaponModel(parent, type, hands) {
     }
   }
   if (hands) {
-    box(group, skin, .02, -.045, .093, .109, .102, .135);
-    box(group, cloth, .07, -.13, .19, .156, .151, .26).rotation.x = .47;
+    rounded(group, skin, new THREE.CapsuleGeometry(.048, .048, 4, 12), .019, -.043, .093, Math.PI / 2);
+    rounded(group, cloth, new THREE.CapsuleGeometry(.072, .126, 4, 12), .064, -.141, .218, 1.14);
+    rounded(group, bands, new THREE.CylinderGeometry(.058, .070, .044, 12), .039, -.095, .15, 1.14);
   }
   return group;
 }
@@ -573,7 +605,8 @@ export function createFieldScene(canvas) {
     const point = me ? groundHeight(fighter.x, fighter.z) : 6.0;
     const movement = me?.alive && !lowMotion ? Math.hypot(input.x, input.z) : 0;
     const bob = Math.sin(elapsed * (input.sprint ? 13 : 9)) * movement * .026;
-    camera.position.set(fighter.x, point + fighter.y + (input.crouch ? 1.23 : 1.77) + bob, fighter.z);
+    const crouched = look ? input.crouch : fighter.crouch;
+    camera.position.set(fighter.x, point + fighter.y + (crouched ? 1.23 : 1.77) + bob, fighter.z);
     dome.position.copy(camera.position);
     camera.rotation.set(look?.pitch ?? fighter.pitch, -(look?.yaw ?? fighter.yaw), lowMotion ? 0 : (fighter.slide || 0) * -.10, "YXZ");
     const kind = fighter.slot, type = fighter.weapons[kind], weapon = WEAPONS[type];
@@ -596,7 +629,7 @@ export function createFieldScene(canvas) {
     tool.visible = Boolean(me?.alive);
     const recoil = pulse && !lowMotion ? Math.max(0, 1 - (elapsed - pulse) * 7.6) : 0;
     const cut = swing && !lowMotion ? Math.max(0, 1 - (elapsed - swing) * 3.1) : 0;
-    const reload = fighter.reloadAt > (snapshot?.time ?? 0) && load
+    const reload = kind === 0 && fighter.reloadAt > (snapshot?.time ?? 0) && load
       ? Math.sin(Math.min(1, (elapsed - load) / weapon.cycle) * Math.PI) : 0;
     const narrow = Math.min(1, camera.aspect * 1.11);
     const side = (defending ? .14 : kind ? .32 : aiming ? .018 : .29) * narrow;

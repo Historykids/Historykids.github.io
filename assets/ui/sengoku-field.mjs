@@ -324,6 +324,9 @@ document.addEventListener("pointerlockchange", () => {
 window.addEventListener("blur", resetControls);
 document.addEventListener("visibilitychange", resetControls);
 window.addEventListener("pagehide", disconnect);
+window.addEventListener("pageshow", event => {
+  if (event.persisted && scene && !local) returnToLobby();
+});
 canvas.addEventListener("contextmenu", event => event.preventDefault());
 
 let mouseDrag = null;
@@ -548,7 +551,7 @@ function frame(now) {
 
 buildArsenal();
 try {
-  const module = await import("./sengoku-field-scene.mjs?v=1");
+  const module = await import("./sengoku-field-scene.mjs?v=2");
   scene = module.createFieldScene(canvas);
   scene.draw({ elapsed: 0, dt: 0, input: empty });
   showMessage();

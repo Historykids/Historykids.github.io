@@ -124,7 +124,11 @@ dialog::backdrop{background:#11160fde}
   .match-data,.kill-feed{left:9px}
   .match-data small{margin-left:3px}.match-data strong{font-size:1.4rem}
   .tactical{right:9px;max-width:120px}
+  .storm-alert{top:137px;left:9px;transform:none;max-width:calc(100% - 140px)}
   .guide-controls{grid-template-columns:1fr}.arsenal{gap:5px}.arsenal section{padding:6px}
+}
+@media(max-width:620px) and (min-height:600px){
+  .storm-alert{top:clamp(231px,calc(50dvh - 80px),370px);left:50%;transform:translateX(-50%);max-width:92%}
 }
 @media(max-height:490px) and (pointer:coarse){
   .bearing,.match-data,.tactical{top:47px}

@@ -7,11 +7,11 @@
   <meta name="description" content="歴史キッズの戦国戦域。城、竹林、川沿いの宿場をめぐる一人称の最大4人個人戦。">
   <link rel="canonical" href="https://historykids.github.io/sengoku-field.html">
   <link rel="icon" href="./favicon.ico">
-  <link rel="stylesheet" href="./assets/ui/sengoku-field.css?v=1">
+  <link rel="stylesheet" href="./assets/ui/sengoku-field.css?v=2">
   <script type="importmap">{"imports":{"three":"./assets/vendor/three.module.js"}}</script>
   <script src="./assets/ui/ranking-config.js"></script>
   <link rel="preload" href="./assets/sengoku-field/kirimine-pine.webp" as="image">
-  <script type="module" src="./assets/ui/sengoku-field.mjs?v=2"></script>
+  <script type="module" src="./assets/ui/sengoku-field.mjs?v=3"></script>
   <title>戦国戦域｜歴史キッズ・武将PVP</title>
 </head>
 <body>
@@ -26,12 +26,16 @@
 
     <section class="field-lobby" id="lobby" aria-labelledby="field-title">
       <div class="field-intro">
-        <p class="field-caption">武将PVP ／ 最大4人の個人戦</p>
+        <p class="field-caption">武将PVP ／ 最大16人の公開ルーム</p>
         <h1 id="field-title">戦国<span>戦域</span></h1>
         <p class="field-lead">霧峰城から竹林、川沿いの宿場へ。鉄砲と刀を拾い、縮まる戦場で最後の一人を目指せ。</p>
         <div class="field-actions">
           <button type="button" id="queue" class="gold" disabled>オンラインで出陣 <span aria-hidden="true">›</span></button>
           <button type="button" id="practice" disabled>CPUで練習</button>
+        </div>
+        <div class="field-actions room-actions">
+          <button type="button" id="open-create" disabled>ルームを作成</button>
+          <button type="button" id="open-rooms" disabled>ルームに入る</button>
         </div>
         <button type="button" id="open-guide" class="minimal guide-link">操作と武器一覧 <span aria-hidden="true">↗</span></button>
         <div id="queue-panel" class="queue-panel" hidden>
@@ -49,7 +53,7 @@
         <span id="direction">北</span><span id="place">霧峰城</span>
       </div>
       <div class="match-data">
-        <strong id="remaining">4</strong><span>生存</span>
+        <strong id="remaining">4</strong><span id="remaining-label">生存</span>
         <small id="kills">撃破 0</small>
       </div>
       <div class="tactical">
@@ -62,16 +66,20 @@
       <div id="hitmark" aria-hidden="true"></div>
       <div id="damage" aria-hidden="true"></div>
       <p id="world-prompt" class="world-prompt" hidden></p>
-      <div class="vitals">
-        <strong id="fighter-name"></strong>
-        <label><span>甲冑</span><progress id="armor" max="38"></progress></label>
-        <label><span>体力</span><progress id="health" max="100"></progress><b id="health-number"></b></label>
-        <label class="vital-stamina"><span>気力</span><progress id="stamina" max="100"></progress></label>
-      </div>
-      <div id="loadout" class="loadout">
-        <button type="button" id="gun-slot" aria-pressed="true"><small>1　鉄砲</small><strong></strong></button>
-        <button type="button" id="blade-slot" aria-pressed="false"><small>2　刀</small><strong></strong></button>
-        <output id="ammo"></output>
+      <div class="battle-footer">
+        <div class="vitals">
+          <strong id="fighter-name"></strong>
+          <label><span>体力</span><progress id="health" max="100"></progress><b id="health-number"></b></label>
+          <label class="vital-stamina"><span>気力</span><progress id="stamina" max="100"></progress><b id="stamina-number"></b></label>
+        </div>
+        <div class="inventory" aria-label="インベントリ 5枠">
+          <div class="inventory-status">
+            <output id="ammo"></output><small id="reload-tip"></small>
+            <button type="button" id="use-med">回復</button>
+            <button type="button" id="drop-item">捨てる</button>
+          </div>
+          <div id="loadout" class="loadout"></div>
+        </div>
       </div>
     </section>
 
@@ -104,10 +112,33 @@
       <dl class="guide-controls">
         <div><dt>移動・視点</dt><dd><kbd>WASD</kbd> とマウス。スマホは左スティックと右側のスワイプ。</dd></div>
         <div><dt>攻撃・構え</dt><dd>左クリックで攻撃。右クリックで鉄砲の照準を絞り、刀では正面を守る。</dd></div>
-        <div><dt>持ち替え・補給</dt><dd><kbd>1</kbd>・<kbd>2</kbd> で武器切替、<kbd>R</kbd> で装填、<kbd>E</kbd> で武器や補給を拾う。</dd></div>
+        <div><dt>拾う・装填する</dt><dd><kbd>E</kbd> で武器や弾を拾う。<kbd>R</kbd> で予備弾を装填できる。スマホは「拾う」「装填」。</dd></div>
+        <div><dt>インベントリ</dt><dd><kbd>1</kbd>〜<kbd>5</kbd> で枠を選ぶ。<kbd>G</kbd> で選んだ品を捨て、<kbd>H</kbd> で回復薬を使う。</dd></div>
         <div><dt>身のこなし</dt><dd><kbd>Shift</kbd> で走る、<kbd>Space</kbd> で跳ぶ、<kbd>C</kbd> でしゃがむ。ダッシュ中にしゃがむと滑り込める。</dd></div>
       </dl>
       <div id="arsenal" class="arsenal"></div>
+    </dialog>
+    <dialog id="rooms" aria-labelledby="rooms-title">
+      <div class="guide-header">
+        <h2 id="rooms-title">公開ルーム</h2><button type="button" id="close-rooms">閉じる</button>
+      </div>
+      <p id="rooms-status" class="rooms-status" role="status"></p>
+      <form id="create-form" class="create-form" hidden>
+        <label>ステージ<select id="room-stage"></select></label>
+        <label>ルール<select id="room-mode"></select></label>
+        <p id="room-mode-info"></p>
+        <label>最大人数<select id="room-limit"></select></label>
+        <button type="submit" id="create-room" class="gold" disabled>ルームを公開</button>
+      </form>
+      <div id="room-directory" hidden><ul id="room-list" class="room-list"></ul></div>
+      <section id="current-room" hidden aria-label="ルームの参加者">
+        <p id="current-settings"></p>
+        <ul id="room-players" class="room-players"></ul>
+        <div class="field-actions">
+          <button type="button" id="start-room" class="gold" hidden>対戦を始める</button>
+          <button type="button" id="exit-room">退室</button>
+        </div>
+      </section>
     </dialog>
   </main>
   <noscript><p>戦国戦域を遊ぶにはJavaScriptを有効にしてね。</p></noscript>

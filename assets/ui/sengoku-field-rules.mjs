@@ -1,8 +1,14 @@
-export const FIELD_PROTOCOL = "sengoku-field-v1";
-export const FIELD_SIZE = 480;
+import { STAGES, DEFAULT_STAGE, groundHeight, riverX } from "./sengoku-field-stages.mjs?v=1";
+
+export const FIELD_PROTOCOL = "sengoku-field-v2";
 export const MAX_FIGHTERS = 4;
 export const STEP = .05;
-export const STARTING_WEAPONS = ["tanegashima", "uchigatana"];
+export const ROOM_LIMIT = 16;
+export const INVENTORY_SIZE = 5;
+export const MODES = {
+  survival: { name: "生き残り戦", summary: "縮まる戦域で最後の一人を目指す。" },
+  skirmish: { name: "撃破数バトル", summary: "3秒で復帰。6撃破先取、または150秒で決着する。", seconds: 150, goal: 6 }
+};
 export const WEAPONS = {
   tanegashima: { name: "種子島", kind: 0, use: "万能", detail: "素直な照準で中距離を狙える。", damage: 35, delay: .70, cycle: 1.65, capacity: 3, range: 92, spread: .012, size: 1 },
   pocket: { name: "短筒", kind: 0, use: "速射", detail: "取り回しの良い近距離の鉄砲。", damage: 23, delay: .34, cycle: 1.18, capacity: 4, range: 53, spread: .023, size: .62 },
@@ -16,82 +22,23 @@ export const WEAPONS = {
   kodachi: { name: "小太刀", kind: 1, use: "受け流し", detail: "構えると正面の攻撃を大きく軽減する。", damage: 29, delay: .49, range: 2.7, arc: .47, cost: 15, guard: .66, size: .84 }
 };
 
-export const SPAWNS = [[-124, -94], [122, -84], [-118, 99], [116, 129]];
-export const LANDMARKS = [
-  { name: "霧峰城", x: -73, z: -140 }, { name: "赤松峠", x: -157, z: 11 },
-  { name: "川沿いの宿場", x: -40, z: 54 }, { name: "風見の竹林", x: 116, z: -41 },
-  { name: "山門", x: 122, z: 100 }
-];
-const props = [
-  ["keep", -68, -147, 21, 17, 15], ["keep", -91, -161, 12, 12, 9], ["keep", -42, -143, 10, 10, 7],
-  ["wall", -89, -117, 26, 3, 3], ["wall", -48, -117, 25, 3, 3], ["gate", -68, -117, 10, 4.5, 6],
-  ["wall", -109, -142, 2.8, 49, 3], ["wall", -30, -141, 2.8, 47, 3], ["wall", -70, -172, 79, 2.8, 3],
-  ["hut", -49, 55, 12, 9, 4], ["hut", -31, 45, 10, 8, 4], ["hut", -72, 52, 13, 8, 4.5],
-  ["hut", -58, 75, 10, 9, 4], ["hut", -30, 74, 11, 8, 4], ["hut", -76, 27, 11, 8, 4], ["hut", -14, 88, 11, 8, 4],
-  ["gate", 123, 102, 12, 4.2, 7], ["hut", 144, 115, 13, 10, 5], ["hut", 140, 89, 11, 8, 4],
-  ["rock", -130, -73, 12, 9, 5], ["rock", -137, -66, 6, 6, 3], ["rock", -169, -32, 13, 17, 8],
-  ["rock", -136, 6, 10, 9, 4], ["rock", -158, 27, 11, 22, 8], ["rock", -90, 92, 6, 9, 6],
-  ["rock", 71, -46, 9, 14, 7], ["rock", 100, -73, 10, 8, 4], ["rock", 114, 4, 7, 15, 5],
-  ["rock", 98, 143, 10, 9, 6], ["rock", 62, 35, 10, 15, 6], ["rock", 167, 36, 22, 12, 7],
-  ["rock", -185, 120, 19, 12, 8], ["rock", 58, -125, 8, 12, 6]
-];
-export const PROPS = props.map(([kind, x, z, width, depth, height]) => ({ kind, x, z, width, depth, height }));
-export const BRIDGES = [-90, -2, 61, 122];
-export const riverX = z => 19 + Math.sin(z * .024) * 12 + Math.sin(z * .053) * 5;
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 const finite = (n, fallback = 0) => Number.isFinite(n) ? n : fallback;
 const wrap = n => Math.atan2(Math.sin(n), Math.cos(n));
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
-
-export function groundHeight(x, z, withBridge = true) {
-  const river = Math.abs(x - riverX(z));
-  const hills = 1.28 * Math.sin(x * .023) * Math.cos(z * .019)
-    + 2.8 * Math.exp(-((x + 142) ** 2 + (z + 22) ** 2) / 4500)
-    + 3.0 * Math.exp(-((x - 146) ** 2 + (z - 27) ** 2) / 5600)
-    + 1.4 * Math.exp(-((x + 67) ** 2 + (z + 144) ** 2) / 1800);
-  const bank = clamp((river - 5.3) / 11, 0, 1);
-  const bridge = withBridge && BRIDGES.some(spot => Math.abs(z - spot) < 3.3) && river < 9;
-  return bridge ? Math.max(hills * bank - 1.22 * (1 - bank), .42)
-    : hills * bank - 1.22 * (1 - bank);
-}
-
-export const FIELD_TREES = [];
-let seed = 31702;
-const placement = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
-for (const [cx, cz, rx, rz, count, bamboo] of [
-  [-153, -24, 65, 102, 87, false], [120, -26, 44, 69, 84, true],
-  [-132, 139, 82, 60, 63, false], [161, 160, 76, 62, 68, false], [68, -174, 104, 44, 76, false]
-]) {
-  for (let i = 0; i < count; i++) {
-    const x = cx + (placement() * 2 - 1) * rx, z = cz + (placement() * 2 - 1) * rz;
-    const h = (bamboo ? 6.2 : 5.8) + placement() * (bamboo ? 6 : 8);
-    if (Math.abs(x - riverX(z)) < 14 || SPAWNS.some(([sx, sz]) => Math.hypot(sx - x, sz - z) < 8)
-        || PROPS.some(prop => Math.abs(prop.x - x) < prop.width / 2 + 6 && Math.abs(prop.z - z) < prop.depth / 2 + 6)
-        || FIELD_TREES.some(tree => Math.hypot(tree.x - x, tree.z - z) < (bamboo ? 1.8 : 4.4))
-        || Math.abs(z - (53 + (x + 40) * .08)) < 3.5) continue;
-    FIELD_TREES.push({ x, z, h, bamboo, turn: placement() * Math.PI * 2 });
-  }
-}
-
-function coverBox(p, width = p.width, depth = p.depth, x = p.x, z = p.z) {
-  return { x, z, width, depth, y: groundHeight(x, z) - 1, top: groundHeight(x, z) + p.height };
-}
-
-const cover = PROPS.flatMap(p => p.kind === "gate"
-  ? [-1, 1].map(side => coverBox(p, 1.45, 1.8, p.x + side * (p.width / 2 - .8)))
-  : [coverBox(p)]).concat(FIELD_TREES.filter(tree => !tree.bamboo).map(tree =>
-    coverBox({ x: tree.x, z: tree.z, width: .54, depth: .54, height: tree.h * .7 })));
 const zones = [
   [0, 214, 0, 6], [26, 200, 0, 6], [53, 143, -18, 10],
   [84, 91, -17, 29], [117, 48, -14, 45], [144, 21, -10, 51], [177, 3, -15, 48], [215, .8, -15, 48]
 ];
-export function safeZone(time) {
+export function safeZone(time, stage = STAGES[DEFAULT_STAGE]) {
   const i = zones.findIndex(([at]) => time < at);
   const [at, radius, x, z] = i === -1 ? zones.at(-1) : zones[Math.max(0, i - 1)];
-  if (i < 1) return { radius, x, z, wait: i === 0 ? 26 : 0 };
+  const scale = stage.size / 480;
+  const area = (radius, x, z, wait) => ({ radius: radius * scale, x: x * scale + stage.zone[0], z: z * scale + stage.zone[1], wait });
+  if (i < 1) return area(radius, x, z, i === 0 ? 26 : 0);
   const [end, endRadius, endX, endZ] = zones[i];
   const t = (time - at) / (end - at);
-  return { radius: radius + (endRadius - radius) * t, x: x + (endX - x) * t, z: z + (endZ - z) * t, wait: Math.max(0, 26 - time) };
+  return area(radius + (endRadius - radius) * t, x + (endX - x) * t, z + (endZ - z) * t, Math.max(0, 26 - time));
 }
 
 export function cleanInput(raw = {}) {
@@ -101,13 +48,14 @@ export function cleanInput(raw = {}) {
     yaw: wrap(finite(actions.yaw)), pitch: clamp(finite(actions.pitch), -1.22, 1.22),
     fire: actions.fire === true, trigger: actions.trigger === true, aim: actions.aim === true, sprint: actions.sprint === true,
     jump: actions.jump === true, crouch: actions.crouch === true, reload: actions.reload === true,
-    loot: actions.loot === true, slot: actions.slot === 0 || actions.slot === 1 ? actions.slot : null
+    loot: actions.loot === true, use: actions.use === true, drop: actions.drop === true,
+    slot: Number.isInteger(actions.slot) && actions.slot >= 0 && actions.slot < INVENTORY_SIZE ? actions.slot : null
   };
 }
 
-export function moveFighter(fighter, input, dt) {
+export function moveFighter(fighter, input, dt, stage = STAGES[DEFAULT_STAGE]) {
   const { x, z, yaw, pitch, jump, crouch } = input;
-  const inWater = groundHeight(fighter.x, fighter.z) < -.62;
+  const inWater = groundHeight(fighter.x, fighter.z, true, stage) < -.62;
   if (input.sprint && crouch && !fighter.crouch && z > .6 && !fighter.y && !inWater && fighter.stamina >= 24) {
     fighter.slide = .64;
     fighter.stamina -= 22;
@@ -122,9 +70,9 @@ export function moveFighter(fighter, input, dt) {
   const speed = (fighter.slide ? 8 + 18 * fighter.slide : running ? 14 : crouch ? 4.5 : input.aim ? 6 : 9) * (inWater ? .68 : 1);
   const dx = (Math.cos(yaw) * x + Math.sin(yaw) * z) * speed * dt / length;
   const dz = (Math.sin(yaw) * x - Math.cos(yaw) * z) * speed * dt / length;
-  const clipped = (nx, nz) => cover.some(box => Math.abs(nx - box.x) < box.width / 2 + .58 && Math.abs(nz - box.z) < box.depth / 2 + .58);
-  const nx = clamp(fighter.x + dx, -FIELD_SIZE / 2 + 4, FIELD_SIZE / 2 - 4);
-  const nz = clamp(fighter.z + dz, -FIELD_SIZE / 2 + 4, FIELD_SIZE / 2 - 4);
+  const clipped = (nx, nz) => stage.cover.some(box => Math.abs(nx - box.x) < box.width / 2 + .58 && Math.abs(nz - box.z) < box.depth / 2 + .58);
+  const nx = clamp(fighter.x + dx, -stage.size / 2 + 4, stage.size / 2 - 4);
+  const nz = clamp(fighter.z + dz, -stage.size / 2 + 4, stage.size / 2 - 4);
   if (!clipped(nx, fighter.z)) fighter.x = nx;
   if (!clipped(fighter.x, nz)) fighter.z = nz;
   if (running) fighter.stamina = Math.max(0, fighter.stamina - dt * 19);
@@ -135,46 +83,128 @@ export function moveFighter(fighter, input, dt) {
   fighter.y = Math.max(0, fighter.y + fighter.vy * dt);
 }
 
-const stashes = [
-  [-121, -105, "pocket"], [-115, -91, "kodachi"], [111, -87, "long"], [126, -77, "tachi"],
-  [-108, 100, "thunder"], [-113, 107, "nodachi"], [110, 127, "volley"], [123, 135, "wakizashi"],
-  [-67, -109, "long"], [-102, -133, "tachi"], [-47, -102, "thunder"], [63, -109, "pocket"],
-  [-146, 18, "nodachi"], [-126, 25, "volley"], [-94, -22, "kodachi"], [136, -25, "tachi"],
-  [98, -31, "pocket"], [75, 12, "wakizashi"], [-48, 33, "tanegashima"], [-19, 51, "nodachi"],
-  [-67, 63, "pocket"], [-41, 66, "kodachi"], [-15, 73, "thunder"], [44, 52, "uchigatana"],
-  [110, 97, "long"], [134, 107, "volley"], [-6, 33, "med"], [-45, 85, "med"], [128, -62, "med"],
-  [-108, -108, "med"], [120, 113, "med"], [-116, 83, "med"], [78, 53, "med"]
-].map(([x, z, type], id) => ({ id, x, z, type, used: false }));
+export const SUPPLIES = {
+  ammo: { name: "鉄砲の弾", pile: 9, stack: 40 },
+  med: { name: "回復薬", pile: 1, stack: 3 }
+};
+const gunTypes = Object.keys(WEAPONS).filter(type => !WEAPONS[type].kind);
+const bladeTypes = Object.keys(WEAPONS).filter(type => WEAPONS[type].kind);
 
-export function createField(players, random = Math.random) {
+export function activeWeapon(fighter) {
+  return WEAPONS[fighter.inventory[fighter.slot]?.type];
+}
+
+export function reserveAmmo(fighter) {
+  return fighter.inventory.reduce((count, item) => count + (item?.type === "ammo" ? item.count : 0), 0);
+}
+
+function stock(type) {
+  if (SUPPLIES[type]) return { type, count: SUPPLIES[type].pile };
+  return WEAPONS[type].kind ? { type } : { type, ammo: WEAPONS[type].capacity };
+}
+
+function scatter(stage, count, random) {
+  const list = [], anchors = [...stage.landmarks.map(({ x, z }) => [x, z]), ...stage.spawns.slice(0, count)];
+  const usable = (x, z) => Math.abs(x) < stage.size / 2 - 7 && Math.abs(z) < stage.size / 2 - 7
+    && Math.abs(x - riverX(z, stage)) > 10
+    && !stage.cover.some(box => Math.abs(x - box.x) < box.width / 2 + 1.6 && Math.abs(z - box.z) < box.depth / 2 + 1.6)
+    && !list.some(item => Math.hypot(item.x - x, item.z - z) < 2.8);
+  function place(type, [cx, cz], near, spread) {
+    for (let tries = 0; tries < 52; tries++) {
+      const angle = random() * Math.PI * 2 + tries * 2.39996;
+      const radius = near + (random() + (tries % 6) * .1) * spread;
+      const x = Math.round(cx + Math.cos(angle) * radius), z = Math.round(cz + Math.sin(angle) * radius);
+      if (!usable(x, z)) continue;
+      list.push({ id: list.length, x, z, ...stock(type) });
+      return true;
+    }
+  }
+  for (let i = 0; i < count; i++) {
+    const spawn = stage.spawns[i];
+    if (!place("ammo", spawn, 2.05, .60)) place("ammo", spawn, 5, 10);
+    place(gunTypes[(i + 1) % gunTypes.length], spawn, 6, 7);
+    place(bladeTypes[(i + 2) % bladeTypes.length], spawn, 7, 7);
+    place("med", spawn, 8, 7);
+  }
+  const extras = 8 + count * 2;
+  for (let i = 0; i < extras; i++) {
+    const types = i % 2 ? bladeTypes : gunTypes;
+    place(types[(Math.floor(i / 2) + count) % types.length], anchors[i % anchors.length], 3, 21);
+  }
+  for (let i = 0; i < 8 + count * 2; i++) place("ammo", anchors[i % anchors.length], 3, 24);
+  for (let i = 0; i < 4; i++) place("med", anchors[i % anchors.length], 3, 18);
+  return list;
+}
+
+function deploy(fighter, [x, z]) {
+  const yaw = Math.atan2(-x, z);
+  Object.assign(fighter, {
+    x, z, y: 0, vy: 0, yaw, pitch: 0, hp: 100, stamina: 100, crouch: false, aim: false,
+    jumpHeld: false, slide: 0, slot: 0, inventory: [stock("tanegashima"), stock("uchigatana"), null, null, null],
+    firedAt: -Infinity, reloadAt: 0, input: cleanInput({ yaw }), alive: true, respawnAt: 0, botDecision: 0
+  });
+}
+
+export function createField(players, random = Math.random, { stage: stageId = DEFAULT_STAGE, mode = "survival", fill = true } = {}) {
+  const stage = STAGES[stageId];
   const names = ["赤備え", "山の斥候", "黒母衣", "鉄砲足軽"];
-  const all = [...players];
-  const bots = MAX_FIGHTERS - players.length;
-  for (let i = 0; i < bots; i++) all.push({ id: "cpu-" + i, name: names[i], bot: true });
-  return {
-    time: -3, random, loot: stashes.map(item => ({ ...item })), events: [], serial: 0, ended: false, winner: null,
-    fighters: all.map((player, i) => {
-      const [x, z] = SPAWNS[i];
-      return {
-        ...player, x, z, y: 0, vy: 0, yaw: Math.atan2(-x, z), pitch: 0, hp: 100, armor: 38, stamina: 100,
-        crouch: false, aim: false, jumpHeld: false, slide: 0, slot: 0, weapons: [...STARTING_WEAPONS], ammo: WEAPONS.tanegashima.capacity,
-        firedAt: -Infinity, reloadAt: 0, input: cleanInput({ yaw: Math.atan2(-x, z) }), alive: true, kills: 0, botDecision: 0
-      };
-    })
-  };
+  const fighters = players.map(player => ({ ...player, kills: 0 }));
+  for (let i = 0; fill && fighters.length < MAX_FIGHTERS; i++) fighters.push({ id: "cpu-" + i, name: names[i], bot: true, kills: 0 });
+  fighters.forEach((fighter, i) => deploy(fighter, stage.spawns[i]));
+  const loot = scatter(stage, fighters.length, random);
+  return { time: -3, stage, mode, random, loot, nextLoot: loot.length, events: [], serial: 0, ended: false, winner: null, fighters };
 }
 
 export function nearestLoot(field, fighter) {
-  let available = null;
-  let near = 3.5;
+  let available = null, near = 3.5;
   for (const item of field.loot) {
     const gap = distance(item, fighter);
-    if (!item.used && gap < near && (item.type !== "med" || fighter.hp < 100 || fighter.armor < 38)) {
-      available = item;
-      near = gap;
-    }
+    if (!item.used && gap < near) { available = item; near = gap; }
   }
   return available;
+}
+
+export function canTake(fighter, item) {
+  if (!item) return false;
+  return fighter.inventory.includes(null) ||
+    (SUPPLIES[item.type] && fighter.inventory.some(slot => slot?.type === item.type && slot.count < SUPPLIES[item.type].stack));
+}
+
+function take(fighter, item) {
+  if (!canTake(fighter, item)) return false;
+  const supply = SUPPLIES[item.type];
+  if (supply) {
+    let remaining = item.count;
+    for (const slot of fighter.inventory) {
+      if (slot?.type !== item.type) continue;
+      const amount = Math.min(remaining, supply.stack - slot.count);
+      slot.count += amount;
+      remaining -= amount;
+      if (!remaining) break;
+    }
+    const free = fighter.inventory.indexOf(null);
+    if (remaining && free !== -1) { fighter.inventory[free] = { type: item.type, count: remaining }; remaining = 0; }
+    item.count = remaining;
+    item.used = !remaining;
+  } else {
+    fighter.inventory[fighter.inventory.indexOf(null)] = WEAPONS[item.type].kind
+      ? { type: item.type } : { type: item.type, ammo: item.ammo };
+    item.used = true;
+  }
+  return true;
+}
+
+function consume(fighter, type, count) {
+  let used = 0;
+  for (const [index, slot] of fighter.inventory.entries()) {
+    if (slot?.type !== type) continue;
+    const amount = Math.min(slot.count, count - used);
+    slot.count -= amount;
+    used += amount;
+    if (!slot.count) fighter.inventory[index] = null;
+    if (used >= count) break;
+  }
+  return used;
 }
 
 function event(field, detail) {
@@ -182,8 +212,8 @@ function event(field, detail) {
   if (field.events.length > 24) field.events.shift();
 }
 
-function eye(fighter) {
-  return groundHeight(fighter.x, fighter.z) + fighter.y + (fighter.crouch ? 1.23 : 1.77);
+function eye(fighter, stage) {
+  return groundHeight(fighter.x, fighter.z, true, stage) + fighter.y + (fighter.crouch ? 1.23 : 1.77);
 }
 
 function rayBox(origin, dir, center, limits, range) {
@@ -204,16 +234,16 @@ function rayBox(origin, dir, center, limits, range) {
   return near;
 }
 
-function castCover(origin, direction, range) {
+function castCover(stage, origin, direction, range) {
   let end = range;
-  for (const box of cover) {
+  for (const box of stage.cover) {
     if (Math.abs(box.x - origin.x) > end + box.width / 2 || Math.abs(box.z - origin.z) > end + box.depth / 2) continue;
     const hit = rayBox(origin, direction, { x: box.x, y: (box.y + box.top) / 2, z: box.z },
       { x: box.width / 2, y: (box.top - box.y) / 2, z: box.depth / 2 }, end);
     if (hit !== null) end = hit;
   }
   for (let step = 1; step < end; step += 2) {
-    if (origin.y + direction.y * step < groundHeight(origin.x + direction.x * step, origin.z + direction.z * step)) return step;
+    if (origin.y + direction.y * step < groundHeight(origin.x + direction.x * step, origin.z + direction.z * step, true, stage)) return step;
   }
   return end;
 }
@@ -223,26 +253,27 @@ function knockOut(field, fighter, source) {
   fighter.alive = false;
   fighter.hp = 0;
   if (source) source.kills++;
+  if (field.mode === "skirmish" && !fighter.left) fighter.respawnAt = field.time + 3;
   event(field, { type: "down", from: source?.id ?? null, to: fighter.id });
 }
 
 function hurt(field, fighter, source, amount) {
   const facing = wrap(Math.atan2(source.x - fighter.x, fighter.z - source.z) - fighter.yaw);
-  if (fighter.aim && fighter.slot === 1 && fighter.stamina >= 8 && Math.abs(facing) < 1.05) {
+  const blade = activeWeapon(fighter);
+  if (fighter.aim && blade?.kind === 1 && fighter.stamina >= 8 && Math.abs(facing) < 1.05) {
     fighter.stamina -= 8;
-    amount *= 1 - WEAPONS[fighter.weapons[1]].guard;
+    amount *= 1 - blade.guard;
   }
-  const absorbed = Math.min(fighter.armor, amount);
-  fighter.armor -= absorbed;
-  fighter.hp = Math.max(0, fighter.hp - (amount - absorbed));
+  fighter.hp = Math.max(0, fighter.hp - amount);
   event(field, { type: "hit", from: source.id, to: fighter.id, damage: Math.round(amount) });
   if (!fighter.hp) knockOut(field, fighter, source);
 }
 
 function fire(field, fighter, weapon) {
-  const origin = { x: fighter.x, y: eye(fighter), z: fighter.z };
+  const { stage } = field;
+  const origin = { x: fighter.x, y: eye(fighter, stage), z: fighter.z };
   if (weapon.kind === 0) {
-    fighter.ammo--;
+    fighter.inventory[fighter.slot].ammo--;
     const damages = new Map();
     let trail;
     for (let i = 0; i < (weapon.pellets ?? 1); i++) {
@@ -250,10 +281,10 @@ function fire(field, fighter, weapon) {
       const yaw = fighter.yaw + (field.random() - .5) * spread;
       const pitch = fighter.pitch + (field.random() - .5) * spread;
       const dir = { x: Math.sin(yaw) * Math.cos(pitch), y: Math.sin(pitch), z: -Math.cos(yaw) * Math.cos(pitch) };
-      let closest = castCover(origin, dir, weapon.range), target, headshot;
+      let closest = castCover(stage, origin, dir, weapon.range), target, headshot;
       for (const other of field.fighters) {
         if (other === fighter || !other.alive) continue;
-        const feet = groundHeight(other.x, other.z) + other.y;
+        const feet = groundHeight(other.x, other.z, true, stage) + other.y;
         const height = other.crouch ? 1.36 : 1.94;
         const hit = rayBox(origin, dir, { x: other.x, y: feet + height / 2, z: other.z }, { x: .59, y: height / 2, z: .59 }, closest);
         if (hit === null) continue;
@@ -276,117 +307,147 @@ function fire(field, fighter, weapon) {
   for (const other of field.fighters) {
     if (fighter === other || !other.alive) continue;
     const gap = distance(fighter, other);
-    if (gap > weapon.range || Math.abs(eye(other) - origin.y) > 1.8) continue;
+    if (gap > weapon.range || Math.abs(eye(other, stage) - origin.y) > 1.8) continue;
     const yaw = Math.atan2(other.x - fighter.x, fighter.z - other.z);
     if (Math.abs(wrap(yaw - fighter.yaw)) > weapon.arc) continue;
-    if (castCover(origin, { x: Math.sin(yaw), y: 0, z: -Math.cos(yaw) }, gap) >= gap) hurt(field, other, fighter, weapon.damage);
+    if (castCover(stage, origin, { x: Math.sin(yaw), y: 0, z: -Math.cos(yaw) }, gap) >= gap) hurt(field, other, fighter, weapon.damage);
   }
 }
 
 function botInput(field, bot, zone) {
+  const { stage } = field;
   const rivals = field.fighters.filter(other => other.alive && other !== bot).sort((a, b) => distance(bot, a) - distance(bot, b));
   const target = rivals[0];
   if (!target) return cleanInput();
   const gap = distance(bot, target);
   const near = gap < 82;
-  const outside = distance(bot, zone) > zone.radius - 7;
+  const outside = zone && distance(bot, zone) > zone.radius - 7;
   if (field.time >= bot.botDecision) {
     bot.botDecision = field.time + .22 + field.random() * .3;
     bot.botError = (field.random() - .5) * (.036 + Math.min(gap, 90) * .0011);
     bot.botStrafe = field.random() < .55 ? (field.random() < .5 ? -.56 : .56) : 0;
   }
-  const loot = !near && field.time < 23 && field.loot.find(item => !item.used && distance(item, bot) < 17 && item.type !== "med");
-  const order = outside ? zone : loot || (near ? target : LANDMARKS[(Number(bot.id.at(-1)) + 2) % LANDMARKS.length]);
+  const rifle = bot.inventory.findIndex(item => item && WEAPONS[item.type]?.kind === 0);
+  const blade = bot.inventory.findIndex(item => item && WEAPONS[item.type]?.kind === 1);
+  const needsAmmo = !bot.inventory[rifle]?.ammo && !reserveAmmo(bot);
+  const loot = !outside && (needsAmmo || !near) && field.loot.find(item => !item.used && distance(item, bot) < 23 &&
+    canTake(bot, item) && (needsAmmo ? item.type === "ammo" : item.type === "med"));
+  const landmarks = stage.landmarks;
+  const order = outside ? zone : loot || (near ? target : landmarks[(Number(bot.id.at(-1)) + 2) % landmarks.length]);
   const yaw = Math.atan2(order.x - bot.x, bot.z - order.z);
   const aim = near && !outside && !loot;
-  const slot = gap < 3.3 ? 1 : 0;
+  const melee = gap < 3.3 || needsAmmo;
+  const slot = melee ? blade : rifle;
   const strafe = bot.botStrafe;
   const dir = { x: Math.sin(yaw), y: 0, z: -Math.cos(yaw) };
-  const blocked = castCover({ x: bot.x, y: eye(bot), z: bot.z }, dir, Math.min(gap, 7)) < Math.min(gap, 7);
+  const height = eye(bot, stage);
+  const blocked = castCover(stage, { x: bot.x, y: height, z: bot.z }, dir, Math.min(gap, 7)) < Math.min(gap, 7);
   return cleanInput({
-    yaw: yaw + (aim ? bot.botError : 0), pitch: aim ? Math.atan2(eye(target) - .47 - eye(bot), gap) : 0,
-    x: blocked ? (strafe > 0 ? 1 : -1) : aim ? strafe : 0, z: aim && gap < 34 && gap > 3.5 ? 0 : 1,
-    aim: aim && gap > 5, fire: aim && gap <= (slot ? 3.6 : 70) && !blocked,
-    slot, sprint: !aim, loot: Boolean(loot) || bot.hp < 72 || bot.armor < 26
+    yaw: yaw + (aim ? bot.botError : 0), pitch: aim ? Math.atan2(eye(target, stage) - .47 - height, gap) : 0,
+    x: blocked ? (strafe > 0 ? 1 : -1) : aim ? strafe : 0, z: aim && !melee && gap < 34 && gap > 3.5 ? 0 : 1,
+    aim: aim && gap > 5 && !melee, fire: aim && gap <= (melee ? 3.2 : 70) && !blocked,
+    slot, sprint: !aim || melee, loot: Boolean(loot) || bot.hp < 72, use: bot.hp < 63
   });
+}
+
+function respawn(field, fighter) {
+  const points = field.stage.spawns;
+  const spawn = points.reduce((best, candidate) => {
+    const clear = ([x, z]) => Math.min(...field.fighters.filter(peer => peer.alive).map(peer => distance(peer, { x, z })));
+    return clear(candidate) > clear(best) ? candidate : best;
+  });
+  deploy(fighter, spawn);
+  event(field, { type: "respawn", to: fighter.id });
 }
 
 export function advanceField(field, dt = STEP) {
   if (field.ended) return;
   field.time += dt;
   if (field.time < 0) return;
-  const zone = safeZone(field.time);
+  const { stage, mode } = field;
+  const zone = mode === "survival" ? safeZone(field.time, stage) : null;
   for (const fighter of field.fighters) {
-    if (!fighter.alive) continue;
+    if (!fighter.alive) {
+      if (fighter.respawnAt && field.time >= fighter.respawnAt && !fighter.left) respawn(field, fighter);
+      continue;
+    }
     const input = fighter.bot ? botInput(field, fighter, zone) : fighter.input;
-    moveFighter(fighter, input, dt);
-    if (distance(fighter, zone) > zone.radius) {
+    moveFighter(fighter, input, dt, stage);
+    if (zone && distance(fighter, zone) > zone.radius) {
       fighter.hp = Math.max(0, fighter.hp - dt * (3 + field.time * .061));
       if (!fighter.hp) { knockOut(field, fighter); continue; }
     }
-    if (fighter.reloadAt && field.time >= fighter.reloadAt) {
-      fighter.ammo = WEAPONS[fighter.weapons[0]].capacity;
+    if (input.slot !== null && input.slot !== fighter.slot) {
+      fighter.slot = input.slot;
       fighter.reloadAt = 0;
     }
-    if (input.slot !== null) fighter.slot = input.slot;
-    if (input.loot) {
+    if (input.drop && fighter.inventory[fighter.slot]) {
+      field.loot.push({ ...fighter.inventory[fighter.slot], id: field.nextLoot++, x: fighter.x, z: fighter.z });
+      fighter.inventory[fighter.slot] = null;
+      fighter.reloadAt = 0;
+    } else if (input.loot) {
       const item = nearestLoot(field, fighter);
-      if (item && item.id !== fighter.lastPickup && (item.type === "med" || !fighter.weapons.includes(item.type))) {
-        if (item.type === "med") {
-          fighter.hp = Math.min(100, fighter.hp + 42);
-          fighter.armor = Math.min(38, fighter.armor + 17);
-          item.used = true;
-        } else {
-          const weapon = WEAPONS[item.type];
-          [fighter.weapons[weapon.kind], item.type] = [item.type, fighter.weapons[weapon.kind]];
-          fighter.slot = weapon.kind;
-          if (weapon.kind === 0) {
-            [fighter.ammo, item.ammo] = [item.ammo ?? weapon.capacity, fighter.ammo];
-            fighter.reloadAt = 0;
-          }
-        }
-        // One swap per approach or button press; holding the button cannot swap back.
-        fighter.lastPickup = item.id;
-        event(field, { type: "loot", from: fighter.id });
-      }
-    } else {
-      fighter.lastPickup = null;
+      if (item && take(fighter, item)) event(field, { type: "loot", from: fighter.id });
     }
-    const weapon = WEAPONS[fighter.weapons[fighter.slot]];
+    const selected = fighter.inventory[fighter.slot];
     const attacking = input.fire || input.trigger;
-    if (weapon.kind === 0 && !fighter.reloadAt && fighter.ammo < weapon.capacity && (input.reload || (attacking && !fighter.ammo))) {
-      fighter.reloadAt = field.time + weapon.cycle;
-      event(field, { type: "reload", from: fighter.id });
+    if ((input.use || (attacking && selected?.type === "med")) && fighter.hp < 100 && consume(fighter, "med", 1)) {
+      fighter.hp = Math.min(100, fighter.hp + 42);
+      event(field, { type: "loot", from: fighter.id });
     }
-    const ready = weapon.kind === 0 ? fighter.ammo > 0 && !fighter.reloadAt : fighter.stamina >= weapon.cost;
+    const weapon = activeWeapon(fighter);
+    if (!weapon) continue;
+    if (!weapon.kind) {
+      if (fighter.reloadAt && field.time >= fighter.reloadAt) {
+        selected.ammo += consume(fighter, "ammo", weapon.capacity - selected.ammo);
+        fighter.reloadAt = 0;
+      }
+      if (!fighter.reloadAt && selected.ammo < weapon.capacity && reserveAmmo(fighter) && (input.reload || (attacking && !selected.ammo))) {
+        fighter.reloadAt = field.time + weapon.cycle;
+        event(field, { type: "reload", from: fighter.id });
+      }
+    }
+    const ready = weapon.kind ? fighter.stamina >= weapon.cost : selected.ammo > 0 && !fighter.reloadAt;
     if (attacking && ready && field.time - fighter.firedAt >= weapon.delay) {
       fighter.firedAt = field.time;
       fire(field, fighter, weapon);
+      if (mode === "skirmish" && fighter.kills >= MODES.skirmish.goal) break;
     }
   }
+  if (field.loot.some(item => item.used)) field.loot = field.loot.filter(item => !item.used);
   const living = field.fighters.filter(fighter => fighter.alive);
-  if (living.length <= 1 || field.time >= 218) {
+  if (mode === "survival" && (living.length <= 1 || field.time >= 218)) {
     field.ended = true;
-    const finalists = living.sort((a, b) => (b.hp + b.armor) - (a.hp + a.armor) || b.kills - a.kills);
+    const finalists = living.sort((a, b) => b.hp - a.hp || b.kills - a.kills);
     field.winner = finalists[0]?.id ?? null;
     for (const remaining of finalists.slice(1)) knockOut(field, remaining);
+  } else if (mode === "skirmish") {
+    const ranks = field.fighters.filter(fighter => !fighter.left).sort((a, b) => b.kills - a.kills || b.hp - a.hp);
+    if (ranks.length < 2 || field.time >= MODES.skirmish.seconds || ranks[0]?.kills >= MODES.skirmish.goal) {
+      field.ended = true;
+      field.winner = ranks[0]?.id ?? null;
+    }
   }
 }
 
 export function leaveField(field, id) {
   const fighter = field.fighters.find(peer => peer.id === id);
-  if (fighter) knockOut(field, fighter);
+  if (fighter) {
+    fighter.left = true;
+    knockOut(field, fighter);
+  }
 }
 
-export function fieldSnapshot(field) {
+export function fieldSnapshot(field, includeLoot = true) {
   const round = value => Math.round(value * 1000) / 1000;
   return {
-    time: round(field.time), ended: field.ended, winner: field.winner,
-    fighters: field.fighters.map(({ id, name, bot, x, z, y, vy, yaw, pitch, hp, armor, stamina, crouch, aim, jumpHeld, slide, slot, weapons, ammo, reloadAt, alive, kills }) => ({
+    time: round(field.time), ended: field.ended, winner: field.winner, stage: field.stage.id, mode: field.mode,
+    fighters: field.fighters.map(({ id, name, bot, x, z, y, vy, yaw, pitch, hp, stamina, crouch, aim, jumpHeld, slide, slot, inventory,
+      reloadAt, alive, kills, respawnAt, left }) => ({
       id, name, bot, x: round(x), z: round(z), y: round(y), vy: round(vy), yaw: round(yaw), pitch: round(pitch),
-      hp: round(hp), armor: round(armor), stamina: round(stamina), crouch, aim, jumpHeld, slide: round(slide),
-      slot, weapons: [...weapons], ammo, reloadAt, alive, kills
+      hp: round(hp), stamina: round(stamina), crouch, aim, jumpHeld, slide: round(slide), slot,
+      inventory: inventory.map(item => item && { ...item }), reloadAt, alive, kills, respawnAt, left
     })),
-    loot: field.loot.filter(item => !item.used).map(({ id, x, z, type }) => ({ id, x, z, type })), events: field.events
+    ...(includeLoot ? { loot: field.loot.map(item => ({ ...item })) } : {}), events: field.events
   };
 }

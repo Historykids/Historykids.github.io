@@ -2,20 +2,23 @@ import { arcadeSocket } from "./arcade-chat.mjs?v=4";
 import { playerName } from "./arcade-chat-rules.mjs?v=3";
 import { raceName, readRaceStorage } from "./touge-racing-profile.mjs?v=6";
 import {
-  FIELD_PROTOCOL, FIELD_SIZE, LANDMARKS, MAX_FIGHTERS, STEP, WEAPONS,
-  advanceField, cleanInput, createField, fieldSnapshot, moveFighter, nearestLoot, riverX, safeZone
-} from "./sengoku-field-rules.mjs?v=1";
+  FIELD_PROTOCOL, INVENTORY_SIZE, MAX_FIGHTERS, ROOM_LIMIT, MODES, STEP, SUPPLIES, WEAPONS,
+  activeWeapon, advanceField, canTake, cleanInput, createField, fieldSnapshot, moveFighter, nearestLoot, reserveAmmo, safeZone
+} from "./sengoku-field-rules.mjs?v=2";
+import { DEFAULT_STAGE, STAGES, riverX } from "./sengoku-field-stages.mjs?v=1";
 
 const el = id => document.getElementById(id);
 const canvas = el("battlefield");
 const touchDevice = matchMedia("(pointer: coarse)").matches;
 const map = el("minimap").getContext("2d");
 const keys = new Set();
-const oneShot = { jump: false, loot: false, reload: false, trigger: false, slot: null };
+const oneShot = { jump: false, loot: false, reload: false, trigger: false, use: false, drop: false, slot: null };
 const look = { yaw: 0, pitch: 0 };
 const stick = { x: 0, z: 0 };
+const correction = { x: 0, z: 0, y: 0 };
 const empty = cleanInput();
-let scene, snapshot, local, predicted, myId, socket, connecting;
+let scene, snapshot, local, predicted, myId, socket, connecting, linkMode, heartbeat;
+let room, roomYou, roomList = [], roomPanel = "directory", roomReady = false;
 let view = "lobby", overlayType = "", serial = 0, elapsed = 0, nextSend = 0, accumulator = 0;
 let connected = false, heldFire = false, heldAim = false, touchAim = false, touchCrouch = false;
 let lockedAt = 0;
@@ -23,6 +26,7 @@ let hitUntil = 0, damageUntil = 0, nextFootstep = 0, audible = true, audio, nois
 let notices = [], lootMark = "", lastHud = -1, onlineDeadline = 0;
 
 const own = () => snapshot?.fighters.find(peer => peer.id === myId);
+const currentStage = () => STAGES[snapshot?.stage ?? DEFAULT_STAGE];
 const alias = () => playerName(readRaceStorage("historykids.bushoPvp.name")) || raceName() || "名もなき武将";
 const node = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
 
@@ -109,30 +113,39 @@ function event(entry) {
 
 function receive(state, starting = false) {
   const old = own();
-  snapshot = state;
+  const previousTime = snapshot?.time ?? state.time;
+  snapshot = { ...state, loot: state.loot ?? snapshot?.loot ?? [] };
   const me = own();
   if (!me) return;
-  if (starting || !predicted || Math.hypot(me.x - predicted.x, me.z - predicted.z) > 5) {
+  const respawned = old && !old.alive && me.alive;
+  if (starting || respawned || !predicted || Math.hypot(me.x - predicted.x, me.z - predicted.z) > 7) {
     predicted = { ...me };
+    correction.x = correction.z = correction.y = 0;
   } else if (me.alive) {
-    const blend = local ? 1 : .42;
-    predicted.x += (me.x - predicted.x) * blend;
-    predicted.z += (me.z - predicted.z) * blend;
-    predicted.y += (me.y - predicted.y) * blend;
-    predicted.vy += (me.vy - predicted.vy) * blend;
-    predicted.stamina = me.stamina;
+    if (local) Object.assign(predicted, me);
+    else {
+      const since = state.time - previousTime;
+      const factor = old && since > .02 ? Math.min(1, .055 / since) : 0;
+      const dx = me.x - predicted.x + (old ? (me.x - old.x) * factor : 0);
+      const dz = me.z - predicted.z + (old ? (me.z - old.z) * factor : 0);
+      correction.x = Math.abs(dx) > .30 ? dx : 0;
+      correction.z = Math.abs(dz) > .30 ? dz : 0;
+      correction.y = Math.abs(me.y - predicted.y) > .14 ? me.y - predicted.y : 0;
+      predicted.stamina = me.stamina;
+    }
   }
-  if (starting) {
+  if (starting || respawned) {
     look.yaw = me.yaw;
     look.pitch = me.pitch;
+    scene.resetCamera();
   }
   if (old?.alive && !me.alive) {
     resetControls();
-    if (document.pointerLockElement) document.exitPointerLock?.();
+    if (state.mode === "survival" && document.pointerLockElement) document.exitPointerLock?.();
   }
-  const lootState = state.loot.map(item => item.id + "-" + item.type).join(",");
+  const lootState = snapshot.loot.map(item => item.id + "-" + item.type).join(",");
   if (lootState !== lootMark) {
-    scene.setProp(state.loot);
+    scene.setProp(snapshot.loot);
     lootMark = lootState;
   }
   for (const detail of state.events) {
@@ -142,10 +155,12 @@ function receive(state, starting = false) {
   }
   if (state.ended && overlayType !== "result") {
     const winner = state.fighters.find(fighter => fighter.id === state.winner);
-    const title = me.id === state.winner ? "勝ち残り" : "決着";
+    const title = me.id === state.winner ? "勝利" : "決着";
+    const result = state.mode === "skirmish" ? (winner ? winner.name + " が " + winner.kills + " 撃破で勝利。" : "試合終了。")
+      : winner ? winner.name + " が最後まで生き残った。" : "全員が脱落した。";
     resetControls();
-    showOverlay("result", title, (winner ? winner.name + " が最後まで生き残った。" : "全員が脱落した。") + " あなたの撃破 " + me.kills,
-      local ? "もう一戦" : "再マッチング");
+    showOverlay("result", title, result + " あなたの撃破 " + me.kills,
+      local ? "もう一戦" : room ? "ルームに戻る" : "再マッチング");
     if (document.pointerLockElement) document.exitPointerLock?.();
   }
 }
@@ -158,8 +173,7 @@ function setQueue(state, count = "") {
   el("queue-panel").hidden = !state;
   el("queue-state").textContent = state;
   el("queue-count").textContent = count;
-  el("queue").disabled = Boolean(state) || !scene;
-  el("practice").disabled = Boolean(state) || !scene;
+  for (const id of ["queue", "practice", "open-create", "open-rooms"]) el(id).disabled = Boolean(state) || !scene;
 }
 
 function disconnect() {
@@ -167,6 +181,8 @@ function disconnect() {
   socket = null;
   connecting = false;
   connected = false;
+  linkMode = null;
+  clearInterval(heartbeat);
   if (connection?.readyState === WebSocket.OPEN) connection.send('{"type":"leave"}');
   connection?.close();
 }
@@ -199,6 +215,8 @@ function showOverlay(type, title, copy, action) {
 
 function returnToLobby(message = "") {
   disconnect();
+  room = null;
+  if (el("rooms").open) el("rooms").close();
   local = snapshot = predicted = null;
   myId = null;
   overlayType = "";
@@ -223,9 +241,11 @@ function enterBattle(id, state) {
   nextSend = 0;
   resetControls();
   setView("battle");
+  if (el("rooms").open) el("rooms").close();
   showOverlay("");
   setQueue("");
   showMessage();
+  scene.setStage(STAGES[state.stage]);
   receive(state, true);
 }
 
@@ -243,10 +263,11 @@ function practice() {
   lock();
 }
 
-function join() {
+function join(mode = "queue") {
   enableAudio();
   disconnect();
-  setQueue("戦場に接続中…");
+  linkMode = mode;
+  if (mode === "queue") setQueue("戦場に接続中…");
   showMessage();
   local = null;
   try { socket = arcadeSocket("field/match"); }
@@ -259,7 +280,8 @@ function join() {
     const message = JSON.parse(data);
     if (message.type === "hello") {
       if (message.protocol !== FIELD_PROTOCOL) return returnToLobby("ページを読み直してから出陣してね。");
-      connection.send(JSON.stringify({ type: "join", protocol: FIELD_PROTOCOL, name: alias() }));
+      send({ type: "join", protocol: FIELD_PROTOCOL, name: alias(), mode });
+      heartbeat = setInterval(() => send({ type: "ping" }), 12000);
     } else if (message.type === "queue") {
       connecting = false;
       setQueue("対戦相手を探しています", message.count + " / 4人　残り " + message.seconds + "秒");
@@ -270,11 +292,97 @@ function join() {
       if (!touchDevice) showOverlay("start", "出陣", "クリックで視点操作を開始。待機中も試合は進むよ。", "戦場に入る");
     } else if (message.type === "state" && connected) {
       receive(message.state);
+    } else if (mode === "rooms") {
+      receiveRoom(message);
     }
   });
   connection.addEventListener("close", () => {
-    if (connection === socket && overlayType !== "result") returnToLobby("オンラインとの接続が切れたよ。もう一度出陣できる。");
+    if (connection === socket && (mode === "rooms" || overlayType !== "result")) returnToLobby("オンラインとの接続が切れたよ。もう一度出陣できる。");
   });
+}
+
+function send(message) {
+  if (socket?.readyState !== WebSocket.OPEN) return false;
+  socket.send(JSON.stringify(message));
+  return true;
+}
+
+function renderRooms(message = "") {
+  el("rooms-title").textContent = room?.name ?? (roomPanel === "create" ? "ルームを作成" : "ルームに入る");
+  el("rooms-status").textContent = message || (!roomReady ? "接続中…" : "");
+  el("create-form").hidden = !!room || roomPanel !== "create";
+  el("room-directory").hidden = !!room || roomPanel !== "directory";
+  el("current-room").hidden = !room;
+  el("create-room").disabled = !roomReady;
+  if (room) {
+    const host = room.host === roomYou;
+    el("current-settings").textContent = STAGES[room.stage].name + " ／ " + MODES[room.mode].name + " ／ " + room.count + " / " + room.limit + "人";
+    el("room-players").replaceChildren(...room.players.map(player => node("li", player.name +
+      (player.id === room.host ? "（部屋主）" : "") + (player.id === roomYou ? "（自分）" : ""))));
+    el("start-room").hidden = !host;
+    el("start-room").disabled = room.count < 2 || room.active;
+    if (!message) el("rooms-status").textContent = room.active ? "対戦中" : room.count < 2 ? "参加者が2人以上になると始められるよ。"
+      : host ? "準備ができたら対戦を始めよう。" : "部屋主の開始を待っています。";
+    return;
+  }
+  const rows = roomList.map(entry => {
+    const row = node("li", ""), info = node("div", ""), button = node("button", "入る");
+    info.append(node("strong", entry.name), node("small", STAGES[entry.stage].name + " ／ " + MODES[entry.mode].name +
+      " ／ " + entry.count + " / " + entry.limit + "人" + (entry.active ? " ／ 対戦中" : entry.count === entry.limit ? " ／ 満員" : "")));
+    button.type = "button";
+    button.setAttribute("aria-label", entry.name + "に入る");
+    button.disabled = entry.active || entry.count >= entry.limit;
+    button.onclick = () => send({ type: "join-room", roomId: entry.id });
+    row.append(info, button);
+    return row;
+  });
+  el("room-list").replaceChildren(...rows);
+  if (!message && roomReady && roomPanel === "directory" && !rows.length) el("rooms-status").textContent = "公開ルームはまだありません。";
+}
+
+function receiveRoom(message) {
+  if (message.type === "room-list") {
+    connecting = false;
+    roomReady = true;
+    roomList = message.rooms;
+  } else if (message.type === "room") {
+    room = message.room;
+    roomYou = message.you;
+  } else if (message.type === "room-left") {
+    room = null;
+    roomPanel = "directory";
+  } else if (message.type === "room-error") {
+    return renderRooms({
+      "cannot-start": "部屋主は2人以上そろったときに対戦を始められるよ。",
+      "room-unavailable": "このルームは入れなくなったよ。別のルームを選んでね。",
+      "directory-full": "公開できるルームが上限に達したよ。",
+      settings: "ステージ・ルール・人数を選び直してね。"
+    }[message.reason]);
+  } else return;
+  if (view === "lobby") renderRooms();
+}
+
+function openRooms(panel) {
+  room = null;
+  roomList = [];
+  roomReady = false;
+  roomPanel = panel;
+  renderRooms();
+  el("rooms").showModal();
+  join("rooms");
+}
+
+function returnToRoom() {
+  local = snapshot = predicted = null;
+  myId = null;
+  connected = false;
+  resetControls();
+  showOverlay("");
+  setView("lobby");
+  el("touch").hidden = true;
+  scene.setProp([]);
+  renderRooms();
+  el("rooms").showModal();
 }
 
 function controls() {
@@ -290,21 +398,23 @@ function controls() {
 }
 
 function clearActions() {
-  oneShot.jump = oneShot.loot = oneShot.reload = oneShot.trigger = false;
+  oneShot.jump = oneShot.loot = oneShot.reload = oneShot.trigger = oneShot.use = oneShot.drop = false;
   oneShot.slot = null;
 }
 
 function updateLook(dx, dy) {
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
   const speed = heldAim || touchAim ? .00165 : .0027;
   look.yaw = Math.atan2(Math.sin(look.yaw + dx * speed), Math.cos(look.yaw + dx * speed));
   look.pitch = Math.max(-1.21, Math.min(1.21, look.pitch - dy * speed));
 }
 
 const actionKeys = {
-  Space: "jump", KeyE: "loot", KeyR: "reload"
+  Space: "jump", KeyE: "loot", KeyR: "reload", KeyG: "drop", KeyH: "use"
 };
+const slotKeys = Array.from({ length: INVENTORY_SIZE }, (_, i) => "Digit" + (i + 1));
 const gameKeys = new Set([...Object.keys(actionKeys), "KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown",
-  "ArrowLeft", "ArrowRight", "ShiftLeft", "ShiftRight", "KeyC", "KeyF", "Digit1", "Digit2"]);
+  "ArrowLeft", "ArrowRight", "ShiftLeft", "ShiftRight", "KeyC", "KeyF", ...slotKeys]);
 document.addEventListener("keydown", event => {
   if (view !== "battle" || overlayType || !gameKeys.has(event.code)) return;
   event.preventDefault();
@@ -312,7 +422,7 @@ document.addEventListener("keydown", event => {
   if (event.repeat) return;
   if (event.code === "KeyF") oneShot.trigger = true;
   if (actionKeys[event.code]) oneShot[actionKeys[event.code]] = true;
-  if (event.code === "Digit1" || event.code === "Digit2") oneShot.slot = Number(event.code.at(-1)) - 1;
+  if (slotKeys.includes(event.code)) oneShot.slot = slotKeys.indexOf(event.code);
 });
 document.addEventListener("keyup", event => keys.delete(event.code));
 document.addEventListener("pointerlockchange", () => {
@@ -405,20 +515,48 @@ el("touch-crouch").onclick = () => {
   touchCrouch = !touchCrouch;
   el("touch-crouch").setAttribute("aria-pressed", String(touchCrouch));
 };
-el("gun-slot").onclick = () => { oneShot.slot = 0; };
-el("blade-slot").onclick = () => { oneShot.slot = 1; };
+const inventoryButtons = slotKeys.map((_, i) => {
+  const button = node("button", "");
+  button.type = "button";
+  button.id = "inventory-" + (i + 1);
+  button.append(node("small", String(i + 1)), node("strong", "空き"));
+  button.onclick = () => { oneShot.slot = i; };
+  el("loadout").append(button);
+  return button;
+});
+el("use-med").onclick = () => { oneShot.use = true; };
+el("drop-item").onclick = () => { oneShot.drop = true; };
 el("continue").onclick = () => {
   if (overlayType === "result") {
     if (local) practice();
+    else if (room) returnToRoom();
     else { returnToLobby(); join(); }
   } else lock();
 };
 el("leave").onclick = () => returnToLobby();
 el("practice").onclick = practice;
-el("queue").onclick = join;
+el("queue").onclick = () => join();
 el("cancel-queue").onclick = () => returnToLobby();
 el("open-guide").onclick = () => el("guide").showModal();
 el("close-guide").onclick = () => el("guide").close();
+el("open-create").onclick = () => openRooms("create");
+el("open-rooms").onclick = () => openRooms("directory");
+el("close-rooms").onclick = () => el("rooms").close();
+el("rooms").addEventListener("close", () => { if (view === "lobby" && linkMode === "rooms") returnToLobby(); });
+el("start-room").onclick = () => send({ type: "start-room" });
+el("exit-room").onclick = () => send({ type: "leave-room" });
+for (const [id, options] of [["room-stage", STAGES], ["room-mode", MODES]]) {
+  for (const [key, entry] of Object.entries(options)) {
+    el(id).add(new Option(entry.name + (entry.size ? "（" + entry.size + "m四方）" : ""), key));
+  }
+}
+for (let n = 2; n <= ROOM_LIMIT; n++) el("room-limit").add(new Option(n + "人", String(n), n === ROOM_LIMIT, n === ROOM_LIMIT));
+el("room-mode").onchange = () => { el("room-mode-info").textContent = MODES[el("room-mode").value].summary; };
+el("room-mode").onchange();
+el("create-form").onsubmit = event => {
+  event.preventDefault();
+  send({ type: "create-room", stage: el("room-stage").value, mode: el("room-mode").value, limit: Number(el("room-limit").value) });
+};
 el("mute").onclick = () => {
   audible = !audible;
   el("mute").textContent = audible ? "音量オン" : "消音中";
@@ -426,28 +564,30 @@ el("mute").onclick = () => {
   if (audible) enableAudio();
 };
 
-function mapDraw(zone, fighter) {
+function mapDraw(zone, fighter, stage) {
   if (!map) return;
-  const s = 240 / FIELD_SIZE;
+  const s = 240 / stage.size;
   const pt = value => value * s + 120;
   map.clearRect(0, 0, 240, 240);
   map.strokeStyle = "#658880";
   map.lineWidth = 6;
   map.beginPath();
   for (let i = 0; i <= 80; i++) {
-    const z = (i / 80 - .5) * FIELD_SIZE;
-    const x = pt(riverX(z));
+    const z = (i / 80 - .5) * stage.size;
+    const x = pt(riverX(z, stage));
     if (!i) map.moveTo(x, pt(z)); else map.lineTo(x, pt(z));
   }
   map.stroke();
-  map.beginPath();
-  map.arc(pt(zone.x), pt(zone.z), zone.radius * s, 0, Math.PI * 2);
-  map.lineWidth = 1.6;
-  map.strokeStyle = "#efb26d";
-  map.fillStyle = "#e7ad591b";
-  map.fill();
-  map.stroke();
-  for (const { x, z, name } of LANDMARKS) {
+  if (zone) {
+    map.beginPath();
+    map.arc(pt(zone.x), pt(zone.z), zone.radius * s, 0, Math.PI * 2);
+    map.lineWidth = 1.6;
+    map.strokeStyle = "#efb26d";
+    map.fillStyle = "#e7ad591b";
+    map.fill();
+    map.stroke();
+  }
+  for (const { x, z, name } of stage.landmarks) {
     map.beginPath();
     map.arc(pt(x), pt(z), 2.3, 0, Math.PI * 2);
     map.fillStyle = "#ecdbb6";
@@ -465,38 +605,52 @@ function mapDraw(zone, fighter) {
   map.restore();
 }
 
-function display(me, fighter, zone, input) {
+function display(me, fighter, zone, input, stage) {
   const spectating = !me.alive && !snapshot.ended;
+  const scoring = snapshot.mode === "skirmish";
   const seconds = Math.ceil(-snapshot.time);
   el("seat").hidden = !spectating && seconds < 1;
-  el("seat").textContent = spectating ? "観戦中　" + fighter.name : seconds + " 秒後に開戦";
-  el("remaining").textContent = snapshot.fighters.filter(peer => peer.alive).length;
+  el("seat").textContent = spectating ? (scoring ? Math.max(0, Math.ceil(me.respawnAt - snapshot.time)) + " 秒で復帰" : "観戦中　" + fighter.name)
+    : seconds + " 秒後に開戦";
+  el("remaining").textContent = snapshot.fighters.filter(peer => scoring ? !peer.left : peer.alive).length;
+  el("remaining-label").textContent = scoring ? "参加" : "生存";
   el("kills").textContent = "撃破 " + me.kills;
   el("fighter-name").textContent = fighter.name;
   el("health").value = fighter.hp;
   el("health-number").textContent = Math.ceil(fighter.hp);
-  el("armor").value = fighter.armor;
   el("stamina").value = fighter.stamina;
+  el("stamina-number").textContent = Math.ceil(fighter.stamina);
   el("reticle").classList.toggle("tight", input.aim);
   const headings = ["北", "北東", "東", "南東", "南", "南西", "西", "北西"];
   el("direction").textContent = headings[((Math.round(fighter.yaw / (Math.PI / 4)) % 8) + 8) % 8];
-  const closest = LANDMARKS.reduce((best, next) => Math.hypot(fighter.x - next.x, fighter.z - next.z) < Math.hypot(fighter.x - best.x, fighter.z - best.z) ? next : best);
+  const closest = stage.landmarks.reduce((best, next) => Math.hypot(fighter.x - next.x, fighter.z - next.z) < Math.hypot(fighter.x - best.x, fighter.z - best.z) ? next : best);
   el("place").textContent = closest.name;
-  const outside = Math.hypot(fighter.x - zone.x, fighter.z - zone.z) > zone.radius;
-  el("zone-status").textContent = outside ? "戦域外 · 体力減少" : zone.wait > 0 ? "縮小まで " + Math.ceil(zone.wait) + " 秒" : "戦域が縮小中";
+  const outside = zone && Math.hypot(fighter.x - zone.x, fighter.z - zone.z) > zone.radius;
+  el("zone-status").textContent = scoring ? "決着まで " + Math.max(0, Math.ceil(MODES.skirmish.seconds - Math.max(0, snapshot.time))) + " 秒"
+    : outside ? "戦域外 · 体力減少" : zone.wait > 0 ? "縮小まで " + Math.ceil(zone.wait) + " 秒" : "戦域が縮小中";
   el("damage").classList.toggle("active", !spectating && (damageUntil > elapsed || outside));
   el("hitmark").classList.toggle("active", hitUntil > elapsed);
-  for (const [index, id] of ["gun-slot", "blade-slot"].entries()) {
-    el(id).querySelector("strong").textContent = WEAPONS[fighter.weapons[index]].name;
-    el(id).setAttribute("aria-pressed", String(fighter.slot === index));
-    el(id).disabled = !me.alive;
+  for (const [index, button] of inventoryButtons.entries()) {
+    const item = me.inventory[index];
+    button.querySelector("strong").textContent = item ? (WEAPONS[item.type] ?? SUPPLIES[item.type]).name : "空き";
+    button.querySelector("small").textContent = (index + 1) + (item?.count ? "　×" + item.count : "");
+    button.setAttribute("aria-pressed", String(me.slot === index));
+    button.disabled = !me.alive;
   }
-  el("ammo").textContent = fighter.slot === 1 ? "刀の間合い" : fighter.reloadAt > snapshot.time ? "装填中…" : fighter.ammo + " ／ " + WEAPONS[fighter.weapons[0]].capacity;
+  const held = fighter.inventory[fighter.slot], weapon = activeWeapon(fighter), reserve = reserveAmmo(fighter);
+  const loading = fighter.reloadAt > snapshot.time;
+  el("ammo").textContent = weapon?.kind === 0 ? (loading ? "装填中…" : held.ammo + " / " + weapon.capacity + "　予備 " + reserve)
+    : held ? (WEAPONS[held.type] ?? SUPPLIES[held.type]).name : "手ぶら";
+  el("reload-tip").textContent = weapon?.kind === 0 && !loading && held.ammo < weapon.capacity ? (reserve ? "R で装填" : "弾を拾おう") : "";
+  el("touch-reload").disabled = weapon?.kind !== 0 || loading || held.ammo >= weapon.capacity || !reserve;
+  el("use-med").disabled = !me.alive || me.hp >= 100 || !me.inventory.some(item => item?.type === "med");
+  el("drop-item").disabled = !me.alive || !me.inventory[me.slot];
   const loot = me.alive ? nearestLoot(snapshot, fighter) : null;
   el("world-prompt").hidden = !loot || !!overlayType;
-  el("world-prompt").textContent = loot ? (touchDevice ? "拾う" : "E　拾う") + "　" + (WEAPONS[loot.type]?.name ?? "回復・甲冑補給") : "";
+  el("world-prompt").textContent = loot ? (canTake(me, loot) ? (touchDevice ? "拾う" : "E　拾う") : "インベントリがいっぱい") +
+    "　" + (WEAPONS[loot.type] ?? SUPPLIES[loot.type]).name + (loot.count ? " ×" + loot.count : "") : "";
   el("touch").hidden = !touchDevice || !!overlayType || !me.alive;
-  mapDraw(zone, fighter);
+  mapDraw(zone, fighter, stage);
   notices = notices.filter(line => line.expires > elapsed);
   const feedText = notices.map(line => line.message).join("\n");
   if (el("kill-feed").dataset.feed !== feedText) {
@@ -519,7 +673,7 @@ function frame(now) {
   if (local && !overlayType) {
     accumulator += dt;
     while (accumulator >= STEP) {
-      local.fighters[0].input = input;
+      local.fighters[0].input = controls();
       advanceField(local);
       receive(fieldSnapshot(local));
       clearActions();
@@ -532,18 +686,28 @@ function frame(now) {
   }
   const me = own();
   if (!me) return;
-  if (me.alive && !local && !overlayType && snapshot.time >= 0 && !snapshot.ended) moveFighter(predicted, { ...input, jump: keys.has("Space") || input.jump }, dt);
+  const stage = currentStage();
+  if (me.alive && !local && !overlayType && snapshot.time >= 0 && !snapshot.ended) {
+    moveFighter(predicted, { ...input, jump: keys.has("Space") || input.jump }, dt, stage);
+    const blend = 1 - Math.exp(-dt * 7);
+    for (const axis of ["x", "z", "y"]) {
+      const step = correction[axis] * blend;
+      predicted[axis] += step;
+      correction[axis] -= step;
+    }
+    predicted.y = Math.max(0, predicted.y);
+  }
   let fighter = { ...me, x: predicted.x, z: predicted.z, y: predicted.y, ...look };
   const spectator = snapshot.fighters.find(peer => peer.alive);
   if (!me.alive && spectator) fighter = spectator;
-  const zone = safeZone(snapshot.time);
+  const zone = snapshot.mode === "survival" ? safeZone(snapshot.time, stage) : null;
   if (me.alive && !overlayType && snapshot.time > 0 && elapsed >= nextFootstep && Math.hypot(input.x, input.z) > .2 && predicted.y < .13) {
     nextFootstep = elapsed + (input.sprint ? .26 : input.crouch ? .54 : .38);
     sound("step", input.crouch ? .31 : .64);
   }
   const tick = Math.floor(elapsed * 13);
   if (tick !== lastHud) {
-    display(me, fighter, zone, input);
+    display(me, fighter, zone, input, stage);
     lastHud = tick;
   }
   scene.draw({ snapshot, me: fighter, look: me.alive ? look : null, zone, dt, elapsed, input });
@@ -551,7 +715,7 @@ function frame(now) {
 
 buildArsenal();
 try {
-  const module = await import("./sengoku-field-scene.mjs?v=2");
+  const module = await import("./sengoku-field-scene.mjs?v=3");
   scene = module.createFieldScene(canvas);
   scene.draw({ elapsed: 0, dt: 0, input: empty });
   showMessage();

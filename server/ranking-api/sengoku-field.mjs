@@ -1,19 +1,22 @@
 import {
-  FIELD_PROTOCOL, MAX_FIGHTERS, STEP, createField, cleanInput, advanceField, fieldSnapshot, leaveField
+  FIELD_PROTOCOL, MAX_FIGHTERS, ROOM_LIMIT, MODES, STEP, createField, cleanInput, advanceField, fieldSnapshot, leaveField
 } from "../../assets/ui/sengoku-field-rules.mjs";
+import { STAGES } from "../../assets/ui/sengoku-field-stages.mjs";
 import { playerName } from "../../assets/ui/arcade-chat-rules.mjs";
 
 const ORIGIN = "https://historykids.github.io";
 export const FIELD_WAIT = 22000;
-const MAX_CONNECTIONS = 80;
-const IDLE = 28000;
+const MAX_CONNECTIONS = 120;
+const MAX_ROOMS = 30;
+const IDLE = 32000;
+const PULSES = ["jump", "loot", "reload", "trigger", "use", "drop"];
 
 export async function fieldRequest(request, env, reply) {
   if (request.headers.get("Origin") !== ORIGIN) return reply({ error: "origin-not-allowed" }, 403);
   const path = new URL(request.url).pathname;
   if (request.method === "OPTIONS") return reply({ ok: true });
   if (path === "/play/field/status" && request.method === "GET") {
-    return reply({ protocol: FIELD_PROTOCOL, available: Boolean(env.SENGOKU_FIELD), capacity: MAX_FIGHTERS });
+    return reply({ protocol: FIELD_PROTOCOL, available: Boolean(env.SENGOKU_FIELD), capacity: MAX_FIGHTERS, roomCapacity: ROOM_LIMIT });
   }
   if (path !== "/play/field/match") return reply({ error: "not-found" }, 404);
   if (request.method !== "GET" || request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
@@ -34,7 +37,9 @@ export class SengokuField {
     this.peers = new Set();
     this.waiting = [];
     this.matches = new Set();
+    this.rooms = new Map();
     this.nextId = 0;
+    this.nextRoom = 0;
     this.waitUntil = 0;
     this.queueState = "";
   }
@@ -66,21 +71,102 @@ export class SengokuField {
     catch { this.detach(peer); }
   }
 
+  error(peer, reason) {
+    this.send(peer, { type: "room-error", reason });
+  }
+
   detach(peer) {
     if (!this.peers.delete(peer)) return;
     this.waiting = this.waiting.filter(entry => entry !== peer);
     if (!this.waiting.length) this.waitUntil = 0;
-    if (peer.match) {
-      leaveField(peer.match.field, peer.id);
-      peer.match.peers = peer.match.peers.filter(entry => entry !== peer);
-      if (!peer.match.peers.length) this.matches.delete(peer.match);
-    }
+    this.leaveRoom(peer, false);
+    this.leaveMatch(peer);
     try { peer.socket.close(1000); } catch {}
     if (!this.peers.size) {
       clearInterval(this.timer);
       this.timer = null;
       this.waitUntil = 0;
       this.queueState = "";
+    }
+  }
+
+  leaveMatch(peer) {
+    const match = peer.match;
+    if (!match) return;
+    leaveField(match.field, peer.id);
+    match.peers = match.peers.filter(entry => entry !== peer);
+    peer.match = peer.fighter = null;
+    if (!match.peers.length) {
+      this.matches.delete(match);
+      if (match.room) match.room.match = null;
+    }
+  }
+
+  roomSummary(room) {
+    return {
+      id: room.id, name: room.host.name + "のルーム", stage: room.stage, mode: room.mode,
+      count: room.members.length, limit: room.limit, active: Boolean(room.match)
+    };
+  }
+
+  sendDirectory() {
+    const rooms = [...this.rooms.values()].map(room => this.roomSummary(room));
+    for (const peer of this.peers) {
+      if (peer.mode === "rooms" && !peer.room) this.send(peer, { type: "room-list", rooms });
+    }
+  }
+
+  publishRoom(room) {
+    const state = { ...this.roomSummary(room), host: room.host.id, players: room.members.map(({ id, name }) => ({ id, name })) };
+    for (const peer of [...room.members]) this.send(peer, { type: "room", you: peer.id, room: state });
+  }
+
+  leaveRoom(peer, announce = true) {
+    const room = peer.room;
+    if (!room) return;
+    peer.room = null;
+    room.members = room.members.filter(member => member !== peer);
+    this.leaveMatch(peer);
+    if (!room.members.length) {
+      this.rooms.delete(room.id);
+    } else {
+      if (room.host === peer) room.host = room.members[0];
+      this.publishRoom(room);
+    }
+    if (announce) this.send(peer, { type: "room-left" });
+    this.sendDirectory();
+  }
+
+  roomAction(peer, message, now) {
+    if (message.type === "leave-room") { this.leaveRoom(peer); return; }
+    if (message.type === "list-rooms") { this.sendDirectory(); return; }
+    if (message.type === "start-room") {
+      const room = peer.room;
+      if (!room || room.host !== peer || room.match || room.members.length < 2) return this.error(peer, "cannot-start");
+      this.startMatch([...room.members], now, room);
+      return;
+    }
+    if (peer.room || peer.match) return;
+    if (message.type === "create-room") {
+      const { stage, mode, limit } = message;
+      if (!Object.hasOwn(STAGES, stage) || !Object.hasOwn(MODES, mode) || !Number.isInteger(limit) || limit < 2 || limit > ROOM_LIMIT) {
+        return this.error(peer, "settings");
+      }
+      if (this.rooms.size >= MAX_ROOMS) return this.error(peer, "directory-full");
+      const room = { id: String(++this.nextRoom), host: peer, stage, mode, limit, members: [peer], match: null };
+      this.rooms.set(room.id, room);
+      peer.room = room;
+      this.publishRoom(room);
+      this.sendDirectory();
+      return;
+    }
+    if (message.type === "join-room") {
+      const room = this.rooms.get(message.roomId);
+      if (!room || room.match || room.members.length >= room.limit) return this.error(peer, "room-unavailable");
+      room.members.push(peer);
+      peer.room = room;
+      this.publishRoom(room);
+      this.sendDirectory();
     }
   }
 
@@ -101,6 +187,8 @@ export class SengokuField {
       const name = message.type === "join" && message.protocol === FIELD_PROTOCOL && playerName(message.name);
       if (!name) return this.detach(peer);
       peer.name = name;
+      peer.mode = message.mode === "rooms" ? "rooms" : "queue";
+      if (peer.mode === "rooms") { this.sendDirectory(); return; }
       this.waiting.push(peer);
       this.waitUntil ||= now + FIELD_WAIT;
       this.queueState = "";
@@ -109,30 +197,41 @@ export class SengokuField {
     }
     if (message.type === "input" && peer.fighter?.alive && peer.match) {
       const input = cleanInput(message.actions), previous = peer.fighter.input;
-      for (const key of ["jump", "loot", "reload", "trigger"]) input[key] ||= previous[key];
+      for (const key of PULSES) input[key] ||= previous[key];
       input.slot ??= previous.slot;
       peer.fighter.input = input;
       peer.inputAt = now;
+    } else if (peer.mode === "rooms" && message.type !== "ping") {
+      this.roomAction(peer, message, now);
     }
   }
 
-  start(now) {
-    const peers = this.waiting.splice(0, MAX_FIGHTERS);
-    this.waitUntil = this.waiting.length ? now + FIELD_WAIT : 0;
-    this.queueState = "";
-    const field = createField(peers.map(({ id, name }) => ({ id, name, bot: false })));
-    const match = { field, peers, last: now, phase: 0 };
+  startMatch(peers, now, room = null) {
+    const field = createField(peers.map(({ id, name }) => ({ id, name, bot: false })), Math.random,
+      room ? { stage: room.stage, mode: room.mode, fill: false } : undefined);
+    const match = { field, peers, last: now, phase: 0, room, loot: "" };
     this.matches.add(match);
+    if (room) room.match = match;
+    const state = fieldSnapshot(field);
     for (const peer of [...peers]) {
       peer.match = match;
       peer.fighter = field.fighters.find(fighter => fighter.id === peer.id);
-      this.send(peer, { type: "start", id: peer.id, state: fieldSnapshot(field) });
+      this.send(peer, { type: "start", id: peer.id, state });
+    }
+    if (room) {
+      this.publishRoom(room);
+      this.sendDirectory();
     }
   }
 
   tick(now = this.clock()) {
     for (const peer of this.peers) if (now - peer.seen > IDLE) this.detach(peer);
-    if (this.waiting.length && (this.waiting.length === MAX_FIGHTERS || now >= this.waitUntil)) this.start(now);
+    if (this.waiting.length && (this.waiting.length === MAX_FIGHTERS || now >= this.waitUntil)) {
+      const ready = this.waiting.splice(0, MAX_FIGHTERS);
+      this.waitUntil = this.waiting.length ? now + FIELD_WAIT : 0;
+      this.queueState = "";
+      this.startMatch(ready, now);
+    }
     if (this.waiting.length) {
       const seconds = Math.ceil(Math.max(0, this.waitUntil - now) / 1000);
       const queueState = this.waiting.length + ":" + seconds;
@@ -154,16 +253,23 @@ export class SengokuField {
         advanceField(match.field);
         for (const peer of match.peers) {
           const input = peer.fighter.input;
-          input.jump = input.loot = input.reload = input.trigger = false;
+          for (const key of PULSES) input[key] = false;
           input.slot = null;
         }
       }
       if (++match.phase % 2 && !match.field.ended) continue;
-      const snapshot = fieldSnapshot(match.field);
+      const loot = match.field.loot.map(item => item.id + ":" + (item.count ?? 0)).join(",");
+      const snapshot = fieldSnapshot(match.field, loot !== match.loot);
+      match.loot = loot;
       for (const peer of [...match.peers]) this.send(peer, { type: "state", state: snapshot });
       if (match.field.ended) {
         this.matches.delete(match);
-        for (const peer of match.peers) peer.match = null;
+        for (const peer of match.peers) peer.match = peer.fighter = null;
+        if (match.room) {
+          match.room.match = null;
+          this.publishRoom(match.room);
+          this.sendDirectory();
+        }
       }
     }
   }

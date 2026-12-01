@@ -1,6 +1,7 @@
 import * as THREE from "../vendor/three.module.js";
 import { mergeGeometries } from "../vendor/BufferGeometryUtils.js";
-import { BRIDGES, FIELD_SIZE, FIELD_TREES, PROPS, WEAPONS, groundHeight, riverX } from "./sengoku-field-rules.mjs?v=1";
+import { WEAPONS } from "./sengoku-field-rules.mjs?v=2";
+import { DEFAULT_STAGE, STAGES, alongPath, groundHeight, riverX } from "./sengoku-field-stages.mjs?v=1";
 
 const lowMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const palettes = [0xd8915a, 0x599884, 0xa56e8e, 0x719eae];
@@ -40,25 +41,25 @@ function box(parent, material, x, y, z, w, h, d, cast = true) {
   return object;
 }
 
-function landscape(world) {
+function landscape(world, stage) {
   const groundMap = speckle(["#ada89b", "#746e5e", "#c7c5a4", "#676d55"], 83);
   groundMap.repeat.set(105, 105);
-  const geometry = new THREE.PlaneGeometry(590, 590, 190, 190).rotateX(-Math.PI / 2);
+  const geometry = new THREE.PlaneGeometry(stage.size + 110, stage.size + 110, 190, 190).rotateX(-Math.PI / 2);
   const positions = geometry.getAttribute("position");
-  const green = color(0x56683f), olive = color(0x786c45), dust = color(0x8e7660), bank = color(0x554f42), field = color(0x50552c);
+  const [green, olive, dust, bank, field] = stage.palette.map(color);
   const rgb = [];
   for (let i = 0; i < positions.count; i++) {
     const x = positions.getX(i), z = positions.getZ(i);
-    const dist = Math.abs(x - riverX(z));
+    const dist = Math.abs(x - riverX(z, stage));
     const noise = .5 + .25 * Math.sin(x * .09 + z * .034) + .25 * Math.cos(z * .089 - x * .117);
-    const path = Math.min(Math.abs(z - (53 + (x + 40) * .08)), Math.abs(x + 64 + Math.sin(z * .04) * 9));
+    const path = alongPath(x, z, stage);
     const base = green.clone().lerp(olive, noise);
     if (dist < 10) base.lerp(bank, (10 - dist) / 10);
     if (path < 7) base.lerp(dust, .74 * (1 - path / 7));
     if (z > 109 && x > -90 && x < -4) base.lerp(field, .66);
     base.multiplyScalar(.89 + noise * .23);
     rgb.push(base.r, base.g, base.b);
-    positions.setY(i, groundHeight(x, z, false));
+    positions.setY(i, groundHeight(x, z, false, stage));
   }
   geometry.setAttribute("color", new THREE.Float32BufferAttribute(rgb, 3));
   geometry.computeVertexNormals();
@@ -68,7 +69,7 @@ function landscape(world) {
 
   for (let layer = 0; layer < 3; layer++) {
     const verts = [], faces = [];
-    const span = [273, 350, 435][layer];
+    const span = stage.size / 2 + [33, 110, 195][layer];
     for (let i = 0; i < 124; i++) {
       const a = i / 123 * Math.PI * 2;
       const peak = (Math.sin(a * 7 + layer * 3) ** 2 * 24 + Math.sin(a * 12 - layer * 3) ** 2 * 26 + 14) * (1 + layer * .28);
@@ -151,7 +152,7 @@ function roof(parent, x, y, z, w, d, rise, tile, trim) {
   }
 }
 
-function buildings(world) {
+function buildings(world, stage) {
   const plaster = std(0xcbc4aa, .94, { map: speckle(["#eee8dd", "#beb4a3", "#d2cfba"], 44) });
   const timber = std(0x694c33, .83, { map: speckle(["#a48159", "#523a27", "#927156"], 556, true) });
   const painted = std(0x844736, .83, { map: timber.map });
@@ -162,9 +163,9 @@ function buildings(world) {
   const paper = std(0xe7ac6b, .74, { emissive: 0xc78643, emissiveIntensity: .68 });
   const rockShapes = [new THREE.IcosahedronGeometry(1, 1), new THREE.DodecahedronGeometry(1, 1)];
   const random = rng(93);
-  for (const { x, z, width: w, depth: d, height: h, kind } of PROPS) {
+  for (const { x, z, width: w, depth: d, height: h, kind } of stage.props) {
     const g = new THREE.Group();
-    g.position.set(x, groundHeight(x, z) - .15, z);
+    g.position.set(x, groundHeight(x, z, true, stage) - .15, z);
     world.add(g);
     if (kind === "rock") {
       for (let i = 0; i < 5; i++) {
@@ -221,8 +222,8 @@ function buildings(world) {
       roof(g, 0, h * .77, 0, w + 1.9, d + 1.7, h * .6, straw, timber);
     }
   }
-  for (const z of BRIDGES) {
-    const x = riverX(z);
+  for (const z of stage.bridges) {
+    const x = riverX(z, stage);
     for (let i = 0; i < 23; i++) box(world, timber, x + (i - 11) * .81, .27, z, .79, .36, 6.05, false);
     for (const side of [-1, 1]) {
       box(world, timber, x, 1.19, z + side * 3.12, 17.8, .18, .17);
@@ -231,9 +232,9 @@ function buildings(world) {
   }
 }
 
-function batchBuildings(world) {
+function batchBuildings(world, stage) {
   const structures = new THREE.Group();
-  buildings(structures);
+  buildings(structures, stage);
   structures.updateMatrixWorld(true);
   const tiles = new Map(), sources = new Set();
   const point = new THREE.Vector3();
@@ -256,11 +257,11 @@ function batchBuildings(world) {
   for (const source of sources) source.dispose();
 }
 
-function stream(world) {
+function stream(world, stage) {
   const vertices = [], uv = [], triangles = [];
   for (let i = 0; i <= 100; i++) {
-    const z = (i - 50) * 5.9;
-    const x = riverX(z);
+    const z = (i / 100 - .5) * (stage.size + 108);
+    const x = riverX(z, stage);
     vertices.push(x - 10, -.34, z, x + 10, -.34, z);
     uv.push(0, i * .25, 3.7, i * .25);
     if (i) triangles.push(i * 2 - 2, i * 2, i * 2 - 1, i * 2, i * 2 + 1, i * 2 - 1);
@@ -295,12 +296,12 @@ function instances(world, geometry, material, items, spec, shadows = true) {
   return mesh;
 }
 
-function woodland(world) {
-  const trees = FIELD_TREES.filter(entry => !entry.bamboo);
-  const bamboo = FIELD_TREES.filter(entry => entry.bamboo);
+function woodland(world, stage) {
+  const trees = stage.trees.filter(entry => !entry.bamboo);
+  const bamboo = stage.trees.filter(entry => entry.bamboo);
   const random = rng(369);
   instances(world, new THREE.CylinderGeometry(.27, .56, 1, 6), std(0x66523b), trees,
-    ({ x, z, h, turn }) => ({ x, z, y: groundHeight(x, z) + h * .32, sx: 1, sy: h * .68, sz: 1, turn }));
+    ({ x, z, h, turn }) => ({ x, z, y: groundHeight(x, z, true, stage) + h * .32, sx: 1, sy: h * .68, sz: 1, turn }));
   const needles = speckle(["#a7b194", "#546248", "#777a58", "#c0bf99"], 118, true);
   const replacement = [];
   for (let layer = 0; layer < 3; layer++) {
@@ -315,17 +316,18 @@ function woodland(world) {
     }
     bough.computeVertexNormals();
     replacement.push(instances(world, bough, std(0xffffff, 1, { map: needles }), trees,
-      ({ x, z, h, turn }, i) => ({ x, z, y: groundHeight(x, z) + h * (.53 + layer * .17),
+      ({ x, z, h, turn }, i) => ({ x, z, y: groundHeight(x, z, true, stage) + h * (.53 + layer * .17),
         sx: h * (.32 - layer * .056), sy: h * .66, sz: h * (.29 - layer * .04), turn: turn + layer,
         paint: color((i % 7 === 1 ? [0x8f6544, 0xb27d47, 0xa66b3b] : [0x425745, 0x596c4e, 0x728054])[layer]).multiplyScalar(.83 + random() * .3) })));
   }
   new THREE.TextureLoader().load(new URL("../sengoku-field/kirimine-pine.webp", import.meta.url).href, map => {
+    if (!world.parent) { map.dispose(); return; }
     map.colorSpace = THREE.SRGBColorSpace;
     map.anisotropy = 4;
     const leaves = std(0xffffff, 1, { map, alphaTest: .34, side: THREE.DoubleSide });
     const plane = new THREE.PlaneGeometry(1, 1);
     for (let angle = 0; angle < 3; angle++) {
-      instances(world, plane, leaves, trees, ({ x, z, h, turn }, i) => ({ x, z, y: groundHeight(x, z) + h * .5,
+      instances(world, plane, leaves, trees, ({ x, z, h, turn }, i) => ({ x, z, y: groundHeight(x, z, true, stage) + h * .5,
         sx: h * (.83 + .10 * Math.sin(i * 1.13)), sy: h, sz: 1, turn: turn + angle * Math.PI / 3,
         paint: color(i % 11 === 4 ? 0xd1c899 : 0xffffff).multiplyScalar(.84 + .16 * Math.sin(i * 1.68)) }));
     }
@@ -337,17 +339,17 @@ function woodland(world) {
     needles.dispose();
   }, undefined, () => {});
   instances(world, new THREE.CylinderGeometry(.15, .21, 1, 5), std(0x69854f), bamboo,
-    ({ x, z, h, turn }) => ({ x, z, y: groundHeight(x, z) + h * .5, sx: 1, sy: h, sz: 1, turn }));
+    ({ x, z, h, turn }) => ({ x, z, y: groundHeight(x, z, true, stage) + h * .5, sx: 1, sy: h, sz: 1, turn }));
   for (let layer = 0; layer < 2; layer++) {
     instances(world, new THREE.IcosahedronGeometry(1), std(0xffffff, 1), bamboo,
-      ({ x, z, h, turn }) => ({ x: x + Math.sin(turn) * (layer ? 1.1 : -1.1), z, y: groundHeight(x, z) + h * (.75 + .19 * layer),
+      ({ x, z, h, turn }) => ({ x: x + Math.sin(turn) * (layer ? 1.1 : -1.1), z, y: groundHeight(x, z, true, stage) + h * (.75 + .19 * layer),
         sx: 2.1, sy: .83, sz: 1.28, turn, paint: color(layer ? 0x81944b : 0x5d783e).multiplyScalar(.75 + random() * .4) }), false);
   }
   const grass = [];
   for (let i = 0; i < 16000; i++) {
-    const x = (random() - .5) * FIELD_SIZE, z = (random() - .5) * FIELD_SIZE;
-    const y = groundHeight(x, z);
-    if (Math.abs(x - riverX(z)) < 10 || Math.abs(z - (53 + (x + 40) * .08)) < 4 || random() < .18) continue;
+    const x = (random() - .5) * stage.size, z = (random() - .5) * stage.size;
+    const y = groundHeight(x, z, true, stage);
+    if (Math.abs(x - riverX(z, stage)) < 10 || alongPath(x, z, stage) < 4 || random() < .18) continue;
     grass.push({ x, y, z, size: .30 + random() * 1.05, turn: random() * Math.PI });
   }
   const tufts = new THREE.BufferGeometry();
@@ -511,20 +513,46 @@ export function createFieldScene(canvas) {
   world.add(sun, sun.target);
 
   const dome = sky(world);
-  landscape(world);
-  const flow = stream(world);
-  batchBuildings(world);
-  woodland(world);
-  const banner = bannerMesh();
-  const random = rng(388);
-  for (const [x, z] of [[-74, -104], [-64, -103], [-49, 65], [-38, 71], [113, 105], [135, 99], [-136, -12]]) {
-    const y = groundHeight(x, z);
-    box(world, timber, x, y + 2.55, z, .13, 5.2, .13);
-    const flag = new THREE.Mesh(new THREE.PlaneGeometry(1.26, 2.12, 6, 2), banner);
-    flag.position.set(x + .65, y + 3.92, z);
-    flag.rotation.y = random() * .17 - .08;
-    world.add(flag);
+  let stage, region, flow, cameraOwner;
+  const eyePoint = new THREE.Vector3();
+
+  function resetCamera() {
+    cameraOwner = null;
   }
+
+  function setStage(next) {
+    if (stage === next) return;
+    if (region) {
+      region.removeFromParent();
+      const resources = new Set();
+      region.traverse(object => {
+        if (object.geometry) resources.add(object.geometry);
+        if (object.material) {
+          resources.add(object.material);
+          if (object.material.map) resources.add(object.material.map);
+        }
+      });
+      for (const asset of resources) asset.dispose();
+    }
+    stage = next;
+    region = new THREE.Group();
+    world.add(region);
+    landscape(region, stage);
+    flow = stream(region, stage);
+    batchBuildings(region, stage);
+    woodland(region, stage);
+    const banner = bannerMesh(), random = rng(388);
+    for (const [x, z] of stage.banners) {
+      const y = groundHeight(x, z, true, stage);
+      box(region, banner, x, y + 2.55, z, .13, 5.2, .13);
+      const flag = new THREE.Mesh(new THREE.PlaneGeometry(1.26, 2.12, 6, 2), banner);
+      flag.position.set(x + .65, y + 3.92, z);
+      flag.rotation.y = random() * .17 - .08;
+      region.add(flag);
+    }
+    resetCamera();
+  }
+  setStage(STAGES[DEFAULT_STAGE]);
 
   const tool = new THREE.Group();
   camera.add(tool);
@@ -537,7 +565,7 @@ export function createFieldScene(canvas) {
   const remote = [];
   const cache = new Map(), beams = [];
   const caseMaterial = std(0x755539, .88);
-  const lootColor = [0xe5ba75, 0x8ededa, 0xa2d4a4];
+  const lootColor = [0xe5ba75, 0x8ededa, 0xf0da79, 0xa2d4a4];
   const ring = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 16, 140, 1, true), new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
     uniforms: { clock: { value: 0 } },
@@ -568,15 +596,15 @@ export function createFieldScene(canvas) {
     }
     for (const item of items) {
       let record = cache.get(item.id);
-      if (record?.type === item.type) continue;
+      if (record?.type === item.type && record.group.position.x === item.x && record.group.position.z === item.z) continue;
       if (record) {
         clearModel(record.group);
         record.glow.dispose();
       }
-      const k = WEAPONS[item.type]?.kind ?? 2;
+      const k = WEAPONS[item.type]?.kind ?? (item.type === "ammo" ? 2 : 3);
       const group = new THREE.Group();
       const glow = new THREE.MeshBasicMaterial({ color: lootColor[k] });
-      group.position.set(item.x, groundHeight(item.x, item.z), item.z);
+      group.position.set(item.x, groundHeight(item.x, item.z, true, stage), item.z);
       box(group, caseMaterial, 0, .19, 0, .93, .36, .58);
       box(group, glow, 0, .23, .298, .64, .047, .024, false);
       const signal = new THREE.Mesh(new THREE.OctahedronGeometry(.18), glow);
@@ -601,18 +629,26 @@ export function createFieldScene(canvas) {
 
   function draw({ snapshot, me, look, zone, dt, elapsed, input }) {
     flow.offset.y = -(elapsed * .09) % 1;
-    const fighter = me ?? { x: -51, z: -87, y: 0, yaw: -.55, pitch: -.055, slot: 0, weapons: ["tanegashima"] };
-    const point = me ? groundHeight(fighter.x, fighter.z) : 6.0;
-    const movement = me?.alive && !lowMotion ? Math.hypot(input.x, input.z) : 0;
-    const bob = Math.sin(elapsed * (input.sprint ? 13 : 9)) * movement * .026;
+    const fighter = me ?? { x: -51, z: -87, y: 0, yaw: -.55, pitch: -.055, slot: 0, inventory: [{ type: "tanegashima" }] };
+    const point = me ? groundHeight(fighter.x, fighter.z, true, stage) : 6.0;
     const crouched = look ? input.crouch : fighter.crouch;
-    camera.position.set(fighter.x, point + fighter.y + (crouched ? 1.23 : 1.77) + bob, fighter.z);
+    eyePoint.set(fighter.x, point + fighter.y + (crouched ? 1.23 : 1.77), fighter.z);
+    const owner = me?.id ?? "preview";
+    if (cameraOwner !== owner || camera.position.distanceToSquared(eyePoint) > 120) camera.position.copy(eyePoint);
+    else {
+      const horizontal = 1 - Math.exp(-dt * 25);
+      const vertical = 1 - Math.exp(-dt * 13);
+      camera.position.x += (eyePoint.x - camera.position.x) * horizontal;
+      camera.position.y += (eyePoint.y - camera.position.y) * vertical;
+      camera.position.z += (eyePoint.z - camera.position.z) * horizontal;
+    }
+    cameraOwner = owner;
     dome.position.copy(camera.position);
-    camera.rotation.set(look?.pitch ?? fighter.pitch, -(look?.yaw ?? fighter.yaw), lowMotion ? 0 : (fighter.slide || 0) * -.10, "YXZ");
-    const kind = fighter.slot, type = fighter.weapons[kind], weapon = WEAPONS[type];
+    camera.rotation.set(look?.pitch ?? fighter.pitch, -(look?.yaw ?? fighter.yaw), 0, "YXZ");
+    const type = fighter.inventory[fighter.slot]?.type, weapon = WEAPONS[type], kind = weapon?.kind;
     const aiming = Boolean(me?.alive && input.aim && kind === 0);
     const defending = Boolean(me?.alive && input.aim && kind === 1);
-    const targetFov = aiming ? type === "long" ? 34 : 49 : 69 + (input.sprint && movement ? 4 : 0);
+    const targetFov = aiming ? type === "long" ? 34 : 49 : 69;
     if (Math.abs(camera.fov - targetFov) > .02) {
       camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 11);
       camera.updateProjectionMatrix();
@@ -621,12 +657,12 @@ export function createFieldScene(canvas) {
     sun.position.set(fighter.x - 53, point + 66, fighter.z - 48);
     if (modelType !== type) {
       clearModel(model);
-      model = weaponModel(tool, type, true);
+      model = weapon ? weaponModel(tool, type, true) : null;
       modelType = type;
-      const at = -.74 * weapon.size;
+      const at = -.74 * (weapon?.size ?? 1);
       flash.position.z = lamp.position.z = at;
     }
-    tool.visible = Boolean(me?.alive);
+    tool.visible = Boolean(me?.alive && weapon);
     const recoil = pulse && !lowMotion ? Math.max(0, 1 - (elapsed - pulse) * 7.6) : 0;
     const cut = swing && !lowMotion ? Math.max(0, 1 - (elapsed - swing) * 3.1) : 0;
     const reload = kind === 0 && fighter.reloadAt > (snapshot?.time ?? 0) && load
@@ -634,7 +670,7 @@ export function createFieldScene(canvas) {
     const narrow = Math.min(1, camera.aspect * 1.11);
     const side = (defending ? .14 : kind ? .32 : aiming ? .018 : .29) * narrow;
     tool.position.set(tool.position.x + (side - tool.position.x) * Math.min(1, dt * 17) + cut * -.065,
-      (defending ? -.155 : aiming ? -.19 : -.234 - .051 * narrow) - reload * .12 - .3 * bob, -.35 + recoil * .13);
+      (defending ? -.155 : aiming ? -.19 : -.234 - .051 * narrow) - reload * .12, -.35 + recoil * .13);
     tool.rotation.set((kind ? .35 : .065) + recoil * .15 - reload * .63,
       kind ? -.12 - cut * 2.0 - (defending ? .42 : 0) : .014, kind ? -.63 + cut * 1.65 - (defending ? .30 : 0) : -.036);
     flash.visible = pulse > 0 && elapsed - pulse < .07 && !lowMotion;
@@ -646,6 +682,7 @@ export function createFieldScene(canvas) {
       ring.material.uniforms.clock.value = elapsed * 3;
     } else ring.visible = false;
 
+    for (const actor of remote) actor.group.visible = false;
     for (const [index, other] of (snapshot?.fighters ?? []).entries()) {
       const actor = remote[index] ??= soldier(world, index);
       actor.group.visible = other.id !== me?.id && other.alive;
@@ -656,18 +693,18 @@ export function createFieldScene(canvas) {
       }
       const delta = Math.hypot(other.x - actor.group.position.x, other.z - actor.group.position.z);
       const t = Math.min(1, dt * (delta > 6 ? 26 : 13));
-      actor.group.position.lerp(V(other.x, groundHeight(other.x, other.z) + other.y, other.z), t);
+      actor.group.position.lerp(V(other.x, groundHeight(other.x, other.z, true, stage) + other.y, other.z), t);
       actor.group.rotation.set(0, -other.yaw, 0);
       actor.group.scale.y = other.crouch ? .73 : 1;
       actor.pace += (Math.min(delta * .85, 1) - actor.pace) * t;
       for (const [leg, foot] of actor.foot.entries()) foot.rotation.x = (leg ? 1 : -1) * Math.sin(elapsed * 14) * actor.pace * .64;
-      const otherType = other.weapons[other.slot];
+      const otherType = other.inventory[other.slot]?.type;
       if (otherType !== actor.type) {
         clearModel(actor.weapon);
-        actor.weapon = weaponModel(actor.hands, otherType, false);
+        actor.weapon = WEAPONS[otherType] ? weaponModel(actor.hands, otherType, false) : null;
         actor.type = otherType;
       }
-      actor.hands.rotation.x = other.aim ? other.pitch : other.slot ? .30 : -.18;
+      actor.hands.rotation.x = other.aim ? other.pitch : WEAPONS[otherType]?.kind ? .30 : -.18;
     }
     for (const entry of cache.values()) {
       entry.signal.position.y = 1.04 + Math.sin(elapsed * 2.4 + entry.group.position.x) * .17;
@@ -683,5 +720,5 @@ export function createFieldScene(canvas) {
     }
     renderer.render(world, camera);
   }
-  return { draw, onEvent, setProp };
+  return { draw, onEvent, setProp, setStage, resetCamera };
 }

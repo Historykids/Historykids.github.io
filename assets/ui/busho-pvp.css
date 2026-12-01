@@ -108,6 +108,8 @@ button.primary:disabled { opacity: .63; }
   transition: border-color .16s, background .16s;
 }
 .mode-card:hover:not(:disabled), .mode-card[aria-expanded="true"] { border-color: #be8b67; background: linear-gradient(110deg, #38292b, #231f25); }
+.mode-card.field-mode-link { border: 1px solid #8d7a55; text-decoration: none; background: linear-gradient(110deg,#342e24,#1c231e 70%); }
+.mode-card.field-mode-link:hover { border-color: #e5c38d; background: linear-gradient(110deg,#3c3428,#283227 70%); }
 .mode-mark {
   width: 42px; height: 42px; display: grid; place-items: center;
   border: 1px solid #a36b554e; border-radius: 5px; background: #392629; color: #efbb99;

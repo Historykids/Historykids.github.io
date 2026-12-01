@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#171c18">
+  <meta name="description" content="歴史キッズの戦国戦域。城、竹林、川沿いの宿場をめぐる一人称の最大4人個人戦。">
+  <link rel="canonical" href="https://historykids.github.io/sengoku-field.html">
+  <link rel="icon" href="./favicon.ico">
+  <link rel="stylesheet" href="./assets/ui/sengoku-field.css?v=1">
+  <script type="importmap">{"imports":{"three":"./assets/vendor/three.module.js"}}</script>
+  <script src="./assets/ui/ranking-config.js"></script>
+  <script type="module" src="./assets/ui/sengoku-field.mjs?v=1"></script>
+  <title>戦国戦域｜歴史キッズ・武将PVP</title>
+</head>
+<body>
+  <main id="field" data-view="lobby">
+    <canvas id="battlefield" aria-label="戦国の3D戦場"></canvas>
+    <div id="view-shade" aria-hidden="true"></div>
+    <header class="field-header">
+      <a href="./busho-pvp.html">‹ 武将PVP</a>
+      <span class="header-brand">歴史キッズ</span>
+      <button id="mute" class="minimal" type="button" aria-pressed="false">音量オン</button>
+    </header>
+
+    <section class="field-lobby" id="lobby" aria-labelledby="field-title">
+      <div class="field-intro">
+        <p class="field-caption">武将PVP ／ 最大4人の個人戦</p>
+        <h1 id="field-title">戦国<span>戦域</span></h1>
+        <p class="field-lead">霧峰城から竹林、川沿いの宿場へ。鉄砲と刀を拾い、縮まる戦場で最後の一人を目指せ。</p>
+        <div class="field-actions">
+          <button type="button" id="queue" class="gold" disabled>オンラインで出陣 <span aria-hidden="true">›</span></button>
+          <button type="button" id="practice" disabled>CPUで練習</button>
+        </div>
+        <button type="button" id="open-guide" class="minimal guide-link">操作と武器一覧 <span aria-hidden="true">↗</span></button>
+        <div id="queue-panel" class="queue-panel" hidden>
+          <i aria-hidden="true"></i>
+          <div><strong id="queue-state" role="status"></strong><small id="queue-count"></small></div>
+          <button type="button" id="cancel-queue" class="minimal">取消</button>
+        </div>
+        <p id="field-message" class="field-message" role="status">戦場を読み込んでいます…</p>
+      </div>
+      <div class="field-location" aria-hidden="true"><span>霧峰城</span><small>戦場北部</small></div>
+    </section>
+
+    <section id="hud" class="field-hud" aria-label="対戦情報" hidden>
+      <div class="bearing">
+        <span id="direction">北</span><span id="place">霧峰城</span>
+      </div>
+      <div class="match-data">
+        <strong id="remaining">4</strong><span>生存</span>
+        <small id="kills">撃破 0</small>
+      </div>
+      <div class="tactical">
+        <canvas id="minimap" width="240" height="240" aria-label="戦場と安全地帯の地図"></canvas>
+        <span id="zone-status"></span>
+      </div>
+      <ul id="kill-feed" class="kill-feed" aria-live="polite"></ul>
+      <p id="seat" class="seat" role="status" hidden></p>
+      <div id="reticle" class="reticle" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      <div id="hitmark" aria-hidden="true"></div>
+      <div id="damage" aria-hidden="true"></div>
+      <p id="world-prompt" class="world-prompt" hidden></p>
+      <div class="vitals">
+        <strong id="fighter-name"></strong>
+        <label><span>甲冑</span><progress id="armor" max="38"></progress></label>
+        <label><span>体力</span><progress id="health" max="100"></progress><b id="health-number"></b></label>
+        <label class="vital-stamina"><span>気力</span><progress id="stamina" max="100"></progress></label>
+      </div>
+      <div id="loadout" class="loadout">
+        <button type="button" id="gun-slot" aria-pressed="true"><small>1　鉄砲</small><strong></strong></button>
+        <button type="button" id="blade-slot" aria-pressed="false"><small>2　刀</small><strong></strong></button>
+        <output id="ammo"></output>
+      </div>
+    </section>
+
+    <section id="touch" aria-label="タッチ操作" hidden>
+      <div id="look-pad" aria-label="視点操作"></div>
+      <div id="joystick" aria-label="移動スティック"><i></i></div>
+      <div class="touch-actions">
+        <button type="button" id="touch-fire">攻撃</button>
+        <button type="button" id="touch-aim" aria-pressed="false">構え</button>
+        <button type="button" id="touch-jump">跳ぶ</button>
+        <button type="button" id="touch-crouch" aria-pressed="false">しゃがむ</button>
+        <button type="button" id="touch-loot">拾う</button>
+        <button type="button" id="touch-reload">装填</button>
+      </div>
+    </section>
+
+    <section id="overlay" class="game-overlay" hidden>
+      <div class="overlay-panel">
+        <h2 id="overlay-title"></h2>
+        <p id="overlay-text"></p>
+        <div class="field-actions">
+          <button type="button" id="continue" class="gold"></button>
+          <button type="button" id="leave">戦域ホームへ</button>
+        </div>
+      </div>
+    </section>
+
+    <dialog id="guide" aria-labelledby="guide-title">
+      <div class="guide-header"><h2 id="guide-title">操作と武器</h2><button type="button" id="close-guide">閉じる</button></div>
+      <dl class="guide-controls">
+        <div><dt>移動・視点</dt><dd><kbd>WASD</kbd> とマウス。スマホは左スティックと右側のスワイプ。</dd></div>
+        <div><dt>攻撃・構え</dt><dd>左クリックで攻撃。右クリックで鉄砲の照準を絞り、刀では正面を守る。</dd></div>
+        <div><dt>持ち替え・補給</dt><dd><kbd>1</kbd>・<kbd>2</kbd> で武器切替、<kbd>R</kbd> で装填、<kbd>E</kbd> で武器や補給を拾う。</dd></div>
+        <div><dt>身のこなし</dt><dd><kbd>Shift</kbd> で走る、<kbd>Space</kbd> で跳ぶ、<kbd>C</kbd> でしゃがむ。ダッシュ中にしゃがむと滑り込める。</dd></div>
+      </dl>
+      <div id="arsenal" class="arsenal"></div>
+    </dialog>
+  </main>
+  <noscript><p>戦国戦域を遊ぶにはJavaScriptを有効にしてね。</p></noscript>
+</body>
+</html>

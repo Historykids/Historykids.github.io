@@ -112,3 +112,11 @@ class_name = "BushoPvp"
 [[migrations]]
 tag = "arcade-busho-v1"
 new_sqlite_classes = ["ArcadeHomeChat", "BushoPvp"]
+
+[[durable_objects.bindings]]
+name = "SENGOKU_FIELD"
+class_name = "SengokuField"
+
+[[migrations]]
+tag = "sengoku-field-v1"
+new_sqlite_classes = ["SengokuField"]

@@ -4,11 +4,13 @@ import { raceName, readRaceStorage } from "./touge-racing-profile.mjs?v=6";
 import {
   FIELD_PROTOCOL, INVENTORY_SIZE, MAX_FIGHTERS, ROOM_LIMIT, MODES, STEP, SUPPLIES, WEAPONS,
   activeWeapon, advanceField, canTake, cleanInput, createField, fieldSnapshot, interpolateView, moveFighter, nearestLoot, reserveAmmo, safeZone
-} from "./sengoku-field-rules.mjs?v=3";
+} from "./sengoku-field-rules.mjs?v=4";
 import { DEFAULT_STAGE, STAGES, riverX } from "./sengoku-field-stages.mjs?v=1";
 
 const el = id => document.getElementById(id);
 const canvas = el("battlefield");
+const hitmark = el("hitmark");
+const hitDamage = el("hit-damage");
 const touchDevice = matchMedia("(pointer: coarse)").matches;
 const map = el("minimap").getContext("2d");
 const keys = new Set();
@@ -92,19 +94,20 @@ function sound(kind, level = 1, pan = 0) {
 
 function cue(kind) {
   if (!audio || audio.state !== "running" || !audible) return;
-  const melody = { kill: [392, 587], down: [174, 116], win: [262, 392, 523, 659], loss: [294, 233, 147], draw: [247, 294] }[kind];
+  const melody = { impact: [830, 1110], kill: [392, 587], down: [174, 116], win: [262, 392, 523, 659], loss: [294, 233, 147], draw: [247, 294] }[kind];
+  const impact = kind === "impact";
   for (const [index, note] of melody.entries()) {
     const tone = audio.createOscillator(), volume = audio.createGain();
-    const begin = audio.currentTime + index * .13;
-    const end = begin + (index === melody.length - 1 ? .49 : .25);
+    const begin = audio.currentTime + index * (impact ? .043 : .13);
+    const duration = impact ? .095 : index === melody.length - 1 ? .49 : .25;
     tone.type = "triangle";
     tone.frequency.value = note;
     volume.gain.setValueAtTime(.001, begin);
-    volume.gain.exponentialRampToValueAtTime(.105, begin + .035);
-    volume.gain.exponentialRampToValueAtTime(.001, end);
+    volume.gain.exponentialRampToValueAtTime(impact ? .077 : .105, begin + (impact ? .012 : .035));
+    volume.gain.exponentialRampToValueAtTime(.001, begin + duration);
     tone.connect(volume).connect(audio.destination);
     tone.start(begin);
-    tone.stop(end);
+    tone.stop(begin + duration);
   }
 }
 
@@ -144,9 +147,11 @@ function event(entry) {
     return;
   }
   if (entry.type === "hit") {
-    if (entry.from === myId) {
-      hitUntil = elapsed + .20;
-      sound("hit", .52);
+    if (entry.from === myId && entry.to !== myId) {
+      hitUntil = elapsed + .60;
+      hitDamage.textContent = entry.damage;
+      hitmark.hidden = false;
+      cue("impact");
     }
     if (entry.to === myId) {
       damageUntil = elapsed + .43;
@@ -315,6 +320,7 @@ function enterBattle(id, state) {
   el("combat-banner").hidden = true;
   lastHud = -1;
   damageUntil = hitUntil = 0;
+  hitmark.hidden = true;
   accumulator = 0;
   nextSend = 0;
   resetControls();
@@ -707,7 +713,6 @@ function display(me, fighter, zone, input, stage) {
   el("zone-status").textContent = scoring ? "決着まで " + Math.max(0, Math.ceil(MODES.skirmish.seconds - Math.max(0, snapshot.time))) + " 秒"
     : outside ? "戦域外 · 体力減少" : zone.wait > 0 ? "縮小まで " + Math.ceil(zone.wait) + " 秒" : "戦域が縮小中";
   el("damage").classList.toggle("active", !spectating && (damageUntil > elapsed || outside));
-  el("hitmark").classList.toggle("active", hitUntil > elapsed);
   for (const [index, button] of inventoryButtons.entries()) {
     const item = me.inventory[index];
     button.querySelector("strong").textContent = item ? (WEAPONS[item.type] ?? SUPPLIES[item.type]).name : "空き";
@@ -719,7 +724,8 @@ function display(me, fighter, zone, input, stage) {
   const loading = fighter.reloadAt > snapshot.time;
   el("ammo").textContent = weapon?.kind === 0 ? (loading ? "装填中…" : held.ammo + " / " + weapon.capacity + "　予備 " + reserve)
     : held ? (WEAPONS[held.type] ?? SUPPLIES[held.type]).name : "手ぶら";
-  el("reload-tip").textContent = weapon?.kind === 0 && !loading && held.ammo < weapon.capacity ? (reserve ? "R で装填" : "弾を拾おう") : "";
+  el("reload-tip").textContent = !spectating && !me.inventory.some(item => WEAPONS[item?.type]) ? "武器を拾おう"
+    : weapon?.kind === 0 && !loading && held.ammo < weapon.capacity ? (reserve ? "R で装填" : "弾を拾おう") : "";
   el("touch-reload").disabled = weapon?.kind !== 0 || loading || held.ammo >= weapon.capacity || !reserve;
   el("use-med").disabled = !me.alive || me.hp >= 100 || Boolean(me.healing) || !me.inventory.some(item => SUPPLIES[item?.type]?.heal);
   el("drop-item").disabled = !me.alive || !me.inventory[me.slot];
@@ -800,6 +806,10 @@ function frame(now) {
   const scoped = me.alive && !overlayType && input.aim && activeWeapon(me)?.zoom;
   el("scope").hidden = !scoped;
   el("reticle").hidden = !!scoped;
+  if (hitUntil && elapsed >= hitUntil) {
+    hitmark.hidden = true;
+    hitUntil = 0;
+  }
   if (bannerUntil && elapsed >= bannerUntil) {
     el("combat-banner").hidden = true;
     bannerUntil = 0;
@@ -818,7 +828,7 @@ function frame(now) {
 
 buildArsenal();
 try {
-  const module = await import("./sengoku-field-scene.mjs?v=4");
+  const module = await import("./sengoku-field-scene.mjs?v=5");
   scene = module.createFieldScene(canvas);
   scene.draw({ elapsed: 0, dt: 0, input: empty });
   showMessage();

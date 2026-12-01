@@ -8,6 +8,10 @@ import { FIELD_WAIT, SengokuField, fieldRequest } from "../server/ranking-api/se
 
 const human = index => ({ id: "p" + index, name: "武将" + index, bot: false });
 const fixed = () => .5;
+const emptyBag = fighter => Array.isArray(fighter.inventory) && fighter.inventory.length === INVENTORY_SIZE
+  && fighter.inventory.every(item => item === null);
+const nearGun = (fighter, loot) => loot.some(item => !item.used && WEAPONS[item.type]?.kind === 0
+  && Math.hypot(fighter.x - item.x, fighter.z - item.z) < 11);
 assert.equal(MAX_FIGHTERS, 4);
 assert.equal(ROOM_LIMIT, 16);
 assert.equal(INVENTORY_SIZE, 5);
@@ -32,17 +36,32 @@ assert.equal(framing.eyeHeight, 1.5);
 const field = createField([0, 1, 2, 3].map(human), fixed);
 const [shooter, enemy, spare, reserve] = field.fighters;
 assert.equal(field.time, -3);
-shooter.input = cleanInput({ fire: true });
-advanceField(field);
-assert.equal(shooter.inventory[0].ammo, 3);
+assert(field.fighters.every(emptyBag));
+assert(fieldSnapshot(field).fighters.every(emptyBag));
+for (const stage of Object.keys(STAGES)) {
+  const fullRoom = createField(Array.from({ length: ROOM_LIMIT }, (_, i) => human(i)), fixed, { stage });
+  assert(fullRoom.fighters.every(fighter => emptyBag(fighter) && nearGun(fighter, fullRoom.loot)));
+}
 field.time = 1;
 Object.assign(shooter, { x: -23, z: 16 });
 Object.assign(enemy, { x: -23, z: 4 });
+shooter.input = cleanInput({ fire: true });
+advanceField(field);
+assert(emptyBag(shooter));
+assert.equal(enemy.hp, 100);
+assert(!field.events.some(event => event.type === "fire" || event.type === "hit"));
+field.loot.push({ id: field.nextLoot++, x: shooter.x, z: shooter.z, type: "tanegashima", ammo: 3 });
+shooter.input = cleanInput({ loot: true });
+advanceField(field);
+assert.equal(shooter.inventory[0].type, "tanegashima");
+assert.equal(shooter.slot, 0);
+shooter.input = cleanInput({ fire: true });
 advanceField(field);
 assert.equal(shooter.inventory[0].ammo, 2);
 assert(enemy.hp < 100);
 assert(!Object.hasOwn(enemy, "armor"));
-assert(field.events.some(event => event.type === "hit" && event.to === enemy.id));
+assert(field.events.some(event => event.type === "hit" && event.from === shooter.id && event.to === enemy.id && event.damage > 0));
+shooter.inventory[1] = { type: "uchigatana" };
 shooter.input = cleanInput({ reload: true });
 advanceField(field);
 assert.equal(shooter.reloadAt, 0, "no reload without picked-up rounds");
@@ -56,6 +75,18 @@ assert(shooter.reloadAt > field.time);
 while (shooter.reloadAt) advanceField(field);
 assert.equal(shooter.inventory[0].ammo, 3);
 assert.equal(reserveAmmo(shooter), 8);
+
+const ammoFirst = createField([human(0), human(1)], fixed, { fill: false });
+const [collector] = ammoFirst.fighters;
+ammoFirst.time = 1;
+ammoFirst.loot = [{ id: 0, x: collector.x, z: collector.z, type: "ammo", count: 9 }];
+collector.input = cleanInput({ loot: true });
+advanceField(ammoFirst);
+assert.equal(collector.inventory[0].type, "ammo");
+ammoFirst.loot.push({ id: 1, x: collector.x, z: collector.z, type: "long", ammo: 1 });
+advanceField(ammoFirst);
+assert.equal(collector.slot, 1);
+assert.equal(collector.inventory[collector.slot].type, "long");
 
 Object.assign(shooter, { x: -117, z: -133, firedAt: -10 });
 Object.assign(enemy, { x: -102, z: -133, hp: 100 });
@@ -180,7 +211,7 @@ assert.equal(first.socket.last("queue").count, 1);
 const group = [first, connect(1), connect(2), connect(3)];
 for (const { socket } of group) {
   assert.equal(socket.last("start").state.fighters.length, 4);
-  assert(socket.last("start").state.fighters.every(fighter => !fighter.bot));
+  assert(socket.last("start").state.fighters.every(fighter => !fighter.bot && emptyBag(fighter)));
 }
 const fifth = connect(4);
 assert.equal(fifth.socket.last("queue").count, 1);
@@ -188,6 +219,7 @@ assert.equal(fifth.socket.last("start"), undefined);
 now += FIELD_WAIT;
 hub.tick();
 assert.equal(fifth.socket.last("start").state.fighters.filter(fighter => fighter.bot).length, 3);
+assert(fifth.socket.last("start").state.fighters.every(emptyBag));
 assert.notEqual(fifth.peer.match, first.peer.match);
 first.socket.emit({ type: "input", actions: { z: 900, hp: 0, ammo: 999, fire: true } });
 assert.equal(first.peer.fighter.input.z, 1);
@@ -195,6 +227,16 @@ assert.equal(first.peer.fighter.hp, 100);
 let ticks = 0;
 while (ticks++ < 70) { now += STEP * 1000; hub.tick(); }
 assert(group[0].socket.last("state")?.state.time >= 0);
+const quickMatch = first.peer.match;
+quickMatch.phase = 0;
+Object.assign(first.peer.fighter, { x: -23, z: 16 });
+Object.assign(group[1].peer.fighter, { x: -23, z: 4 });
+first.peer.fighter.inventory[0] = { type: "tanegashima", ammo: 3 };
+first.socket.emit({ type: "input", actions: { yaw: 0, trigger: true } });
+now += STEP * 1000;
+hub.tick();
+assert(first.socket.last("state").state.events.some(entry => entry.type === "hit" && entry.to === group[1].peer.fighter.id),
+  "a confirmed hit is sent on the tick it occurs");
 first.socket.emit({ type: "input", actions: { slot: 1, trigger: true } });
 first.socket.emit({ type: "input", actions: { x: .5 } });
 now += STEP * 1000;
@@ -230,7 +272,7 @@ const round = roomHost.socket.last("start").state;
 assert.equal(round.fighters.length, ROOM_LIMIT);
 assert.equal(round.stage, "bamboo");
 assert.equal(round.mode, "skirmish");
-assert(round.fighters.every(fighter => !fighter.bot && fighter.inventory.length === INVENTORY_SIZE));
+assert(round.fighters.every(fighter => !fighter.bot && emptyBag(fighter)));
 assert(round.loot.filter(item => WEAPONS[item.type]).length > fieldSnapshot(createField([human(0), human(1)], fixed, {
   stage: "bamboo", mode: "skirmish", fill: false
 })).loot.filter(item => WEAPONS[item.type]).length);
@@ -238,10 +280,12 @@ assert.notEqual(STAGES.bamboo.cover.length, STAGES.castle.cover.length);
 const current = roomHost.peer.match.field;
 current.time = 4;
 current.fighters[0].alive = false;
+current.fighters[0].inventory[0] = { type: "uchigatana" };
 current.fighters[0].respawnAt = 4;
 now += STEP * 1000;
 hub.tick();
 assert(current.fighters[0].alive && current.fighters[0].hp === 100);
+assert(emptyBag(current.fighters[0]) && nearGun(current.fighters[0], current.loot));
 assert(current.events.some(event => event.type === "respawn"));
 current.time = 150;
 now += STEP * 1000;
@@ -256,4 +300,4 @@ const status = await fieldRequest(new Request("https://worker.example/play/field
   headers: { Origin: "https://historykids.github.io" }
 }), { SENGOKU_FIELD: {} }, (body, status = 200) => Response.json(body, { status }));
 assert.deepEqual(await status.json(), { protocol: FIELD_PROTOCOL, available: true, capacity: 4, roomCapacity: ROOM_LIMIT });
-console.log("Sengoku Field passed: 11 weapons, quick swaps, healing, grenades and cover, spectator interpolation and 16-player rooms.");
+console.log("Sengoku Field passed: empty starts, nearby weapons, confirmed hits, quick swaps, healing, grenades, and 16-player rooms.");

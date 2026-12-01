@@ -115,26 +115,36 @@ function stock(type) {
   return WEAPONS[type].kind ? { type } : { type, ammo: WEAPONS[type].capacity };
 }
 
-function scatter(stage, count, random) {
-  const list = [], anchors = [...stage.landmarks.map(({ x, z }) => [x, z]), ...stage.spawns.slice(0, count)];
+function placeLoot(field, type, [cx, cz], near, spread) {
+  const { stage, random, loot } = field;
   const usable = (x, z) => Math.abs(x) < stage.size / 2 - 7 && Math.abs(z) < stage.size / 2 - 7
     && Math.abs(x - riverX(z, stage)) > 10
     && !stage.cover.some(box => Math.abs(x - box.x) < box.width / 2 + 1.6 && Math.abs(z - box.z) < box.depth / 2 + 1.6)
-    && !list.some(item => Math.hypot(item.x - x, item.z - z) < 2.8);
-  function place(type, [cx, cz], near, spread) {
-    for (let tries = 0; tries < 52; tries++) {
-      const angle = random() * Math.PI * 2 + tries * 2.39996;
-      const radius = near + (random() + (tries % 6) * .1) * spread;
-      const x = Math.round(cx + Math.cos(angle) * radius), z = Math.round(cz + Math.sin(angle) * radius);
-      if (!usable(x, z)) continue;
-      list.push({ id: list.length, x, z, ...stock(type) });
-      return true;
-    }
+    && !loot.some(item => !item.used && Math.hypot(item.x - x, item.z - z) < 2.8);
+  for (let tries = 0; tries < 52; tries++) {
+    const angle = random() * Math.PI * 2 + tries * 2.39996;
+    const radius = near + (random() + (tries % 6) * .1) * spread;
+    const x = Math.round(cx + Math.cos(angle) * radius), z = Math.round(cz + Math.sin(angle) * radius);
+    if (!usable(x, z)) continue;
+    loot.push({ id: field.nextLoot++, x, z, ...stock(type) });
+    return true;
   }
+  return false;
+}
+
+function supplySpawn(field, spawn, gun) {
+  const nearby = type => field.loot.some(item => !item.used && type(item.type) && distance(item, { x: spawn[0], z: spawn[1] }) < 10);
+  if (!nearby(type => WEAPONS[type]?.kind === 0) && !placeLoot(field, gun, spawn, 1.5, 1)) placeLoot(field, gun, spawn, 3, 5);
+  if (!nearby(type => type === "ammo")) placeLoot(field, "ammo", spawn, 3.5, 4);
+}
+
+function scatter(field) {
+  const { stage, fighters } = field, count = fighters.length;
+  const anchors = [...stage.landmarks.map(({ x, z }) => [x, z]), ...stage.spawns.slice(0, count)];
+  const place = (...args) => placeLoot(field, ...args);
   for (let i = 0; i < count; i++) {
     const spawn = stage.spawns[i];
-    if (!place("ammo", spawn, 2.05, .60)) place("ammo", spawn, 5, 10);
-    place(gunTypes[(i + 1) % gunTypes.length], spawn, 6, 7);
+    supplySpawn(field, spawn, gunTypes[(i + 1) % gunTypes.length]);
     place(bladeTypes[(i + 2) % bladeTypes.length], spawn, 7, 7);
     place(i % 2 ? "med" : "bandage", spawn, 8, 7);
   }
@@ -147,14 +157,13 @@ function scatter(stage, count, random) {
   for (let i = 0; i < 4; i++) place("med", anchors[i % anchors.length], 3, 18);
   for (let i = 0; i < 3 + count; i++) place("grenade", anchors[(i + 2) % anchors.length], 5, 22);
   for (let i = 0; i < 2 + Math.floor(count / 3); i++) place("elixir", anchors[(i * 2) % anchors.length], 6, 18);
-  return list;
 }
 
 function deploy(fighter, [x, z]) {
   const yaw = Math.atan2(-x, z);
   Object.assign(fighter, {
     x, z, y: 0, vy: 0, yaw, pitch: 0, hp: 100, stamina: 100, crouch: false, aim: false,
-    jumpHeld: false, slide: 0, slot: 0, inventory: [stock("tanegashima"), stock("uchigatana"), null, null, null],
+    jumpHeld: false, slide: 0, slot: 0, inventory: Array(INVENTORY_SIZE).fill(null),
     firedAt: -Infinity, threwAt: -Infinity, reloadAt: 0, healAt: 0, healing: null, input: cleanInput({ yaw }),
     alive: true, respawnAt: 0, botDecision: 0
   });
@@ -166,9 +175,10 @@ export function createField(players, random = Math.random, { stage: stageId = DE
   const fighters = players.map(player => ({ ...player, kills: 0 }));
   for (let i = 0; fill && fighters.length < MAX_FIGHTERS; i++) fighters.push({ id: "cpu-" + i, name: names[i], bot: true, kills: 0 });
   fighters.forEach((fighter, i) => deploy(fighter, stage.spawns[i]));
-  const loot = scatter(stage, fighters.length, random);
-  return { time: -3, stage, mode, random, loot, nextLoot: loot.length, grenades: [], nextGrenade: 0,
+  const field = { time: -3, stage, mode, random, loot: [], nextLoot: 0, grenades: [], nextGrenade: 0,
     events: [], serial: 0, ended: false, winner: null, fighters };
+  scatter(field);
+  return field;
 }
 
 export function nearestLoot(field, fighter) {
@@ -223,7 +233,10 @@ function take(field, fighter, item) {
     item.count = remaining;
     item.used = !remaining;
   } else {
-    fighter.inventory[fighter.inventory.indexOf(null)] = bagItem(item);
+    const firstWeapon = !fighter.inventory.some(slot => WEAPONS[slot?.type]);
+    const free = fighter.inventory.indexOf(null);
+    fighter.inventory[free] = bagItem(item);
+    if (firstWeapon) fighter.slot = free;
     item.used = true;
   }
   event(field, { type: "loot", from: fighter.id });
@@ -431,14 +444,17 @@ function botInput(field, bot, zone) {
   }
   const rifle = bot.inventory.findIndex(item => item && WEAPONS[item.type]?.kind === 0);
   const blade = bot.inventory.findIndex(item => item && WEAPONS[item.type]?.kind === 1);
-  const needsAmmo = !bot.inventory[rifle]?.ammo && !reserveAmmo(bot);
-  const loot = !outside && (needsAmmo || !near) && field.loot.find(item => !item.used && distance(item, bot) < 23 &&
-    canTake(bot, item) && (needsAmmo ? item.type === "ammo" : SUPPLIES[item.type]?.heal));
+  const needsAmmo = rifle !== -1 && !bot.inventory[rifle].ammo && !reserveAmmo(bot);
+  const needsWeapon = rifle === -1 && blade === -1;
+  const loot = !outside && (needsWeapon || needsAmmo || !near) && field.loot
+    .filter(item => !item.used && distance(item, bot) < (needsWeapon ? 62 : 23) && canTake(bot, item) &&
+      (needsWeapon ? WEAPONS[item.type] : needsAmmo ? item.type === "ammo" : SUPPLIES[item.type]?.heal))
+    .sort((a, b) => distance(a, bot) - distance(b, bot))[0];
   const landmarks = stage.landmarks;
   const order = outside ? zone : loot || (near ? target : landmarks[(Number(bot.id.at(-1)) + 2) % landmarks.length]);
   const yaw = Math.atan2(order.x - bot.x, bot.z - order.z);
   const aim = near && !outside && !loot;
-  const melee = gap < 3.3 || needsAmmo;
+  const melee = blade !== -1 && (rifle === -1 || gap < 3.3 || needsAmmo);
   const slot = melee ? blade : rifle;
   const strafe = bot.botStrafe;
   const dir = { x: Math.sin(yaw), y: 0, z: -Math.cos(yaw) };
@@ -447,7 +463,7 @@ function botInput(field, bot, zone) {
   return cleanInput({
     yaw: yaw + (aim ? bot.botError : 0), pitch: aim ? Math.atan2(eye(target, stage) - .47 - height, gap) : 0,
     x: blocked ? (strafe > 0 ? 1 : -1) : aim ? strafe : 0, z: aim && !melee && gap < 34 && gap > 3.5 ? 0 : 1,
-    aim: aim && gap > 5 && !melee, fire: aim && gap <= (melee ? 3.2 : 70) && !blocked,
+    aim: aim && gap > 5 && !melee && !needsWeapon, fire: aim && !needsWeapon && gap <= (melee ? 3.2 : 70) && !blocked,
     slot, sprint: !aim || melee, loot: Boolean(loot) || bot.hp < 72, use: bot.hp < 63
   });
 }
@@ -459,6 +475,7 @@ function respawn(field, fighter) {
     return clear(candidate) > clear(best) ? candidate : best;
   });
   deploy(fighter, spawn);
+  supplySpawn(field, spawn, "tanegashima");
   event(field, { type: "respawn", to: fighter.id });
 }
 

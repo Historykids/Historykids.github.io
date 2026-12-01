@@ -257,7 +257,8 @@ export class SengokuField {
           input.slot = null;
         }
       }
-      if (++match.phase % 2 && !match.field.ended) continue;
+      const hit = match.field.events.some(entry => entry.n > match.eventSerial && entry.type === "hit");
+      if (++match.phase % 2 && !match.field.ended && !hit) continue;
       const loot = match.field.loot.map(item => item.id + ":" + (item.count ?? 0)).join(",");
       const snapshot = fieldSnapshot(match.field, loot !== match.loot, match.eventSerial);
       match.loot = loot;

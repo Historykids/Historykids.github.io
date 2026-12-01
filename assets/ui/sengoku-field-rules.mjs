@@ -10,17 +10,17 @@ export const MODES = {
   skirmish: { name: "撃破数バトル", summary: "3秒で復帰。6撃破先取、または150秒で決着する。", seconds: 150, goal: 6 }
 };
 export const WEAPONS = {
-  tanegashima: { name: "種子島", kind: 0, use: "万能", detail: "素直な照準で中距離を狙える。", damage: 35, delay: .70, cycle: 1.65, capacity: 3, range: 92, spread: .012, size: 1 },
-  pocket: { name: "短筒", kind: 0, use: "速射", detail: "取り回しの良い近距離の鉄砲。", damage: 23, delay: .34, cycle: 1.18, capacity: 4, range: 53, spread: .023, size: .62 },
-  long: { name: "長筒", kind: 0, use: "遠距離", detail: "狙いを定めた一発が遠くまで届く。", damage: 58, delay: 1.02, cycle: 2.25, capacity: 2, range: 148, spread: .003, size: 1.28 },
-  marksman: { name: "狙撃銃・鷹の目", kind: 0, use: "スコープ", detail: "高倍率の照準と長い射程。単発式で、一発ごとに装填する。", damage: 62, delay: 1.28, cycle: 2.58, capacity: 1, range: 187, spread: .002, size: 1.49, zoom: 25 },
-  thunder: { name: "大筒", kind: 0, use: "散弾", detail: "近くでまとまって当たると大きな威力。", damage: 14, delay: 1.03, cycle: 1.95, capacity: 2, range: 40, spread: .052, pellets: 6, size: 1.16 },
-  volley: { name: "連式筒", kind: 0, use: "弾数", detail: "弾数が多く、続けて攻めやすい。", damage: 16, delay: .24, cycle: 2.12, capacity: 7, range: 74, spread: .027, size: .88 },
-  uchigatana: { name: "打刀", kind: 1, use: "万能", detail: "間合いと速さのバランス型。", damage: 36, delay: .58, range: 3, arc: .49, cost: 18, guard: .43, size: 1 },
-  wakizashi: { name: "脇差", kind: 1, use: "連撃", detail: "短い間合いで素早く連撃。", damage: 25, delay: .33, range: 2.48, arc: .55, cost: 13, guard: .46, size: .74 },
-  nodachi: { name: "野太刀", kind: 1, use: "長い間合い", detail: "間合いが広く一撃が重い。", damage: 56, delay: .91, range: 4.05, arc: .38, cost: 27, guard: .27, size: 1.48 },
-  tachi: { name: "太刀", kind: 1, use: "横薙ぎ", detail: "振りの幅が広く、回り込む相手にも届く。", damage: 41, delay: .68, range: 3.5, arc: .69, cost: 21, guard: .37, size: 1.23 },
-  kodachi: { name: "小太刀", kind: 1, use: "受け流し", detail: "構えると正面の攻撃を大きく軽減する。", damage: 29, delay: .49, range: 2.7, arc: .47, cost: 15, guard: .66, size: .84 }
+  tanegashima: { name: "種子島", kind: 0, use: "万能", detail: "素直な照準で中距離を狙える。", damage: 26, delay: .70, cycle: 1.65, capacity: 3, range: 92, spread: .012, size: 1 },
+  pocket: { name: "短筒", kind: 0, use: "速射", detail: "取り回しの良い近距離の鉄砲。", damage: 17, delay: .34, cycle: 1.18, capacity: 4, range: 53, spread: .023, size: .62 },
+  long: { name: "長筒", kind: 0, use: "遠距離", detail: "狙いを定めた一発が遠くまで届く。", damage: 44, delay: 1.02, cycle: 2.25, capacity: 2, range: 148, spread: .003, size: 1.28 },
+  marksman: { name: "狙撃銃・鷹の目", kind: 0, use: "スコープ", detail: "高倍率の照準と長い射程。単発式で、一発ごとに装填する。", damage: 47, delay: 1.28, cycle: 2.58, capacity: 1, range: 187, spread: .002, size: 1.49, zoom: 25 },
+  thunder: { name: "大筒", kind: 0, use: "散弾", detail: "近くでまとまって当たると大きな威力。", damage: 11, delay: 1.03, cycle: 1.95, capacity: 2, range: 40, spread: .052, pellets: 6, size: 1.16 },
+  volley: { name: "連式筒", kind: 0, use: "弾数", detail: "弾数が多く、続けて攻めやすい。", damage: 12, delay: .24, cycle: 2.12, capacity: 7, range: 74, spread: .027, size: .88 },
+  uchigatana: { name: "打刀", kind: 1, use: "万能", detail: "間合いと速さのバランス型。", damage: 27, delay: .58, range: 3, arc: .49, cost: 18, guard: .43, size: 1 },
+  wakizashi: { name: "脇差", kind: 1, use: "連撃", detail: "短い間合いで素早く連撃。", damage: 19, delay: .33, range: 2.48, arc: .55, cost: 13, guard: .46, size: .74 },
+  nodachi: { name: "野太刀", kind: 1, use: "長い間合い", detail: "間合いが広く一撃が重い。", damage: 42, delay: .91, range: 4.05, arc: .38, cost: 27, guard: .27, size: 1.48 },
+  tachi: { name: "太刀", kind: 1, use: "横薙ぎ", detail: "振りの幅が広く、回り込む相手にも届く。", damage: 31, delay: .68, range: 3.5, arc: .69, cost: 21, guard: .37, size: 1.23 },
+  kodachi: { name: "小太刀", kind: 1, use: "受け流し", detail: "構えると正面の攻撃を大きく軽減する。", damage: 22, delay: .49, range: 2.7, arc: .47, cost: 15, guard: .66, size: .84 }
 };
 
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
@@ -432,7 +432,7 @@ function explodeGrenades(field) {
         const dir = { x: (fighter.x - end.x) / length, y: dy / length, z: (fighter.z - end.z) / length };
         if (castCover(stage, origin, dir, length) < length - .025) continue;
       }
-      hurt(field, fighter, source, 66 * (1 - gap / 10), false);
+      hurt(field, fighter, source, 50 * (1 - gap / 10), false);
     }
   }
   field.grenades = pending;

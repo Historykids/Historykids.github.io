@@ -124,7 +124,7 @@ Object.assign(shooter, { x: -23, z: 16, slot: 1, firedAt: -10 });
 Object.assign(enemy, { x: -23, z: 13.7, hp: 100 });
 shooter.input = cleanInput({ fire: true });
 advanceField(field);
-assert.equal(enemy.hp, 64);
+assert.equal(enemy.hp, 73);
 assert(shooter.stamina < 90);
 
 const stash = field.loot.find(item => item.type === "long");
@@ -198,12 +198,13 @@ advanceField(grenadeField);
 assert.equal(thrower.inventory[2].count, 1);
 assert.equal(grenadeField.grenades.length, 1);
 const { end } = grenadeField.grenades[0];
-Object.assign(blastTarget, { x: end.x, z: end.z, hp: 60 });
+Object.assign(blastTarget, { x: end.x, z: end.z, hp: 40 });
 thrower.input = cleanInput();
 while (grenadeField.grenades.length) advanceField(grenadeField);
 assert.equal(thrower.kills, 1);
 assert.equal(blastTarget.alive, false);
 assert(grenadeField.events.some(entry => entry.type === "blast"));
+assert(grenadeField.events.some(entry => entry.type === "hit" && entry.to === blastTarget.id && entry.damage === 50));
 assert(fieldSnapshot(grenadeField, false, grenadeField.serial).events.length === 0);
 
 const behindWall = grenadeField.fighters[2];

@@ -85,7 +85,7 @@ export function moveFighter(fighter, input, dt, stage = STAGES[DEFAULT_STAGE]) {
 }
 
 export const SUPPLIES = {
-  ammo: { name: "鉄砲の弾", pile: 9, stack: 40, detail: "鉄砲の装填に使う。" },
+  ammo: { name: "鉄砲の弾", pile: 9, detail: "銃ごとに予備弾として保管。銃を拾う前でも集められ、インベントリの枠は使わない。" },
   bandage: { name: "手当て布", pile: 2, stack: 5, heal: 22, duration: .75, detail: "短い時間で体力を22回復する。" },
   med: { name: "回復薬", pile: 1, stack: 3, heal: 42, duration: 1.2, detail: "体力を42回復する。" },
   elixir: { name: "秘伝の丸薬", pile: 1, stack: 2, heal: 80, duration: 2.25, detail: "時間をかけて体力を最大80回復する。" },
@@ -98,7 +98,9 @@ export function activeWeapon(fighter) {
   return WEAPONS[fighter.inventory[fighter.slot]?.type];
 }
 
-export function reserveAmmo(fighter) {
+export function reserveAmmo(fighter, gun = fighter.inventory[fighter.slot]?.type) {
+  if (WEAPONS[gun]?.kind !== 0) return 0;
+  if (fighter.ammoReserve) return fighter.ammoReserve[gun] ?? 0;
   return fighter.inventory.reduce((count, item) => count + (item?.type === "ammo" ? item.count : 0), 0);
 }
 
@@ -115,7 +117,7 @@ function stock(type) {
   return WEAPONS[type].kind ? { type } : { type, ammo: WEAPONS[type].capacity };
 }
 
-function placeLoot(field, type, [cx, cz], near, spread) {
+function placeLoot(field, type, [cx, cz], near, spread, gun) {
   const { stage, random, loot } = field;
   const usable = (x, z) => Math.abs(x) < stage.size / 2 - 7 && Math.abs(z) < stage.size / 2 - 7
     && Math.abs(x - riverX(z, stage)) > 10
@@ -126,16 +128,18 @@ function placeLoot(field, type, [cx, cz], near, spread) {
     const radius = near + (random() + (tries % 6) * .1) * spread;
     const x = Math.round(cx + Math.cos(angle) * radius), z = Math.round(cz + Math.sin(angle) * radius);
     if (!usable(x, z)) continue;
-    loot.push({ id: field.nextLoot++, x, z, ...stock(type) });
+    loot.push({ id: field.nextLoot++, x, z, ...stock(type), ...(gun ? { gun } : {}) });
     return true;
   }
   return false;
 }
 
 function supplySpawn(field, spawn, gun) {
-  const nearby = type => field.loot.some(item => !item.used && type(item.type) && distance(item, { x: spawn[0], z: spawn[1] }) < 10);
-  if (!nearby(type => WEAPONS[type]?.kind === 0) && !placeLoot(field, gun, spawn, 1.5, 1)) placeLoot(field, gun, spawn, 3, 5);
-  if (!nearby(type => type === "ammo")) placeLoot(field, "ammo", spawn, 3.5, 4);
+  const nearby = match => field.loot.find(item => !item.used && match(item) && distance(item, { x: spawn[0], z: spawn[1] }) < 10);
+  const nearbyGun = nearby(item => WEAPONS[item.type]?.kind === 0);
+  const gunType = nearbyGun?.type ?? gun;
+  if (!nearbyGun && !placeLoot(field, gunType, spawn, 1.5, 1)) placeLoot(field, gunType, spawn, 3, 5);
+  if (!nearby(item => item.type === "ammo" && item.gun === gunType)) placeLoot(field, "ammo", spawn, 3.5, 4, gunType);
 }
 
 function scatter(field) {
@@ -153,7 +157,7 @@ function scatter(field) {
     const types = i % 2 ? bladeTypes : gunTypes;
     place(types[(Math.floor(i / 2) + count) % types.length], anchors[i % anchors.length], 3, 21);
   }
-  for (let i = 0; i < 8 + count * 2; i++) place("ammo", anchors[i % anchors.length], 3, 24);
+  for (let i = 0; i < 8 + count * 2; i++) place("ammo", anchors[i % anchors.length], 3, 24, gunTypes[i % gunTypes.length]);
   for (let i = 0; i < 4; i++) place("med", anchors[i % anchors.length], 3, 18);
   for (let i = 0; i < 3 + count; i++) place("grenade", anchors[(i + 2) % anchors.length], 5, 22);
   for (let i = 0; i < 2 + Math.floor(count / 3); i++) place("elixir", anchors[(i * 2) % anchors.length], 6, 18);
@@ -163,7 +167,7 @@ function deploy(fighter, [x, z]) {
   const yaw = Math.atan2(-x, z);
   Object.assign(fighter, {
     x, z, y: 0, vy: 0, yaw, pitch: 0, hp: 100, stamina: 100, crouch: false, aim: false,
-    jumpHeld: false, slide: 0, slot: 0, inventory: Array(INVENTORY_SIZE).fill(null),
+    jumpHeld: false, slide: 0, slot: 0, inventory: Array(INVENTORY_SIZE).fill(null), ammoReserve: {},
     firedAt: -Infinity, threwAt: -Infinity, reloadAt: 0, healAt: 0, healing: null, input: cleanInput({ yaw }),
     alive: true, respawnAt: 0, botDecision: 0
   });
@@ -198,8 +202,13 @@ export function nearestLoot(field, fighter) {
 
 export function canTake(fighter, item) {
   if (!item) return false;
+  if ((item.type === "ammo" && item.gun) || duplicateGun(fighter, item)) return true;
   return fighter.inventory.includes(null) ||
     Boolean(SUPPLIES[item.type] && fighter.inventory.some(slot => slot?.type === item.type && slot.count < SUPPLIES[item.type].stack));
+}
+
+function duplicateGun(fighter, item) {
+  return WEAPONS[item.type]?.kind === 0 && fighter.inventory.some(slot => slot?.type === item.type);
 }
 
 function bagItem(item) {
@@ -212,6 +221,13 @@ function drop(field, fighter, item, x = fighter.x, z = fighter.z) {
 }
 
 function take(field, fighter, item) {
+  if (item.type === "ammo" || duplicateGun(fighter, item)) {
+    const gun = item.gun ?? item.type;
+    fighter.ammoReserve[gun] = (fighter.ammoReserve[gun] ?? 0) + (item.count ?? item.ammo);
+    item.used = true;
+    event(field, { type: "loot", from: fighter.id });
+    return;
+  }
   if (!canTake(fighter, item)) {
     if (fighter.bot) return;
     const old = fighter.inventory[fighter.slot];
@@ -269,19 +285,6 @@ function heal(field, fighter, input) {
   fighter.healing = { index, type };
   fighter.healAt = field.time + SUPPLIES[type].duration;
   fighter.reloadAt = 0;
-}
-
-function consume(fighter, type, count) {
-  let used = 0;
-  for (const [index, slot] of fighter.inventory.entries()) {
-    if (slot?.type !== type) continue;
-    const amount = Math.min(slot.count, count - used);
-    slot.count -= amount;
-    used += amount;
-    if (!slot.count) fighter.inventory[index] = null;
-    if (used >= count) break;
-  }
-  return used;
 }
 
 function event(field, detail) {
@@ -450,11 +453,12 @@ function botInput(field, bot, zone) {
   }
   const rifle = bot.inventory.findIndex(item => item && WEAPONS[item.type]?.kind === 0);
   const blade = bot.inventory.findIndex(item => item && WEAPONS[item.type]?.kind === 1);
-  const needsAmmo = rifle !== -1 && !bot.inventory[rifle].ammo && !reserveAmmo(bot);
+  const gun = bot.inventory[rifle]?.type;
+  const needsAmmo = rifle !== -1 && !bot.inventory[rifle].ammo && !reserveAmmo(bot, gun);
   const needsWeapon = rifle === -1 && blade === -1;
   const loot = !outside && (needsWeapon || needsAmmo || !near) && field.loot
     .filter(item => !item.used && distance(item, bot) < (needsWeapon ? 62 : 23) && canTake(bot, item) &&
-      (needsWeapon ? WEAPONS[item.type] : needsAmmo ? item.type === "ammo" : SUPPLIES[item.type]?.heal))
+      (needsWeapon ? WEAPONS[item.type] : needsAmmo ? item.gun === gun || (item.type === gun && item.ammo > 0) : SUPPLIES[item.type]?.heal))
     .sort((a, b) => distance(a, bot) - distance(b, bot))[0];
   const landmarks = stage.landmarks;
   const order = outside ? zone : loot || (near ? target : landmarks[(Number(bot.id.at(-1)) + 2) % landmarks.length]);
@@ -525,7 +529,9 @@ export function advanceField(field, dt = STEP) {
     if (!weapon) continue;
     if (!weapon.kind) {
       if (fighter.reloadAt && field.time >= fighter.reloadAt) {
-        selected.ammo += consume(fighter, "ammo", weapon.capacity - selected.ammo);
+        const rounds = Math.min(reserveAmmo(fighter), weapon.capacity - selected.ammo);
+        selected.ammo += rounds;
+        fighter.ammoReserve[selected.type] -= rounds;
         fighter.reloadAt = 0;
       }
       if (!fighter.reloadAt && selected.ammo < weapon.capacity && reserveAmmo(fighter) && (input.reload || (attacking && !selected.ammo))) {
@@ -575,10 +581,11 @@ export function fieldSnapshot(field, includeLoot = true, after = 0) {
     time: round(field.time), ended: field.ended, winner: field.winner, stage: field.stage.id, mode: field.mode,
     ...(field.ended ? { standings: field.standings } : {}),
     fighters: field.fighters.map(({ id, name, bot, x, z, y, vy, yaw, pitch, hp, stamina, crouch, aim, jumpHeld, slide, slot, inventory,
-      reloadAt, healing, healAt, alive, kills, respawnAt, left }) => ({
+      ammoReserve, reloadAt, healing, healAt, alive, kills, respawnAt, left }) => ({
       id, name, bot, x: round(x), z: round(z), y: round(y), vy: round(vy), yaw: round(yaw), pitch: round(pitch),
       hp: round(hp), stamina: round(stamina), crouch, aim, jumpHeld, slide: round(slide), slot,
-      inventory: inventory.map(item => item && { ...item }), reloadAt, healing: healing?.type, healAt, alive, kills, respawnAt, left
+      inventory: inventory.map(item => item && { ...item }), ammoReserve: { ...ammoReserve },
+      reloadAt, healing: healing?.type, healAt, alive, kills, respawnAt, left
     })),
     ...(includeLoot ? { loot: field.loot.map(item => ({ ...item })) } : {}), grenades: field.grenades,
     events: after ? field.events.filter(entry => entry.n > after) : field.events

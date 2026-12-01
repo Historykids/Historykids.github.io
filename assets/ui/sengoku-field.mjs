@@ -4,7 +4,7 @@ import { raceName, readRaceStorage } from "./touge-racing-profile.mjs?v=6";
 import {
   FIELD_PROTOCOL, INVENTORY_SIZE, MAX_FIGHTERS, ROOM_LIMIT, MODES, STEP, SUPPLIES, WEAPONS,
   activeWeapon, advanceField, canTake, cleanInput, createField, fieldSnapshot, interpolateView, moveFighter, nearestLoot, reserveAmmo, safeZone
-} from "./sengoku-field-rules.mjs?v=5";
+} from "./sengoku-field-rules.mjs?v=6";
 import { DEFAULT_STAGE, STAGES, riverX } from "./sengoku-field-stages.mjs?v=1";
 
 const el = id => document.getElementById(id);
@@ -768,10 +768,12 @@ function display(me, fighter, zone, input, stage) {
   const loot = me.alive ? nearestLoot(snapshot, fighter) : null;
   const healMessage = me.healing && SUPPLIES[me.healing].name + "で回復中　" + Math.max(0, me.healAt - snapshot.time).toFixed(1) + " 秒";
   el("world-prompt").hidden = (!loot && !healMessage) || !!overlayType;
-  const itemName = item => (WEAPONS[item.type] ?? SUPPLIES[item.type]).name;
+  const itemName = item => item.type === "ammo" && item.gun ? WEAPONS[item.gun].name + "の弾"
+    : (WEAPONS[item.type] ?? SUPPLIES[item.type]).name;
+  const ammoOnly = WEAPONS[loot?.type]?.kind === 0 && me.inventory.some(item => item?.type === loot.type);
   el("world-prompt").textContent = healMessage || (loot ? (canTake(me, loot) ? (touchDevice ? "拾う" : "E　拾う") :
     (touchDevice ? "交換" : "E　交換") + "　" + itemName(me.inventory[me.slot]) + " →") +
-    "　" + itemName(loot) + (loot.count ? " ×" + loot.count : "") : "");
+    "　" + itemName(loot) + (ammoOnly ? "（弾を回収）" : loot.count ? " ×" + loot.count : "") : "");
   el("touch-loot").textContent = loot && !canTake(me, loot) ? "交換" : "拾う";
   el("touch").hidden = !touchDevice || !!overlayType || !me.alive;
   mapDraw(zone, fighter, stage);
@@ -864,7 +866,7 @@ function frame(now) {
 
 buildArsenal();
 try {
-  const module = await import("./sengoku-field-scene.mjs?v=6");
+  const module = await import("./sengoku-field-scene.mjs?v=7");
   scene = module.createFieldScene(canvas);
   scene.draw({ elapsed: 0, dt: 0, input: empty });
   showMessage();

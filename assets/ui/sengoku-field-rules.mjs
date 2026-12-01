@@ -140,10 +140,10 @@ function supplySpawn(field, spawn, gun) {
 
 function scatter(field) {
   const { stage, fighters } = field, count = fighters.length;
-  const anchors = [...stage.landmarks.map(({ x, z }) => [x, z]), ...stage.spawns.slice(0, count)];
+  const spawns = fighters.map(({ x, z }) => [x, z]);
+  const anchors = [...stage.landmarks.map(({ x, z }) => [x, z]), ...spawns];
   const place = (...args) => placeLoot(field, ...args);
-  for (let i = 0; i < count; i++) {
-    const spawn = stage.spawns[i];
+  for (const [i, spawn] of spawns.entries()) {
     supplySpawn(field, spawn, gunTypes[(i + 1) % gunTypes.length]);
     place(bladeTypes[(i + 2) % bladeTypes.length], spawn, 7, 7);
     place(i % 2 ? "med" : "bandage", spawn, 8, 7);
@@ -174,7 +174,12 @@ export function createField(players, random = Math.random, { stage: stageId = DE
   const names = ["赤備え", "山の斥候", "黒母衣", "鉄砲足軽"];
   const fighters = players.map(player => ({ ...player, kills: 0 }));
   for (let i = 0; fill && fighters.length < MAX_FIGHTERS; i++) fighters.push({ id: "cpu-" + i, name: names[i], bot: true, kills: 0 });
-  fighters.forEach((fighter, i) => deploy(fighter, stage.spawns[i]));
+  const spawns = [...stage.spawns];
+  for (const [i, fighter] of fighters.entries()) {
+    const selected = i + Math.floor(random() * (spawns.length - i));
+    [spawns[i], spawns[selected]] = [spawns[selected], spawns[i]];
+    deploy(fighter, spawns[i]);
+  }
   const field = { time: -3, stage, mode, random, loot: [], nextLoot: 0, grenades: [], nextGrenade: 0,
     events: [], serial: 0, ended: false, winner: null, fighters };
   scatter(field);
@@ -327,8 +332,9 @@ function knockOut(field, fighter, source) {
   fighter.healing = null;
   if (source && source !== fighter) source.kills++;
   if (field.mode === "skirmish" && !fighter.left) fighter.respawnAt = field.time + 3;
-  event(field, { type: "down", from: source?.id ?? null, to: fighter.id,
-    place: field.fighters.filter(peer => peer.alive).length + 1 });
+  const place = field.fighters.filter(peer => peer.alive).length + 1;
+  if (field.mode === "survival") fighter.place = place;
+  event(field, { type: "down", from: source?.id ?? null, to: fighter.id, place });
 }
 
 function hurt(field, fighter, source, amount, blockable = true) {
@@ -539,14 +545,18 @@ export function advanceField(field, dt = STEP) {
   const living = field.fighters.filter(fighter => fighter.alive);
   if (mode === "survival" && (living.length <= 1 || field.time >= 218)) {
     field.ended = true;
-    const finalists = living.sort((a, b) => b.hp - a.hp || b.kills - a.kills);
-    field.winner = finalists[0]?.id ?? null;
-    for (const remaining of finalists.slice(1)) knockOut(field, remaining);
+    living.sort((a, b) => b.hp - a.hp || b.kills - a.kills);
+    const winner = living.shift();
+    field.winner = winner?.id ?? null;
+    if (winner) winner.place = 1;
+    for (const finalist of living.reverse()) knockOut(field, finalist);
+    field.standings = [...field.fighters].sort((a, b) => a.place - b.place).map(fighter => fighter.id);
   } else if (mode === "skirmish") {
     const ranks = field.fighters.filter(fighter => !fighter.left).sort((a, b) => b.kills - a.kills || b.hp - a.hp);
     if (ranks.length < 2 || field.time >= MODES.skirmish.seconds || ranks[0]?.kills >= MODES.skirmish.goal) {
       field.ended = true;
       field.winner = ranks[0]?.id ?? null;
+      field.standings = ranks.map(fighter => fighter.id);
     }
   }
 }
@@ -563,6 +573,7 @@ export function fieldSnapshot(field, includeLoot = true, after = 0) {
   const round = value => Math.round(value * 1000) / 1000;
   return {
     time: round(field.time), ended: field.ended, winner: field.winner, stage: field.stage.id, mode: field.mode,
+    ...(field.ended ? { standings: field.standings } : {}),
     fighters: field.fighters.map(({ id, name, bot, x, z, y, vy, yaw, pitch, hp, stamina, crouch, aim, jumpHeld, slide, slot, inventory,
       reloadAt, healing, healAt, alive, kills, respawnAt, left }) => ({
       id, name, bot, x: round(x), z: round(z), y: round(y), vy: round(vy), yaw: round(yaw), pitch: round(pitch),

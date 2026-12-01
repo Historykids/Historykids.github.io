@@ -4,7 +4,7 @@ import { raceName, readRaceStorage } from "./touge-racing-profile.mjs?v=6";
 import {
   FIELD_PROTOCOL, INVENTORY_SIZE, MAX_FIGHTERS, ROOM_LIMIT, MODES, STEP, SUPPLIES, WEAPONS,
   activeWeapon, advanceField, canTake, cleanInput, createField, fieldSnapshot, interpolateView, moveFighter, nearestLoot, reserveAmmo, safeZone
-} from "./sengoku-field-rules.mjs?v=4";
+} from "./sengoku-field-rules.mjs?v=5";
 import { DEFAULT_STAGE, STAGES, riverX } from "./sengoku-field-stages.mjs?v=1";
 
 const el = id => document.getElementById(id);
@@ -19,6 +19,7 @@ const look = { yaw: 0, pitch: 0 };
 const stick = { x: 0, z: 0 };
 const correction = { x: 0, z: 0, y: 0 };
 const empty = cleanInput();
+const survivalPlaces = new Map();
 let scene, snapshot, local, predicted, myId, socket, connecting, linkMode, heartbeat;
 let room, roomYou, roomList = [], roomPanel = "directory", roomReady = false;
 let view = "lobby", overlayType = "", serial = 0, elapsed = 0, nextSend = 0, accumulator = 0;
@@ -26,7 +27,7 @@ let connected = false, heldFire = false, heldAim = false, touchAim = false, touc
 let lockedAt = 0;
 let hitUntil = 0, damageUntil = 0, nextFootstep = 0, audible = true, audio, noise;
 let notices = [], lootMark = "", lastHud = -1, onlineDeadline = 0;
-let spectatorId, viewTime, history = [], bannerUntil = 0, placement;
+let spectatorId, viewTime, history = [], bannerUntil = 0;
 
 const own = () => snapshot?.fighters.find(peer => peer.id === myId);
 const currentStage = () => STAGES[snapshot?.stage ?? DEFAULT_STAGE];
@@ -126,6 +127,7 @@ function banner(kind, title, info) {
 function event(entry) {
   scene.onEvent(entry, myId, elapsed);
   if (entry.type === "down") {
+    if (snapshot.mode === "survival") survivalPlaces.set(entry.to, entry.place);
     const getName = id => snapshot.fighters.find(fighter => fighter.id === id)?.name ?? "";
     const victim = getName(entry.to);
     const left = snapshot.fighters.find(fighter => fighter.id === entry.to)?.left;
@@ -139,7 +141,6 @@ function event(entry) {
     }
     if (entry.to === myId) {
       spectatorId = entry.from;
-      if (snapshot.mode === "survival") placement = entry.place;
       banner("down", snapshot.mode === "survival" ? "脱落" : "ダウン", entry.from && entry.from !== myId
         ? getName(entry.from) + " に倒された" : "戦闘不能");
       if (!snapshot.ended) cue("down");
@@ -224,10 +225,9 @@ function receive(state, starting = false) {
     const result = state.mode === "skirmish" ? (winner ? winner.name + " が " + winner.kills + " 撃破で勝利。" : "試合終了。")
       : winner ? winner.name + " が最後まで生き残った。" : "全員が脱落した。";
     resetControls();
-    const scoringOrder = [...state.fighters].filter(peer => !peer.left).sort((a, b) => b.kills - a.kills || b.hp - a.hp);
-    const place = winner?.id === myId ? 1 : state.mode === "survival" ? placement : scoringOrder.findIndex(peer => peer.id === myId) + 1;
+    const standings = matchStandings(state);
     showOverlay("result", title, result, local ? "もう一戦" : room ? "ルームに戻る" : "再マッチング",
-      { kind: resultKind, place, kills: me.kills });
+      { kind: resultKind, place: standings.find(peer => peer.id === myId)?.place, kills: me.kills, standings });
     cue(resultKind);
     if (document.pointerLockElement) document.exitPointerLock?.();
   }
@@ -272,6 +272,39 @@ function setView(name) {
   el("hud").hidden = name !== "battle";
 }
 
+function matchStandings(state) {
+  const places = new Map(state.standings?.map((id, index) => [id, index + 1]));
+  if (!state.standings) {
+    if (state.mode === "survival") {
+      for (const [id, place] of survivalPlaces) places.set(id, place);
+      if (state.winner) places.set(state.winner, 1);
+    } else {
+      const ranked = state.fighters.filter(peer => !peer.left).sort((a, b) => b.kills - a.kills || b.hp - a.hp);
+      ranked.forEach((peer, index) => places.set(peer.id, index + 1));
+    }
+  }
+  return state.fighters.map(peer => ({ ...peer, place: places.get(peer.id) }))
+    .sort((a, b) => (a.place ?? Infinity) - (b.place ?? Infinity));
+}
+
+function renderStandings(standings) {
+  const rows = standings.map(peer => {
+    const row = document.createElement("tr");
+    const name = node("td", peer.name);
+    const label = peer.id === myId ? "自分" : peer.bot ? "CPU" : peer.left ? "退出" : "";
+    if (label) {
+      const marker = node("small", label);
+      marker.className = "result-player-label";
+      name.append(" ", marker);
+    }
+    if (peer.id === myId) row.className = "result-self";
+    row.append(node("td", peer.place ? peer.place + "位" : "—"), name, node("td", peer.kills));
+    return row;
+  });
+  el("result-rows").replaceChildren(...rows);
+  el("result-scroll").scrollTop = 0;
+}
+
 function showOverlay(type, title, copy, action, result) {
   overlayType = type;
   const panel = el("overlay");
@@ -280,9 +313,11 @@ function showOverlay(type, title, copy, action, result) {
   else delete panel.dataset.result;
   panel.querySelector(".result-mark").hidden = !result;
   el("result-stats").hidden = !result;
+  el("result-ranking").hidden = !result;
   if (result) {
     el("result-place").textContent = result.place ? result.place + "位" : "—";
     el("result-kills").textContent = result.kills;
+    renderStandings(result.standings);
     el("combat-banner").hidden = true;
     bannerUntil = 0;
   }
@@ -314,7 +349,8 @@ function enterBattle(id, state) {
   serial = 0;
   lootMark = "";
   notices = [];
-  placement = spectatorId = viewTime = null;
+  spectatorId = viewTime = null;
+  survivalPlaces.clear();
   history = [];
   bannerUntil = 0;
   el("combat-banner").hidden = true;
@@ -828,7 +864,7 @@ function frame(now) {
 
 buildArsenal();
 try {
-  const module = await import("./sengoku-field-scene.mjs?v=5");
+  const module = await import("./sengoku-field-scene.mjs?v=6");
   scene = module.createFieldScene(canvas);
   scene.draw({ elapsed: 0, dt: 0, input: empty });
   showMessage();

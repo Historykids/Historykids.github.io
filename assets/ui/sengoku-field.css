@@ -194,9 +194,10 @@ dialog::backdrop{background:#11160fde}
 @keyframes combat-banner{from{opacity:0;clip-path:inset(47% 8%);translate:0 7px}to{opacity:1;clip-path:inset(0);translate:0 0}}
 @keyframes combat-sweep{from{left:-40%}to{left:110%}}
 .game-overlay[data-result]{--result-tone:#f4ca81;background:radial-gradient(ellipse at 50% 35%,#5e421b55,#111511df 77%)}
+#field[data-view="battle"]:has(.game-overlay[data-result]){touch-action:pan-y}
 .game-overlay[data-result="loss"]{--result-tone:#f0a487;background:radial-gradient(ellipse at 50% 35%,#682b2984,#100e11e8 74%)}
 .game-overlay[data-result="draw"]{--result-tone:#b8cfcd;background:radial-gradient(ellipse at 50% 35%,#3a565975,#101618e8 74%)}
-.game-overlay[data-result] .overlay-panel{position:relative;isolation:isolate;overflow:hidden;width:min(560px,100%);background:linear-gradient(142deg,#313022f5,#181511fc 67%);border-color:var(--result-tone);box-shadow:0 18px 78px #080b06cf,inset 0 0 60px #080c08a6;animation:result-reveal .7s cubic-bezier(.15,.78,.22,1) both}
+.game-overlay[data-result] .overlay-panel{position:relative;isolation:isolate;overflow:auto;overscroll-behavior:contain;max-height:calc(100dvh - 40px);width:min(560px,100%);background:linear-gradient(142deg,#313022f5,#181511fc 67%);border-color:var(--result-tone);box-shadow:0 18px 78px #080b06cf,inset 0 0 60px #080c08a6;animation:result-reveal .7s cubic-bezier(.15,.78,.22,1) both}
 .game-overlay[data-result="loss"] .overlay-panel{background:linear-gradient(140deg,#3a2524,#21191a 66%)}
 .game-overlay[data-result] .overlay-panel::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:repeating-linear-gradient(120deg,transparent 0 14px,#ffdec10e 15px,transparent 16px 28px),radial-gradient(ellipse at 50% 0,color-mix(in srgb,var(--result-tone) 31%,transparent),transparent 66%);mask-image:linear-gradient(#000,#000 48%,transparent)}
 .game-overlay[data-result] .overlay-panel::after{content:"";position:absolute;z-index:-1;top:0;left:0;right:0;height:5px;background:linear-gradient(90deg,transparent,var(--result-tone),transparent);box-shadow:0 0 25px var(--result-tone)}
@@ -209,5 +210,21 @@ dialog::backdrop{background:#11160fde}
 .result-stats div{flex:1;border-block:1px solid var(--line);background:#15150e7a;padding:7px}
 .result-stats dt{color:var(--muted);font-size:.71rem;letter-spacing:.12em}
 .result-stats dd{color:var(--result-tone);font-size:1.54rem;font-weight:900;margin:0}
+.result-ranking{text-align:left;margin:0 0 18px}
+.result-ranking h3{margin:0 0 7px;font-size:.88rem;color:var(--result-tone)}
+.result-scroll{max-height:min(31dvh,270px);overflow:auto;overscroll-behavior:contain;touch-action:pan-y;border:1px solid var(--line);background:#15150e7a}
+.result-scroll:focus-visible{outline:2px solid var(--result-tone);outline-offset:2px}
+.result-ranking table{width:100%;border-collapse:separate;border-spacing:0;font-size:.79rem}
+.result-ranking th,.result-ranking td{padding:6px 9px;border-bottom:1px solid var(--line)}
+.result-ranking th{position:sticky;top:0;background:#25251d;color:var(--muted);font-size:.68rem;font-weight:800}
+.result-ranking :is(th,td):first-child{width:4.2em;white-space:nowrap}
+.result-ranking :is(th,td):last-child{text-align:right;width:4em;white-space:nowrap;font-variant-numeric:tabular-nums}
+.result-ranking td:nth-child(2){overflow-wrap:anywhere}
+.result-ranking tr:last-child td{border-bottom:0}
+.result-ranking tbody tr:first-child td:first-child{color:var(--gold);font-weight:850}
+.result-self{background:color-mix(in srgb,var(--result-tone) 17%,transparent);font-weight:800}
+.result-self td:first-child{box-shadow:inset 3px 0 var(--result-tone)}
+.result-player-label{color:var(--muted);font-size:.66rem;white-space:nowrap}
 @keyframes result-reveal{from{opacity:0;translate:0 18px;scale:.96}to{opacity:1;translate:0 0;scale:1}}
+@media(max-height:560px){.game-overlay[data-result] .result-mark{display:none}.game-overlay[data-result] h2{font-size:2.2rem}.game-overlay[data-result] .overlay-panel p{margin:7px 0}.result-stats,.result-ranking{margin-bottom:9px}}
 @media(max-width:385px){.field-intro h1{font-size:clamp(2.55rem,14vw,3.15rem)}.field-intro h1 span{font-size:.58em}}

@@ -7,11 +7,11 @@
   <meta name="description" content="歴史キッズの戦国バトルロイヤル 3D。城、竹林、川沿いの宿場をめぐる一人称アクション。公開ルームは最大16人。">
   <link rel="canonical" href="https://historykids.github.io/sengoku-field.html">
   <link rel="icon" href="./favicon.ico">
-  <link rel="stylesheet" href="./assets/ui/sengoku-field.css?v=5">
+  <link rel="stylesheet" href="./assets/ui/sengoku-field.css?v=6">
   <script type="importmap">{"imports":{"three":"./assets/vendor/three.module.js"}}</script>
   <script src="./assets/ui/ranking-config.js"></script>
   <link rel="preload" href="./assets/sengoku-field/kirimine-pine.webp" as="image">
-  <script type="module" src="./assets/ui/sengoku-field.mjs?v=6"></script>
+  <script type="module" src="./assets/ui/sengoku-field.mjs?v=7"></script>
   <title>戦国バトルロイヤル 3D｜歴史キッズ・武将PVP</title>
 </head>
 <body>
@@ -109,6 +109,15 @@
           <div><dt>順位</dt><dd id="result-place"></dd></div>
           <div><dt>撃破</dt><dd id="result-kills"></dd></div>
         </dl>
+        <section id="result-ranking" class="result-ranking" aria-labelledby="result-ranking-title" hidden>
+          <h3 id="result-ranking-title">試合順位</h3>
+          <div id="result-scroll" class="result-scroll" tabindex="0" role="region" aria-label="順位表">
+            <table aria-labelledby="result-ranking-title">
+              <thead><tr><th scope="col">順位</th><th scope="col">プレイヤー</th><th scope="col">撃破</th></tr></thead>
+              <tbody id="result-rows"></tbody>
+            </table>
+          </div>
+        </section>
         <div class="field-actions">
           <button type="button" id="continue" class="gold"></button>
           <button type="button" id="leave">ホームへ戻る</button>

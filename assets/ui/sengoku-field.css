@@ -149,7 +149,7 @@ dialog::backdrop{background:#11160fde}
 .inventory-status button{pointer-events:auto;min-height:30px;font-size:.72rem;padding:.22rem .5rem}
 .world-prompt{bottom:max(28%,174px)}
 @media(max-width:620px){
-  .battle-footer{inset-inline:8px;display:grid;gap:5px}
+  .battle-footer{inset-inline:8px;display:grid;grid-template-columns:minmax(0,1fr);gap:5px}
   .battle-footer .vitals{width:min(68vw,280px);padding:5px 8px;gap:3px}
   .battle-footer .vitals progress{height:12px}
   .battle-footer .vitals label{display:grid;align-items:center;font-size:.69rem}
@@ -159,6 +159,7 @@ dialog::backdrop{background:#11160fde}
   .battle-footer .loadout button{min-height:40px}
   #joystick,.touch-actions{bottom:clamp(168px,28dvh,220px)}
   #look-pad{bottom:146px}
+  .world-prompt{bottom:max(41%,275px)}
   .touch-actions button{font-size:.62rem}
 }
 @media(max-height:490px) and (pointer:coarse){
@@ -167,5 +168,5 @@ dialog::backdrop{background:#11160fde}
   .battle-footer{display:flex;gap:6px}
   #joystick,.touch-actions{bottom:85px}
   #look-pad{bottom:72px}
-  .world-prompt{bottom:28%}
+  .world-prompt{bottom:max(35%,178px)}
 }

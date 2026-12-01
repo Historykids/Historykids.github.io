@@ -83,7 +83,8 @@ function event(entry) {
   if (entry.type === "down") {
     const getName = id => snapshot.fighters.find(fighter => fighter.id === id)?.name ?? "";
     const victim = getName(entry.to);
-    const message = entry.from ? getName(entry.from) + " が " + victim + " を撃破" : victim + " が戦域外で脱落";
+    const left = snapshot.fighters.find(fighter => fighter.id === entry.to)?.left;
+    const message = entry.from ? getName(entry.from) + " が " + victim + " を撃破" : victim + (left ? " が退出" : " が戦域外で脱落");
     notices.push({ message, expires: elapsed + 6.7 });
     if (notices.length > 3) notices.shift();
     return;

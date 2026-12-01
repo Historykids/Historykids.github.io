@@ -681,7 +681,8 @@ export function createFieldScene(canvas) {
     eyePoint.set(fighter.x, point + fighter.y + (fighter.eyeHeight ?? (crouched ? 1.23 : 1.77)), fighter.z);
     const owner = me?.id ?? "preview";
     const yaw = -(look?.yaw ?? fighter.yaw), pitch = look?.pitch ?? fighter.pitch;
-    const newCamera = cameraOwner !== owner || camera.position.distanceToSquared(eyePoint) > 120;
+    const switched = cameraOwner !== owner;
+    const newCamera = switched || camera.position.distanceToSquared(eyePoint) > 120;
     if (newCamera || spectating) camera.position.copy(eyePoint);
     else {
       const horizontal = 1 - Math.exp(-dt * 25);
@@ -692,10 +693,12 @@ export function createFieldScene(canvas) {
     }
     cameraOwner = owner;
     dome.position.copy(camera.position);
-    if (spectating && !newCamera) {
+    if (spectating && !switched) {
       const turn = 1 - Math.exp(-dt * 7);
       const change = Math.atan2(Math.sin(yaw - camera.rotation.y), Math.cos(yaw - camera.rotation.y));
-      camera.rotation.set(camera.rotation.x + (pitch - camera.rotation.x) * turn, camera.rotation.y + change * turn, 0, "YXZ");
+      const tilt = THREE.MathUtils.clamp((pitch - camera.rotation.x) * turn, -dt * 3, dt * 3);
+      const pan = THREE.MathUtils.clamp(change * turn, -dt * 4, dt * 4);
+      camera.rotation.set(camera.rotation.x + tilt, camera.rotation.y + pan, 0, "YXZ");
     } else camera.rotation.set(pitch, yaw, 0, "YXZ");
     const type = fighter.inventory[fighter.slot]?.type, weapon = WEAPONS[type], kind = weapon?.kind;
     const aiming = Boolean(me?.alive && input.aim && kind === 0);

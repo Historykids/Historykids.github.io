@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
-  FIELD_PROTOCOL, MAX_FIGHTERS, ROOM_LIMIT, INVENTORY_SIZE, STEP, WEAPONS, createField, cleanInput, advanceField, fieldSnapshot, moveFighter, reserveAmmo, safeZone
+  FIELD_PROTOCOL, MAX_FIGHTERS, ROOM_LIMIT, INVENTORY_SIZE, STEP, WEAPONS, createField, cleanInput,
+  advanceField, fieldSnapshot, interpolateView, moveFighter, reserveAmmo, safeZone
 } from "../assets/ui/sengoku-field-rules.mjs";
 import { STAGES } from "../assets/ui/sengoku-field-stages.mjs";
 import { FIELD_WAIT, SengokuField, fieldRequest } from "../server/ranking-api/sengoku-field.mjs";
@@ -10,7 +11,8 @@ const fixed = () => .5;
 assert.equal(MAX_FIGHTERS, 4);
 assert.equal(ROOM_LIMIT, 16);
 assert.equal(INVENTORY_SIZE, 5);
-assert.equal(Object.values(WEAPONS).filter(weapon => weapon.kind === 0).length, 5);
+assert.equal(Object.values(WEAPONS).filter(weapon => weapon.kind === 0).length, 6);
+assert(WEAPONS.marksman.zoom && WEAPONS.marksman.range > WEAPONS.long.range);
 assert.equal(Object.values(WEAPONS).filter(weapon => weapon.kind === 1).length, 5);
 assert(safeZone(110).radius < safeZone(63).radius);
 assert.equal(cleanInput({ x: 1000, slot: 8, hp: 500, fire: "on" }).x, 1);
@@ -21,6 +23,11 @@ moveFighter(slider, cleanInput({ z: 1, sprint: true, crouch: true }), STEP);
 assert(slider.slide > .5 && slider.stamina < 80);
 moveFighter(slider, cleanInput({ z: 1 }), STEP);
 assert.equal(slider.slide, 0);
+const framing = interpolateView({ x: 0, y: 0, z: 0, yaw: Math.PI - .12, pitch: 0, crouch: false },
+  { x: 2, y: 1, z: 3, yaw: -Math.PI + .12, pitch: .4, crouch: true }, .5);
+assert(Math.abs(Math.abs(framing.yaw) - Math.PI) < 1e-6);
+assert.equal(framing.x, 1);
+assert.equal(framing.eyeHeight, 1.5);
 
 const field = createField([0, 1, 2, 3].map(human), fixed);
 const [shooter, enemy, spare, reserve] = field.fighters;
@@ -76,16 +83,39 @@ assert.equal(shooter.inventory[3].type, "long");
 shooter.inventory[4] = { type: "med", count: 1 };
 field.loot.push({ id: field.nextLoot++, x: shooter.x, z: shooter.z, type: "pocket", ammo: 4 });
 advanceField(field);
-assert(!shooter.inventory.some(item => item?.type === "pocket"), "full inventory preserves its five items");
+assert.equal(shooter.inventory[0].type, "pocket");
+assert.equal(shooter.inventory.length, INVENTORY_SIZE);
+const swapped = field.loot.find(item => item.type === "tanegashima" && item.x === shooter.x && item.z === shooter.z);
+assert.equal(swapped.ammo, 1, "quick swaps retain the dropped gun's loaded ammo");
+assert.equal(swapped.blockedFor, shooter.id);
+assert(fieldSnapshot(field).events.some(entry => entry.type === "swap"));
+advanceField(field);
+assert.equal(shooter.inventory[0].type, "pocket", "the swap does not immediately pick up the dropped gun");
 shooter.input = cleanInput({ drop: true });
 advanceField(field);
 assert.equal(shooter.inventory[0], null);
-assert.equal(field.loot.find(item => item.type === "tanegashima" && item.x === shooter.x && item.z === shooter.z).ammo, 1);
 shooter.hp = 33;
 shooter.input = cleanInput({ use: true });
 advanceField(field);
+assert.equal(shooter.hp, 33);
+assert.equal(shooter.healing.type, "med");
+shooter.input = cleanInput();
+while (shooter.healing) advanceField(field);
 assert.equal(shooter.hp, 75);
 assert.equal(shooter.inventory[4], null);
+shooter.inventory[4] = { type: "elixir", count: 1 };
+shooter.input = cleanInput({ use: true });
+advanceField(field);
+assert.equal(shooter.healing.type, "elixir");
+shooter.input = cleanInput({ slot: 4 });
+advanceField(field);
+assert.equal(shooter.hp, 75);
+assert.equal(shooter.inventory[4].count, 1, "cancelled recovery does not consume an item");
+shooter.input = cleanInput({ trigger: true });
+advanceField(field);
+shooter.input = cleanInput();
+while (shooter.healing) advanceField(field);
+assert.equal(shooter.hp, 100);
 assert(Object.values(fieldSnapshot(field).fighters[0]).every(value => typeof value !== "function"));
 
 const beforeZone = spare.hp;
@@ -93,6 +123,33 @@ Object.assign(spare, { x: 225, z: 225 });
 advanceField(field);
 assert(spare.hp < beforeZone);
 assert.equal(reserve.alive, true);
+
+const grenadeField = createField([0, 1, 2, 3].map(human), fixed);
+const [thrower, blastTarget] = grenadeField.fighters;
+grenadeField.time = 1;
+Object.assign(thrower, { x: -22, z: 16, slot: 2 });
+thrower.inventory[2] = { type: "grenade", count: 2 };
+thrower.input = cleanInput({ trigger: true });
+advanceField(grenadeField);
+assert.equal(thrower.inventory[2].count, 1);
+assert.equal(grenadeField.grenades.length, 1);
+const { end } = grenadeField.grenades[0];
+Object.assign(blastTarget, { x: end.x, z: end.z, hp: 60 });
+thrower.input = cleanInput();
+while (grenadeField.grenades.length) advanceField(grenadeField);
+assert.equal(thrower.kills, 1);
+assert.equal(blastTarget.alive, false);
+assert(grenadeField.events.some(entry => entry.type === "blast"));
+assert(fieldSnapshot(grenadeField, false, grenadeField.serial).events.length === 0);
+
+const behindWall = grenadeField.fighters[2];
+Object.assign(thrower, { x: -115, z: -133, firedAt: -10, hp: 100 });
+Object.assign(behindWall, { x: -106, z: -133, hp: 100 });
+thrower.input = cleanInput({ trigger: true, yaw: Math.PI / 2 });
+advanceField(grenadeField);
+thrower.input = cleanInput();
+while (grenadeField.grenades.length) advanceField(grenadeField);
+assert.equal(behindWall.hp, 100, "the castle wall blocks blast damage");
 
 const cpuRound = createField([human(0)], fixed);
 for (let i = 0; i < 4500 && !cpuRound.ended; i++) advanceField(cpuRound);
@@ -199,4 +256,4 @@ const status = await fieldRequest(new Request("https://worker.example/play/field
   headers: { Origin: "https://historykids.github.io" }
 }), { SENGOKU_FIELD: {} }, (body, status = 200) => Response.json(body, { status }));
 assert.deepEqual(await status.json(), { protocol: FIELD_PROTOCOL, available: true, capacity: 4, roomCapacity: ROOM_LIMIT });
-console.log("Sengoku Field passed: 10 weapons, movement and cover, combat, five-slot inventory, ammunition, CPU queue, and public rooms with 16 actual players.");
+console.log("Sengoku Field passed: 11 weapons, quick swaps, healing, grenades and cover, spectator interpolation and 16-player rooms.");

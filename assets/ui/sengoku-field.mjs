@@ -3,8 +3,8 @@ import { playerName } from "./arcade-chat-rules.mjs?v=3";
 import { raceName, readRaceStorage } from "./touge-racing-profile.mjs?v=6";
 import {
   FIELD_PROTOCOL, INVENTORY_SIZE, MAX_FIGHTERS, ROOM_LIMIT, MODES, STEP, SUPPLIES, WEAPONS,
-  activeWeapon, advanceField, canTake, cleanInput, createField, fieldSnapshot, moveFighter, nearestLoot, reserveAmmo, safeZone
-} from "./sengoku-field-rules.mjs?v=2";
+  activeWeapon, advanceField, canTake, cleanInput, createField, fieldSnapshot, interpolateView, moveFighter, nearestLoot, reserveAmmo, safeZone
+} from "./sengoku-field-rules.mjs?v=3";
 import { DEFAULT_STAGE, STAGES, riverX } from "./sengoku-field-stages.mjs?v=1";
 
 const el = id => document.getElementById(id);
@@ -24,6 +24,7 @@ let connected = false, heldFire = false, heldAim = false, touchAim = false, touc
 let lockedAt = 0;
 let hitUntil = 0, damageUntil = 0, nextFootstep = 0, audible = true, audio, noise;
 let notices = [], lootMark = "", lastHud = -1, onlineDeadline = 0;
+let spectatorId, viewTime, history = [], bannerUntil = 0, placement;
 
 const own = () => snapshot?.fighters.find(peer => peer.id === myId);
 const currentStage = () => STAGES[snapshot?.stage ?? DEFAULT_STAGE];
@@ -41,6 +42,15 @@ function buildArsenal() {
     }
     el("arsenal").append(panel);
   }
+  const panel = node("section", ""), items = node("ul", "");
+  panel.className = "arsenal-supplies";
+  panel.append(node("h3", "弾・回復・投てき"), items);
+  for (const supply of Object.values(SUPPLIES)) {
+    const li = node("li", "");
+    li.append(node("strong", supply.name), node("span", supply.detail));
+    items.append(li);
+  }
+  el("arsenal").append(panel);
 }
 
 function enableAudio() {
@@ -61,8 +71,10 @@ function sound(kind, level = 1, pan = 0) {
   const qualities = {
     fire: [.27, 410, .47, "lowpass"], slash: [.18, 2200, .18, "highpass"],
     reload: [.12, 1140, .14, "bandpass"], hit: [.14, 290, .31, "lowpass"],
-    loot: [.12, 3700, .12, "bandpass"], step: [.09, 380, .13, "lowpass"]
+    loot: [.12, 3700, .12, "bandpass"], swap: [.09, 2200, .14, "bandpass"], step: [.09, 380, .13, "lowpass"],
+    throw: [.19, 700, .15, "bandpass"], blast: [.51, 310, .44, "lowpass"], recovered: [.25, 1250, .17, "bandpass"]
   };
+  if (!qualities[kind]) return;
   const [duration, frequency, volume, type] = qualities[kind];
   const t = audio.currentTime;
   const source = audio.createBufferSource(), filter = audio.createBiquadFilter(), gain = audio.createGain();
@@ -78,15 +90,57 @@ function sound(kind, level = 1, pan = 0) {
   source.start(t, .1, duration + .005);
 }
 
+function cue(kind) {
+  if (!audio || audio.state !== "running" || !audible) return;
+  const melody = { kill: [392, 587], down: [174, 116], win: [262, 392, 523, 659], loss: [294, 233, 147], draw: [247, 294] }[kind];
+  for (const [index, note] of melody.entries()) {
+    const tone = audio.createOscillator(), volume = audio.createGain();
+    const begin = audio.currentTime + index * .13;
+    const end = begin + (index === melody.length - 1 ? .49 : .25);
+    tone.type = "triangle";
+    tone.frequency.value = note;
+    volume.gain.setValueAtTime(.001, begin);
+    volume.gain.exponentialRampToValueAtTime(.105, begin + .035);
+    volume.gain.exponentialRampToValueAtTime(.001, end);
+    tone.connect(volume).connect(audio.destination);
+    tone.start(begin);
+    tone.stop(end);
+  }
+}
+
+function banner(kind, title, info) {
+  const panel = el("combat-banner");
+  panel.dataset.kind = kind;
+  panel.querySelector("strong").textContent = title;
+  panel.querySelector("span").textContent = info;
+  panel.hidden = false;
+  panel.classList.remove("active");
+  void panel.offsetWidth;
+  panel.classList.add("active");
+  bannerUntil = elapsed + 2.15;
+}
+
 function event(entry) {
   scene.onEvent(entry, myId, elapsed);
   if (entry.type === "down") {
     const getName = id => snapshot.fighters.find(fighter => fighter.id === id)?.name ?? "";
     const victim = getName(entry.to);
     const left = snapshot.fighters.find(fighter => fighter.id === entry.to)?.left;
-    const message = entry.from ? getName(entry.from) + " が " + victim + " を撃破" : victim + (left ? " が退出" : " が戦域外で脱落");
+    const message = entry.from && entry.from !== entry.to ? getName(entry.from) + " が " + victim + " を撃破"
+      : victim + (left ? " が退出" : entry.from === entry.to ? " が爆発で脱落" : " が戦域外で脱落");
     notices.push({ message, expires: elapsed + 6.7 });
     if (notices.length > 3) notices.shift();
+    if (entry.from === myId && entry.to !== myId) {
+      banner("kill", "撃破", victim + "を倒した · 合計 " + own().kills + " 撃破");
+      if (!snapshot.ended) cue("kill");
+    }
+    if (entry.to === myId) {
+      spectatorId = entry.from;
+      if (snapshot.mode === "survival") placement = entry.place;
+      banner("down", snapshot.mode === "survival" ? "脱落" : "ダウン", entry.from && entry.from !== myId
+        ? getName(entry.from) + " に倒された" : "戦闘不能");
+      if (!snapshot.ended) cue("down");
+    }
     return;
   }
   if (entry.type === "hit") {
@@ -98,16 +152,17 @@ function event(entry) {
       damageUntil = elapsed + .43;
       sound("hit");
     }
-  } else if (entry.from === myId) {
+  } else if (entry.from === myId && entry.type !== "blast") {
     sound(entry.type);
-  } else if (entry.type === "fire") {
+  } else if (entry.type === "fire" || entry.type === "blast") {
     const me = own();
     if (!me) return;
     const dx = entry.x - me.x, dz = entry.z - me.z;
     const distance = Math.hypot(dx, dz);
-    if (distance < 110) {
+    const reach = entry.type === "blast" ? 128 : 110;
+    if (distance < reach) {
       const pan = Math.sin(Math.atan2(dx, -dz) - look.yaw);
-      sound("fire", Math.max(.06, 1 - distance / 112) * .78, pan);
+      sound(entry.type, Math.max(.06, 1 - distance / reach) * .78, pan);
     }
   }
 }
@@ -116,6 +171,8 @@ function receive(state, starting = false) {
   const old = own();
   const previousTime = snapshot?.time ?? state.time;
   snapshot = { ...state, loot: state.loot ?? snapshot?.loot ?? [] };
+  history.push({ time: state.time, fighters: state.fighters });
+  while (history.length > 16 || (history.length > 2 && history[1].time < state.time - .75)) history.shift();
   const me = own();
   if (!me) return;
   const respawned = old && !old.alive && me.alive;
@@ -139,6 +196,7 @@ function receive(state, starting = false) {
     look.yaw = me.yaw;
     look.pitch = me.pitch;
     scene.resetCamera();
+    spectatorId = null;
   }
   if (old?.alive && !me.alive) {
     resetControls();
@@ -156,12 +214,16 @@ function receive(state, starting = false) {
   }
   if (state.ended && overlayType !== "result") {
     const winner = state.fighters.find(fighter => fighter.id === state.winner);
-    const title = me.id === state.winner ? "勝利" : "決着";
+    const resultKind = !winner ? "draw" : winner.id === myId ? "win" : "loss";
+    const title = { win: "勝利", loss: "敗北", draw: "引き分け" }[resultKind];
     const result = state.mode === "skirmish" ? (winner ? winner.name + " が " + winner.kills + " 撃破で勝利。" : "試合終了。")
       : winner ? winner.name + " が最後まで生き残った。" : "全員が脱落した。";
     resetControls();
-    showOverlay("result", title, result + " あなたの撃破 " + me.kills,
-      local ? "もう一戦" : room ? "ルームに戻る" : "再マッチング");
+    const scoringOrder = [...state.fighters].filter(peer => !peer.left).sort((a, b) => b.kills - a.kills || b.hp - a.hp);
+    const place = winner?.id === myId ? 1 : state.mode === "survival" ? placement : scoringOrder.findIndex(peer => peer.id === myId) + 1;
+    showOverlay("result", title, result, local ? "もう一戦" : room ? "ルームに戻る" : "再マッチング",
+      { kind: resultKind, place, kills: me.kills });
+    cue(resultKind);
     if (document.pointerLockElement) document.exitPointerLock?.();
   }
 }
@@ -205,9 +267,20 @@ function setView(name) {
   el("hud").hidden = name !== "battle";
 }
 
-function showOverlay(type, title, copy, action) {
+function showOverlay(type, title, copy, action, result) {
   overlayType = type;
-  el("overlay").hidden = !type;
+  const panel = el("overlay");
+  panel.hidden = !type;
+  if (result) panel.dataset.result = result.kind;
+  else delete panel.dataset.result;
+  panel.querySelector(".result-mark").hidden = !result;
+  el("result-stats").hidden = !result;
+  if (result) {
+    el("result-place").textContent = result.place ? result.place + "位" : "—";
+    el("result-kills").textContent = result.kills;
+    el("combat-banner").hidden = true;
+    bannerUntil = 0;
+  }
   el("overlay-title").textContent = title ?? "";
   el("overlay-text").textContent = copy ?? "";
   el("continue").textContent = action ?? "";
@@ -236,6 +309,10 @@ function enterBattle(id, state) {
   serial = 0;
   lootMark = "";
   notices = [];
+  placement = spectatorId = viewTime = null;
+  history = [];
+  bannerUntil = 0;
+  el("combat-banner").hidden = true;
   lastHud = -1;
   damageUntil = hitUntil = 0;
   accumulator = 0;
@@ -644,12 +721,16 @@ function display(me, fighter, zone, input, stage) {
     : held ? (WEAPONS[held.type] ?? SUPPLIES[held.type]).name : "手ぶら";
   el("reload-tip").textContent = weapon?.kind === 0 && !loading && held.ammo < weapon.capacity ? (reserve ? "R で装填" : "弾を拾おう") : "";
   el("touch-reload").disabled = weapon?.kind !== 0 || loading || held.ammo >= weapon.capacity || !reserve;
-  el("use-med").disabled = !me.alive || me.hp >= 100 || !me.inventory.some(item => item?.type === "med");
+  el("use-med").disabled = !me.alive || me.hp >= 100 || Boolean(me.healing) || !me.inventory.some(item => SUPPLIES[item?.type]?.heal);
   el("drop-item").disabled = !me.alive || !me.inventory[me.slot];
   const loot = me.alive ? nearestLoot(snapshot, fighter) : null;
-  el("world-prompt").hidden = !loot || !!overlayType;
-  el("world-prompt").textContent = loot ? (canTake(me, loot) ? (touchDevice ? "拾う" : "E　拾う") : "インベントリがいっぱい") +
-    "　" + (WEAPONS[loot.type] ?? SUPPLIES[loot.type]).name + (loot.count ? " ×" + loot.count : "") : "";
+  const healMessage = me.healing && SUPPLIES[me.healing].name + "で回復中　" + Math.max(0, me.healAt - snapshot.time).toFixed(1) + " 秒";
+  el("world-prompt").hidden = (!loot && !healMessage) || !!overlayType;
+  const itemName = item => (WEAPONS[item.type] ?? SUPPLIES[item.type]).name;
+  el("world-prompt").textContent = healMessage || (loot ? (canTake(me, loot) ? (touchDevice ? "拾う" : "E　拾う") :
+    (touchDevice ? "交換" : "E　交換") + "　" + itemName(me.inventory[me.slot]) + " →") +
+    "　" + itemName(loot) + (loot.count ? " ×" + loot.count : "") : "");
+  el("touch-loot").textContent = loot && !canTake(me, loot) ? "交換" : "拾う";
   el("touch").hidden = !touchDevice || !!overlayType || !me.alive;
   mapDraw(zone, fighter, stage);
   notices = notices.filter(line => line.expires > elapsed);
@@ -658,6 +739,21 @@ function display(me, fighter, zone, input, stage) {
     el("kill-feed").dataset.feed = feedText;
     el("kill-feed").replaceChildren(...notices.map(line => node("li", line.message)));
   }
+}
+
+function spectate(dt) {
+  const active = snapshot.fighters.find(peer => peer.alive && peer.id === spectatorId) ?? snapshot.fighters.find(peer => peer.alive);
+  if (!active) return null;
+  spectatorId = active.id;
+  const target = snapshot.time - (local ? .10 : .19);
+  if (viewTime == null || Math.abs(target - viewTime) > .55) viewTime = target;
+  else viewTime += dt * Math.max(.42, Math.min(1.45, 1 + (target - viewTime) * 3));
+  const after = history.findIndex(sample => sample.time >= viewTime);
+  if (after <= 0) return (after === 0 ? history[0] : history.at(-1))?.fighters.find(peer => peer.id === active.id && peer.alive) ?? active;
+  const lower = history[after - 1], higher = history[after];
+  const from = lower.fighters.find(peer => peer.id === active.id && peer.alive);
+  const to = higher.fighters.find(peer => peer.id === active.id && peer.alive);
+  return from && to ? interpolateView(from, to, (viewTime - lower.time) / (higher.time - lower.time)) : active;
 }
 
 let previous = performance.now();
@@ -698,10 +794,16 @@ function frame(now) {
     }
     predicted.y = Math.max(0, predicted.y);
   }
-  let fighter = { ...me, x: predicted.x, z: predicted.z, y: predicted.y, ...look };
-  const spectator = snapshot.fighters.find(peer => peer.alive);
-  if (!me.alive && spectator) fighter = spectator;
+  const spectator = me.alive ? null : spectate(dt);
+  const fighter = spectator ?? { ...me, x: predicted.x, z: predicted.z, y: predicted.y, ...look };
   const zone = snapshot.mode === "survival" ? safeZone(snapshot.time, stage) : null;
+  const scoped = me.alive && !overlayType && input.aim && activeWeapon(me)?.zoom;
+  el("scope").hidden = !scoped;
+  el("reticle").hidden = !!scoped;
+  if (bannerUntil && elapsed >= bannerUntil) {
+    el("combat-banner").hidden = true;
+    bannerUntil = 0;
+  }
   if (me.alive && !overlayType && snapshot.time > 0 && elapsed >= nextFootstep && Math.hypot(input.x, input.z) > .2 && predicted.y < .13) {
     nextFootstep = elapsed + (input.sprint ? .26 : input.crouch ? .54 : .38);
     sound("step", input.crouch ? .31 : .64);
@@ -711,12 +813,12 @@ function frame(now) {
     display(me, fighter, zone, input, stage);
     lastHud = tick;
   }
-  scene.draw({ snapshot, me: fighter, look: me.alive ? look : null, zone, dt, elapsed, input });
+  scene.draw({ snapshot, me: fighter, look: me.alive ? look : null, zone, dt, elapsed, input, spectating: !!spectator, scoped });
 }
 
 buildArsenal();
 try {
-  const module = await import("./sengoku-field-scene.mjs?v=3");
+  const module = await import("./sengoku-field-scene.mjs?v=4");
   scene = module.createFieldScene(canvas);
   scene.draw({ elapsed: 0, dt: 0, input: empty });
   showMessage();

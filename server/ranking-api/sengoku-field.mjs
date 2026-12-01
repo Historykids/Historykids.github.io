@@ -209,7 +209,7 @@ export class SengokuField {
   startMatch(peers, now, room = null) {
     const field = createField(peers.map(({ id, name }) => ({ id, name, bot: false })), Math.random,
       room ? { stage: room.stage, mode: room.mode, fill: false } : undefined);
-    const match = { field, peers, last: now, phase: 0, room, loot: "" };
+    const match = { field, peers, last: now, phase: 0, room, loot: "", eventSerial: 0 };
     this.matches.add(match);
     if (room) room.match = match;
     const state = fieldSnapshot(field);
@@ -259,8 +259,9 @@ export class SengokuField {
       }
       if (++match.phase % 2 && !match.field.ended) continue;
       const loot = match.field.loot.map(item => item.id + ":" + (item.count ?? 0)).join(",");
-      const snapshot = fieldSnapshot(match.field, loot !== match.loot);
+      const snapshot = fieldSnapshot(match.field, loot !== match.loot, match.eventSerial);
       match.loot = loot;
+      match.eventSerial = match.field.serial;
       for (const peer of [...match.peers]) this.send(peer, { type: "state", state: snapshot });
       if (match.field.ended) {
         this.matches.delete(match);

@@ -4,15 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#171c18">
-  <meta name="description" content="歴史キッズの戦国戦域。城、竹林、川沿いの宿場をめぐる一人称の最大4人個人戦。">
+  <meta name="description" content="歴史キッズの戦国バトルロイヤル 3D。城、竹林、川沿いの宿場をめぐる一人称アクション。公開ルームは最大16人。">
   <link rel="canonical" href="https://historykids.github.io/sengoku-field.html">
   <link rel="icon" href="./favicon.ico">
-  <link rel="stylesheet" href="./assets/ui/sengoku-field.css?v=3">
+  <link rel="stylesheet" href="./assets/ui/sengoku-field.css?v=4">
   <script type="importmap">{"imports":{"three":"./assets/vendor/three.module.js"}}</script>
   <script src="./assets/ui/ranking-config.js"></script>
   <link rel="preload" href="./assets/sengoku-field/kirimine-pine.webp" as="image">
-  <script type="module" src="./assets/ui/sengoku-field.mjs?v=4"></script>
-  <title>戦国戦域｜歴史キッズ・武将PVP</title>
+  <script type="module" src="./assets/ui/sengoku-field.mjs?v=5"></script>
+  <title>戦国バトルロイヤル 3D｜歴史キッズ・武将PVP</title>
 </head>
 <body>
   <main id="field" data-view="lobby">
@@ -27,8 +27,8 @@
     <section class="field-lobby" id="lobby" aria-labelledby="field-title">
       <div class="field-intro">
         <p class="field-caption">武将PVP ／ 最大16人の公開ルーム</p>
-        <h1 id="field-title">戦国<span>戦域</span></h1>
-        <p class="field-lead">霧峰城から竹林、川沿いの宿場へ。鉄砲と刀を拾い、縮まる戦場で最後の一人を目指せ。</p>
+        <h1 id="field-title">戦国<span>バトルロイヤル <em>3D</em></span></h1>
+        <p class="field-lead">霧峰城から竹林、川沿いの宿場へ。武器と補給を拾い、縮まる戦場で最後の一人を目指せ。</p>
         <div class="field-actions">
           <button type="button" id="queue" class="gold" disabled>オンラインで出陣 <span aria-hidden="true">›</span></button>
           <button type="button" id="practice" disabled>CPUで練習</button>
@@ -37,7 +37,7 @@
           <button type="button" id="open-create" disabled>ルームを作成</button>
           <button type="button" id="open-rooms" disabled>ルームに入る</button>
         </div>
-        <button type="button" id="open-guide" class="minimal guide-link">操作と武器一覧 <span aria-hidden="true">↗</span></button>
+        <button type="button" id="open-guide" class="minimal guide-link">操作とアイテム一覧 <span aria-hidden="true">↗</span></button>
         <div id="queue-panel" class="queue-panel" hidden>
           <i aria-hidden="true"></i>
           <div><strong id="queue-state" role="status"></strong><small id="queue-count"></small></div>
@@ -62,9 +62,11 @@
       </div>
       <ul id="kill-feed" class="kill-feed" aria-live="polite"></ul>
       <p id="seat" class="seat" role="status" hidden></p>
+      <div id="scope" class="field-scope" aria-hidden="true" hidden><i></i></div>
       <div id="reticle" class="reticle" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
       <div id="hitmark" aria-hidden="true"></div>
       <div id="damage" aria-hidden="true"></div>
+      <div id="combat-banner" class="combat-banner" role="status" hidden><strong></strong><span></span></div>
       <p id="world-prompt" class="world-prompt" hidden></p>
       <div class="battle-footer">
         <div class="vitals">
@@ -98,11 +100,16 @@
 
     <section id="overlay" class="game-overlay" hidden>
       <div class="overlay-panel">
+        <div class="result-mark" aria-hidden="true" hidden></div>
         <h2 id="overlay-title"></h2>
         <p id="overlay-text"></p>
+        <dl id="result-stats" class="result-stats" hidden>
+          <div><dt>順位</dt><dd id="result-place"></dd></div>
+          <div><dt>撃破</dt><dd id="result-kills"></dd></div>
+        </dl>
         <div class="field-actions">
           <button type="button" id="continue" class="gold"></button>
-          <button type="button" id="leave">戦域ホームへ</button>
+          <button type="button" id="leave">ホームへ戻る</button>
         </div>
       </div>
     </section>
@@ -112,7 +119,7 @@
       <dl class="guide-controls">
         <div><dt>移動・視点</dt><dd><kbd>WASD</kbd> とマウス。スマホは左スティックと右側のスワイプ。</dd></div>
         <div><dt>攻撃・構え</dt><dd>左クリックで攻撃。右クリックで鉄砲の照準を絞り、刀では正面を守る。</dd></div>
-        <div><dt>拾う・装填する</dt><dd><kbd>E</kbd> で武器や弾を拾う。<kbd>R</kbd> で予備弾を装填できる。スマホは「拾う」「装填」。</dd></div>
+        <div><dt>拾う・装填する</dt><dd><kbd>E</kbd> で拾う。満杯なら選んだ枠と交換。<kbd>R</kbd> で予備弾を装填。スマホは「拾う」「装填」。</dd></div>
         <div><dt>インベントリ</dt><dd><kbd>1</kbd>〜<kbd>5</kbd> で枠を選ぶ。<kbd>G</kbd> で選んだ品を捨て、<kbd>H</kbd> で回復薬を使う。</dd></div>
         <div><dt>身のこなし</dt><dd><kbd>Shift</kbd> で走る、<kbd>Space</kbd> で跳ぶ、<kbd>C</kbd> でしゃがむ。ダッシュ中にしゃがむと滑り込める。</dd></div>
       </dl>
@@ -141,6 +148,6 @@
       </section>
     </dialog>
   </main>
-  <noscript><p>戦国戦域を遊ぶにはJavaScriptを有効にしてね。</p></noscript>
+  <noscript><p>戦国バトルロイヤル 3Dを遊ぶにはJavaScriptを有効にしてね。</p></noscript>
 </body>
 </html>

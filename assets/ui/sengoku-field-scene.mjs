@@ -1,6 +1,6 @@
 import * as THREE from "../vendor/three.module.js";
 import { mergeGeometries } from "../vendor/BufferGeometryUtils.js";
-import { WEAPONS } from "./sengoku-field-rules.mjs?v=2";
+import { WEAPONS } from "./sengoku-field-rules.mjs?v=3";
 import { DEFAULT_STAGE, STAGES, alongPath, groundHeight, riverX } from "./sengoku-field-stages.mjs?v=1";
 
 const lowMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -398,6 +398,12 @@ function weaponModel(parent, type, hands) {
     cylinder(iron, width + .009, width + .005, .048, .019, -barrel * .975);
     box(group, bright, 0, .062, -barrel + .018, .025, .037, .035);
     if (type === "long") box(group, bands, 0, .08, -.32, .061, .09, .16);
+    if (weapon.zoom) {
+      cylinder(iron, .032, .032, .29, .109, -.25);
+      cylinder(bands, .046, .041, .064, .109, -.389);
+      cylinder(bands, .044, .046, .051, .109, -.112);
+      box(group, iron, 0, .063, -.28, .05, .072, .115);
+    }
     if (type === "thunder") box(group, iron, 0, .016, -barrel * .75, .104, .095, .27);
     if (type === "volley") box(group, bands, .034, -.026, -.31, .08, .11, .24);
     if (hands) rounded(group, skin, new THREE.CapsuleGeometry(.044, .065, 4, 10), -.051, -.063, -.28, Math.PI / 2).scale.x = 1.26;
@@ -565,7 +571,12 @@ export function createFieldScene(canvas) {
   const remote = [];
   const cache = new Map(), beams = [];
   const caseMaterial = std(0x755539, .88);
-  const lootColor = [0xe5ba75, 0x8ededa, 0xf0da79, 0xa2d4a4];
+  const lootColor = [0xe5ba75, 0x8ededa, 0xf0da79, 0xa2d4a4, 0xfa8962];
+  const projectileGeometry = new THREE.IcosahedronGeometry(.17, 1);
+  const projectileMaterial = std(0x574739, .68, { metalness: .33, emissive: 0xf2a24c, emissiveIntensity: .45 });
+  const projectiles = new Map(), bursts = [];
+  const blastRing = new THREE.RingGeometry(.79, 1, 30).rotateX(-Math.PI / 2);
+  const blastCore = new THREE.IcosahedronGeometry(1, 1);
   const ring = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 16, 140, 1, true), new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
     uniforms: { clock: { value: 0 } },
@@ -601,7 +612,7 @@ export function createFieldScene(canvas) {
         clearModel(record.group);
         record.glow.dispose();
       }
-      const k = WEAPONS[item.type]?.kind ?? (item.type === "ammo" ? 2 : 3);
+      const k = WEAPONS[item.type]?.kind ?? (item.type === "ammo" ? 2 : item.type === "grenade" ? 4 : 3);
       const group = new THREE.Group();
       const glow = new THREE.MeshBasicMaterial({ color: lootColor[k] });
       group.position.set(item.x, groundHeight(item.x, item.z, true, stage), item.z);
@@ -625,30 +636,61 @@ export function createFieldScene(canvas) {
     }
     if (detail.from === self && detail.type === "slash") swing = elapsed;
     if (detail.from === self && detail.type === "reload") load = elapsed;
+    if (detail.type === "blast") {
+      const group = new THREE.Group();
+      const halo = new THREE.Mesh(blastRing, new THREE.MeshBasicMaterial({ color: 0xf9ad58, transparent: true,
+        opacity: .65, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+      const ember = new THREE.Mesh(blastCore, new THREE.MeshBasicMaterial({ color: 0xffcd77, transparent: true,
+        opacity: .8, depthWrite: false, blending: THREE.AdditiveBlending }));
+      halo.position.y = .13;
+      ember.position.y = .72;
+      const points = new THREE.BufferGeometry();
+      const vertices = new Float32Array(45 * 3);
+      const position = new THREE.BufferAttribute(vertices, 3);
+      const directions = Array.from({ length: vertices.length / 3 }, () => {
+        const angle = Math.random() * Math.PI * 2, velocity = 1.5 + Math.random() * 7;
+        return [Math.cos(angle) * velocity, 2 + Math.random() * 5.7, Math.sin(angle) * velocity];
+      });
+      points.setAttribute("position", position);
+      const sparks = new THREE.Points(points, new THREE.PointsMaterial({ color: 0xffb553, size: .22,
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+      sparks.frustumCulled = false;
+      group.position.set(detail.x, detail.y, detail.z);
+      group.add(halo, ember, sparks);
+      world.add(group);
+      bursts.push({ group, halo, ember, sparks, position, directions, at: elapsed });
+    }
   }
 
-  function draw({ snapshot, me, look, zone, dt, elapsed, input }) {
+  let simulation = -3, lastSample;
+  function draw({ snapshot, me, look, zone, dt, elapsed, input, spectating, scoped }) {
     flow.offset.y = -(elapsed * .09) % 1;
     const fighter = me ?? { x: -51, z: -87, y: 0, yaw: -.55, pitch: -.055, slot: 0, inventory: [{ type: "tanegashima" }] };
     const point = me ? groundHeight(fighter.x, fighter.z, true, stage) : 6.0;
     const crouched = look ? input.crouch : fighter.crouch;
-    eyePoint.set(fighter.x, point + fighter.y + (crouched ? 1.23 : 1.77), fighter.z);
+    eyePoint.set(fighter.x, point + fighter.y + (fighter.eyeHeight ?? (crouched ? 1.23 : 1.77)), fighter.z);
     const owner = me?.id ?? "preview";
-    if (cameraOwner !== owner || camera.position.distanceToSquared(eyePoint) > 120) camera.position.copy(eyePoint);
+    const yaw = -(look?.yaw ?? fighter.yaw), pitch = look?.pitch ?? fighter.pitch;
+    const newCamera = cameraOwner !== owner || camera.position.distanceToSquared(eyePoint) > 120;
+    if (newCamera) camera.position.copy(eyePoint);
     else {
-      const horizontal = 1 - Math.exp(-dt * 25);
-      const vertical = 1 - Math.exp(-dt * 13);
+      const horizontal = 1 - Math.exp(-dt * (spectating ? 10 : 25));
+      const vertical = 1 - Math.exp(-dt * (spectating ? 6 : 13));
       camera.position.x += (eyePoint.x - camera.position.x) * horizontal;
       camera.position.y += (eyePoint.y - camera.position.y) * vertical;
       camera.position.z += (eyePoint.z - camera.position.z) * horizontal;
     }
     cameraOwner = owner;
     dome.position.copy(camera.position);
-    camera.rotation.set(look?.pitch ?? fighter.pitch, -(look?.yaw ?? fighter.yaw), 0, "YXZ");
+    if (spectating && !newCamera) {
+      const turn = 1 - Math.exp(-dt * 7);
+      const change = Math.atan2(Math.sin(yaw - camera.rotation.y), Math.cos(yaw - camera.rotation.y));
+      camera.rotation.set(camera.rotation.x + (pitch - camera.rotation.x) * turn, camera.rotation.y + change * turn, 0, "YXZ");
+    } else camera.rotation.set(pitch, yaw, 0, "YXZ");
     const type = fighter.inventory[fighter.slot]?.type, weapon = WEAPONS[type], kind = weapon?.kind;
     const aiming = Boolean(me?.alive && input.aim && kind === 0);
     const defending = Boolean(me?.alive && input.aim && kind === 1);
-    const targetFov = aiming ? type === "long" ? 34 : 49 : 69;
+    const targetFov = aiming ? weapon.zoom ?? (type === "long" ? 34 : 49) : 69;
     if (Math.abs(camera.fov - targetFov) > .02) {
       camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 11);
       camera.updateProjectionMatrix();
@@ -662,10 +704,10 @@ export function createFieldScene(canvas) {
       const at = -.74 * (weapon?.size ?? 1);
       flash.position.z = lamp.position.z = at;
     }
-    tool.visible = Boolean(me?.alive && weapon);
+    tool.visible = Boolean(me?.alive && weapon && !spectating && !scoped);
     const recoil = pulse && !lowMotion ? Math.max(0, 1 - (elapsed - pulse) * 7.6) : 0;
     const cut = swing && !lowMotion ? Math.max(0, 1 - (elapsed - swing) * 3.1) : 0;
-    const reload = kind === 0 && fighter.reloadAt > (snapshot?.time ?? 0) && load
+    const reload = !spectating && kind === 0 && fighter.reloadAt > (snapshot?.time ?? 0) && load
       ? Math.sin(Math.min(1, (elapsed - load) / weapon.cycle) * Math.PI) : 0;
     const narrow = Math.min(1, camera.aspect * 1.11);
     const side = (defending ? .14 : kind ? .32 : aiming ? .018 : .29) * narrow;
@@ -709,6 +751,49 @@ export function createFieldScene(canvas) {
     for (const entry of cache.values()) {
       entry.signal.position.y = 1.04 + Math.sin(elapsed * 2.4 + entry.group.position.x) * .17;
       entry.signal.rotation.y = elapsed * 1.15;
+    }
+    const sample = snapshot?.time ?? -3;
+    simulation = lastSample === undefined || Math.abs(sample - simulation) > .35
+      ? sample : Math.min(sample + .105, simulation + dt);
+    lastSample = sample;
+    const activeProjectiles = new Set();
+    for (const grenade of snapshot?.grenades ?? []) {
+      activeProjectiles.add(grenade.id);
+      let model = projectiles.get(grenade.id);
+      if (!model) {
+        model = new THREE.Mesh(projectileGeometry, projectileMaterial);
+        projectiles.set(grenade.id, model);
+        world.add(model);
+      }
+      const flight = Math.max(0, Math.min(1, (simulation - grenade.at) / (grenade.until - grenade.at)));
+      const mix = key => grenade.start[key] + (grenade.end[key] - grenade.start[key]) * flight;
+      model.position.set(mix("x"), mix("y") + 13 * flight * (1 - flight), mix("z"));
+      model.rotation.set(flight * 7, flight * 13, 0);
+    }
+    for (const [id, model] of projectiles) {
+      if (activeProjectiles.has(id)) continue;
+      model.removeFromParent();
+      projectiles.delete(id);
+    }
+    for (let i = bursts.length - 1; i >= 0; i--) {
+      const { group, halo, ember, sparks, position, directions, at } = bursts[i];
+      const age = elapsed - at;
+      if (age > .79) {
+        group.removeFromParent();
+        halo.material.dispose();
+        ember.material.dispose();
+        sparks.material.dispose();
+        sparks.geometry.dispose();
+        bursts.splice(i, 1);
+        continue;
+      }
+      halo.scale.setScalar(1.1 + age * 12);
+      halo.material.opacity = Math.max(0, .68 - age);
+      ember.scale.setScalar(1.4 + age * 3);
+      ember.material.opacity = Math.max(0, .76 - age * 3.4);
+      sparks.material.opacity = Math.max(0, 1 - age * 1.26);
+      for (const [index, [x, y, z]] of directions.entries()) position.setXYZ(index, x * age, Math.max(.1, y * age - 5.5 * age ** 2), z * age);
+      position.needsUpdate = true;
     }
     for (let i = beams.length - 1; i >= 0; i--) {
       const { line, until } = beams[i];

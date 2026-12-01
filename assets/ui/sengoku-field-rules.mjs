@@ -1,6 +1,6 @@
 import { STAGES, DEFAULT_STAGE, groundHeight, riverX } from "./sengoku-field-stages.mjs?v=1";
 
-export const FIELD_PROTOCOL = "sengoku-field-v2";
+export const FIELD_PROTOCOL = "sengoku-field-v3";
 export const MAX_FIGHTERS = 4;
 export const STEP = .05;
 export const ROOM_LIMIT = 16;
@@ -13,6 +13,7 @@ export const WEAPONS = {
   tanegashima: { name: "種子島", kind: 0, use: "万能", detail: "素直な照準で中距離を狙える。", damage: 35, delay: .70, cycle: 1.65, capacity: 3, range: 92, spread: .012, size: 1 },
   pocket: { name: "短筒", kind: 0, use: "速射", detail: "取り回しの良い近距離の鉄砲。", damage: 23, delay: .34, cycle: 1.18, capacity: 4, range: 53, spread: .023, size: .62 },
   long: { name: "長筒", kind: 0, use: "遠距離", detail: "狙いを定めた一発が遠くまで届く。", damage: 58, delay: 1.02, cycle: 2.25, capacity: 2, range: 148, spread: .003, size: 1.28 },
+  marksman: { name: "狙撃銃・鷹の目", kind: 0, use: "スコープ", detail: "高倍率の照準と長い射程。単発式で、一発ごとに装填する。", damage: 62, delay: 1.28, cycle: 2.58, capacity: 1, range: 187, spread: .002, size: 1.49, zoom: 25 },
   thunder: { name: "大筒", kind: 0, use: "散弾", detail: "近くでまとまって当たると大きな威力。", damage: 14, delay: 1.03, cycle: 1.95, capacity: 2, range: 40, spread: .052, pellets: 6, size: 1.16 },
   volley: { name: "連式筒", kind: 0, use: "弾数", detail: "弾数が多く、続けて攻めやすい。", damage: 16, delay: .24, cycle: 2.12, capacity: 7, range: 74, spread: .027, size: .88 },
   uchigatana: { name: "打刀", kind: 1, use: "万能", detail: "間合いと速さのバランス型。", damage: 36, delay: .58, range: 3, arc: .49, cost: 18, guard: .43, size: 1 },
@@ -84,8 +85,11 @@ export function moveFighter(fighter, input, dt, stage = STAGES[DEFAULT_STAGE]) {
 }
 
 export const SUPPLIES = {
-  ammo: { name: "鉄砲の弾", pile: 9, stack: 40 },
-  med: { name: "回復薬", pile: 1, stack: 3 }
+  ammo: { name: "鉄砲の弾", pile: 9, stack: 40, detail: "鉄砲の装填に使う。" },
+  bandage: { name: "手当て布", pile: 2, stack: 5, heal: 22, duration: .75, detail: "短い時間で体力を22回復する。" },
+  med: { name: "回復薬", pile: 1, stack: 3, heal: 42, duration: 1.2, detail: "体力を42回復する。" },
+  elixir: { name: "秘伝の丸薬", pile: 1, stack: 2, heal: 80, duration: 2.25, detail: "時間をかけて体力を最大80回復する。" },
+  grenade: { name: "手りゅう弾", pile: 1, stack: 3, detail: "枠を選んで攻撃ボタンで投げる。爆発は壁などの遮蔽物で防げる。" }
 };
 const gunTypes = Object.keys(WEAPONS).filter(type => !WEAPONS[type].kind);
 const bladeTypes = Object.keys(WEAPONS).filter(type => WEAPONS[type].kind);
@@ -96,6 +100,14 @@ export function activeWeapon(fighter) {
 
 export function reserveAmmo(fighter) {
   return fighter.inventory.reduce((count, item) => count + (item?.type === "ammo" ? item.count : 0), 0);
+}
+
+export function interpolateView(from, to, fraction) {
+  const t = clamp(fraction, 0, 1);
+  const lerp = (a, b) => a + (b - a) * t;
+  return { ...to, x: lerp(from.x, to.x), z: lerp(from.z, to.z), y: lerp(from.y, to.y),
+    yaw: wrap(from.yaw + wrap(to.yaw - from.yaw) * t), pitch: lerp(from.pitch, to.pitch),
+    eyeHeight: lerp(from.crouch ? 1.23 : 1.77, to.crouch ? 1.23 : 1.77) };
 }
 
 function stock(type) {
@@ -124,7 +136,7 @@ function scatter(stage, count, random) {
     if (!place("ammo", spawn, 2.05, .60)) place("ammo", spawn, 5, 10);
     place(gunTypes[(i + 1) % gunTypes.length], spawn, 6, 7);
     place(bladeTypes[(i + 2) % bladeTypes.length], spawn, 7, 7);
-    place("med", spawn, 8, 7);
+    place(i % 2 ? "med" : "bandage", spawn, 8, 7);
   }
   const extras = 8 + count * 2;
   for (let i = 0; i < extras; i++) {
@@ -133,6 +145,8 @@ function scatter(stage, count, random) {
   }
   for (let i = 0; i < 8 + count * 2; i++) place("ammo", anchors[i % anchors.length], 3, 24);
   for (let i = 0; i < 4; i++) place("med", anchors[i % anchors.length], 3, 18);
+  for (let i = 0; i < 3 + count; i++) place("grenade", anchors[(i + 2) % anchors.length], 5, 22);
+  for (let i = 0; i < 2 + Math.floor(count / 3); i++) place("elixir", anchors[(i * 2) % anchors.length], 6, 18);
   return list;
 }
 
@@ -141,7 +155,8 @@ function deploy(fighter, [x, z]) {
   Object.assign(fighter, {
     x, z, y: 0, vy: 0, yaw, pitch: 0, hp: 100, stamina: 100, crouch: false, aim: false,
     jumpHeld: false, slide: 0, slot: 0, inventory: [stock("tanegashima"), stock("uchigatana"), null, null, null],
-    firedAt: -Infinity, reloadAt: 0, input: cleanInput({ yaw }), alive: true, respawnAt: 0, botDecision: 0
+    firedAt: -Infinity, threwAt: -Infinity, reloadAt: 0, healAt: 0, healing: null, input: cleanInput({ yaw }),
+    alive: true, respawnAt: 0, botDecision: 0
   });
 }
 
@@ -152,12 +167,14 @@ export function createField(players, random = Math.random, { stage: stageId = DE
   for (let i = 0; fill && fighters.length < MAX_FIGHTERS; i++) fighters.push({ id: "cpu-" + i, name: names[i], bot: true, kills: 0 });
   fighters.forEach((fighter, i) => deploy(fighter, stage.spawns[i]));
   const loot = scatter(stage, fighters.length, random);
-  return { time: -3, stage, mode, random, loot, nextLoot: loot.length, events: [], serial: 0, ended: false, winner: null, fighters };
+  return { time: -3, stage, mode, random, loot, nextLoot: loot.length, grenades: [], nextGrenade: 0,
+    events: [], serial: 0, ended: false, winner: null, fighters };
 }
 
 export function nearestLoot(field, fighter) {
   let available = null, near = 3.5;
   for (const item of field.loot) {
+    if (item.blockedFor === fighter.id && item.blockedUntil > field.time) continue;
     const gap = distance(item, fighter);
     if (!item.used && gap < near) { available = item; near = gap; }
   }
@@ -167,11 +184,30 @@ export function nearestLoot(field, fighter) {
 export function canTake(fighter, item) {
   if (!item) return false;
   return fighter.inventory.includes(null) ||
-    (SUPPLIES[item.type] && fighter.inventory.some(slot => slot?.type === item.type && slot.count < SUPPLIES[item.type].stack));
+    Boolean(SUPPLIES[item.type] && fighter.inventory.some(slot => slot?.type === item.type && slot.count < SUPPLIES[item.type].stack));
 }
 
-function take(fighter, item) {
-  if (!canTake(fighter, item)) return false;
+function bagItem(item) {
+  return SUPPLIES[item.type] ? { type: item.type, count: item.count }
+    : WEAPONS[item.type].kind ? { type: item.type } : { type: item.type, ammo: item.ammo };
+}
+
+function drop(field, fighter, item, x = fighter.x, z = fighter.z) {
+  field.loot.push({ ...item, id: field.nextLoot++, x, z, blockedFor: fighter.id, blockedUntil: field.time + .5 });
+}
+
+function take(field, fighter, item) {
+  if (!canTake(fighter, item)) {
+    if (fighter.bot) return;
+    const old = fighter.inventory[fighter.slot];
+    fighter.inventory[fighter.slot] = bagItem(item);
+    item.used = true;
+    drop(field, fighter, old, item.x, item.z);
+    fighter.reloadAt = 0;
+    fighter.healing = null;
+    event(field, { type: "swap", from: fighter.id, item: item.type });
+    return;
+  }
   const supply = SUPPLIES[item.type];
   if (supply) {
     let remaining = item.count;
@@ -187,11 +223,34 @@ function take(fighter, item) {
     item.count = remaining;
     item.used = !remaining;
   } else {
-    fighter.inventory[fighter.inventory.indexOf(null)] = WEAPONS[item.type].kind
-      ? { type: item.type } : { type: item.type, ammo: item.ammo };
+    fighter.inventory[fighter.inventory.indexOf(null)] = bagItem(item);
     item.used = true;
   }
-  return true;
+  event(field, { type: "loot", from: fighter.id });
+}
+
+function heal(field, fighter, input) {
+  if (fighter.healing && field.time >= fighter.healAt) {
+    const { type, index } = fighter.healing;
+    const item = fighter.inventory[index];
+    if (item?.type === type) {
+      if (!--item.count) fighter.inventory[index] = null;
+      fighter.hp = Math.min(100, fighter.hp + SUPPLIES[type].heal);
+      event(field, { type: "recovered", from: fighter.id, item: type });
+    }
+    fighter.healing = null;
+  }
+  const held = fighter.inventory[fighter.slot];
+  if (fighter.healing || fighter.hp >= 100 || (!input.use && !(input.trigger && SUPPLIES[held?.type]?.heal))) return;
+  let index = fighter.slot;
+  if (!SUPPLIES[held?.type]?.heal) {
+    index = fighter.inventory.findIndex(item => SUPPLIES[item?.type]?.heal);
+  }
+  if (index === -1) return;
+  const type = fighter.inventory[index].type;
+  fighter.healing = { index, type };
+  fighter.healAt = field.time + SUPPLIES[type].duration;
+  fighter.reloadAt = 0;
 }
 
 function consume(fighter, type, count) {
@@ -209,7 +268,7 @@ function consume(fighter, type, count) {
 
 function event(field, detail) {
   field.events.push({ n: ++field.serial, ...detail });
-  if (field.events.length > 24) field.events.shift();
+  if (field.events.length > 64) field.events.shift();
 }
 
 function eye(fighter, stage) {
@@ -252,19 +311,22 @@ function knockOut(field, fighter, source) {
   if (!fighter.alive) return;
   fighter.alive = false;
   fighter.hp = 0;
-  if (source) source.kills++;
+  fighter.healing = null;
+  if (source && source !== fighter) source.kills++;
   if (field.mode === "skirmish" && !fighter.left) fighter.respawnAt = field.time + 3;
-  event(field, { type: "down", from: source?.id ?? null, to: fighter.id });
+  event(field, { type: "down", from: source?.id ?? null, to: fighter.id,
+    place: field.fighters.filter(peer => peer.alive).length + 1 });
 }
 
-function hurt(field, fighter, source, amount) {
+function hurt(field, fighter, source, amount, blockable = true) {
   const facing = wrap(Math.atan2(source.x - fighter.x, fighter.z - source.z) - fighter.yaw);
   const blade = activeWeapon(fighter);
-  if (fighter.aim && blade?.kind === 1 && fighter.stamina >= 8 && Math.abs(facing) < 1.05) {
+  if (blockable && fighter.aim && blade?.kind === 1 && fighter.stamina >= 8 && Math.abs(facing) < 1.05) {
     fighter.stamina -= 8;
     amount *= 1 - blade.guard;
   }
   fighter.hp = Math.max(0, fighter.hp - amount);
+  fighter.healing = null;
   event(field, { type: "hit", from: source.id, to: fighter.id, damage: Math.round(amount) });
   if (!fighter.hp) knockOut(field, fighter, source);
 }
@@ -314,6 +376,46 @@ function fire(field, fighter, weapon) {
   }
 }
 
+function throwGrenade(field, fighter) {
+  if (field.time - fighter.threwAt < .7) return;
+  const held = fighter.inventory[fighter.slot], { stage } = field;
+  if (!--held.count) fighter.inventory[fighter.slot] = null;
+  fighter.threwAt = field.time;
+  const aim = { x: Math.sin(fighter.yaw), y: 0, z: -Math.cos(fighter.yaw) };
+  const start = { x: fighter.x, y: eye(fighter, stage), z: fighter.z };
+  const range = 21 + Math.max(-.6, Math.min(.6, fighter.pitch)) * 13;
+  const flight = Math.max(0, castCover(stage, start, aim, range) - .45);
+  const limit = stage.size / 2 - 4;
+  const x = clamp(start.x + aim.x * flight, -limit, limit), z = clamp(start.z + aim.z * flight, -limit, limit);
+  const end = { x, y: groundHeight(x, z, true, stage) + .14, z };
+  const grenade = { id: ++field.nextGrenade, from: fighter.id, start, end, at: field.time, until: field.time + 1.25 };
+  field.grenades.push(grenade);
+  event(field, { type: "throw", from: fighter.id });
+}
+
+function explodeGrenades(field) {
+  const pending = [];
+  for (const grenade of field.grenades) {
+    if (grenade.until > field.time) { pending.push(grenade); continue; }
+    const { stage } = field, { end, from } = grenade;
+    const source = field.fighters.find(fighter => fighter.id === from);
+    event(field, { type: "blast", from, ...end });
+    for (const fighter of field.fighters) {
+      const gap = distance(fighter, end);
+      if (!fighter.alive || gap > 9) continue;
+      const origin = { ...end, y: end.y + .42 };
+      const dy = eye(fighter, stage) - .42 - origin.y;
+      const length = Math.hypot(gap, dy);
+      if (length > .001) {
+        const dir = { x: (fighter.x - end.x) / length, y: dy / length, z: (fighter.z - end.z) / length };
+        if (castCover(stage, origin, dir, length) < length - .025) continue;
+      }
+      hurt(field, fighter, source, 66 * (1 - gap / 10), false);
+    }
+  }
+  field.grenades = pending;
+}
+
 function botInput(field, bot, zone) {
   const { stage } = field;
   const rivals = field.fighters.filter(other => other.alive && other !== bot).sort((a, b) => distance(bot, a) - distance(bot, b));
@@ -331,7 +433,7 @@ function botInput(field, bot, zone) {
   const blade = bot.inventory.findIndex(item => item && WEAPONS[item.type]?.kind === 1);
   const needsAmmo = !bot.inventory[rifle]?.ammo && !reserveAmmo(bot);
   const loot = !outside && (needsAmmo || !near) && field.loot.find(item => !item.used && distance(item, bot) < 23 &&
-    canTake(bot, item) && (needsAmmo ? item.type === "ammo" : item.type === "med"));
+    canTake(bot, item) && (needsAmmo ? item.type === "ammo" : SUPPLIES[item.type]?.heal));
   const landmarks = stage.landmarks;
   const order = outside ? zone : loot || (near ? target : landmarks[(Number(bot.id.at(-1)) + 2) % landmarks.length]);
   const yaw = Math.atan2(order.x - bot.x, bot.z - order.z);
@@ -380,21 +482,22 @@ export function advanceField(field, dt = STEP) {
     if (input.slot !== null && input.slot !== fighter.slot) {
       fighter.slot = input.slot;
       fighter.reloadAt = 0;
+      fighter.healing = null;
     }
     if (input.drop && fighter.inventory[fighter.slot]) {
-      field.loot.push({ ...fighter.inventory[fighter.slot], id: field.nextLoot++, x: fighter.x, z: fighter.z });
+      drop(field, fighter, fighter.inventory[fighter.slot]);
       fighter.inventory[fighter.slot] = null;
       fighter.reloadAt = 0;
+      fighter.healing = null;
     } else if (input.loot) {
       const item = nearestLoot(field, fighter);
-      if (item && take(fighter, item)) event(field, { type: "loot", from: fighter.id });
+      if (item) take(field, fighter, item);
     }
-    const selected = fighter.inventory[fighter.slot];
     const attacking = input.fire || input.trigger;
-    if ((input.use || (attacking && selected?.type === "med")) && fighter.hp < 100 && consume(fighter, "med", 1)) {
-      fighter.hp = Math.min(100, fighter.hp + 42);
-      event(field, { type: "loot", from: fighter.id });
-    }
+    heal(field, fighter, input);
+    if (fighter.healing) continue;
+    const selected = fighter.inventory[fighter.slot];
+    if (selected?.type === "grenade" && input.trigger) throwGrenade(field, fighter);
     const weapon = activeWeapon(fighter);
     if (!weapon) continue;
     if (!weapon.kind) {
@@ -414,6 +517,7 @@ export function advanceField(field, dt = STEP) {
       if (mode === "skirmish" && fighter.kills >= MODES.skirmish.goal) break;
     }
   }
+  explodeGrenades(field);
   if (field.loot.some(item => item.used)) field.loot = field.loot.filter(item => !item.used);
   const living = field.fighters.filter(fighter => fighter.alive);
   if (mode === "survival" && (living.length <= 1 || field.time >= 218)) {
@@ -438,16 +542,17 @@ export function leaveField(field, id) {
   }
 }
 
-export function fieldSnapshot(field, includeLoot = true) {
+export function fieldSnapshot(field, includeLoot = true, after = 0) {
   const round = value => Math.round(value * 1000) / 1000;
   return {
     time: round(field.time), ended: field.ended, winner: field.winner, stage: field.stage.id, mode: field.mode,
     fighters: field.fighters.map(({ id, name, bot, x, z, y, vy, yaw, pitch, hp, stamina, crouch, aim, jumpHeld, slide, slot, inventory,
-      reloadAt, alive, kills, respawnAt, left }) => ({
+      reloadAt, healing, healAt, alive, kills, respawnAt, left }) => ({
       id, name, bot, x: round(x), z: round(z), y: round(y), vy: round(vy), yaw: round(yaw), pitch: round(pitch),
       hp: round(hp), stamina: round(stamina), crouch, aim, jumpHeld, slide: round(slide), slot,
-      inventory: inventory.map(item => item && { ...item }), reloadAt, alive, kills, respawnAt, left
+      inventory: inventory.map(item => item && { ...item }), reloadAt, healing: healing?.type, healAt, alive, kills, respawnAt, left
     })),
-    ...(includeLoot ? { loot: field.loot.map(item => ({ ...item })) } : {}), events: field.events
+    ...(includeLoot ? { loot: field.loot.map(item => ({ ...item })) } : {}), grenades: field.grenades,
+    events: after ? field.events.filter(entry => entry.n > after) : field.events
   };
 }

@@ -2,9 +2,9 @@ import { arcadeSocket } from "./arcade-chat.mjs?v=4";
 import { playerName } from "./arcade-chat-rules.mjs?v=3";
 import { raceName, readRaceStorage, saveRaceStorage } from "./touge-racing-profile.mjs?v=6";
 import {
-  ARMOR, FIELD_PROTOCOL, INVENTORY_SIZE, MAX_FIGHTERS, ROOM_LIMIT, MODES, STEP, SUPPLIES, WEAPONS,
+  ARMOR, FIELD_PROTOCOL, INVENTORY_SIZE, MAX_FIGHTERS, MAX_HEALTH, ROOM_LIMIT, MODES, STEP, SUPPLIES, WEAPONS,
   activeWeapon, advanceField, canTake, cleanInput, createField, fieldSnapshot, interpolateView, moveFighter, nearestLoot, reserveAmmo, safeZone
-} from "./sengoku-field-rules.mjs?v=9";
+} from "./sengoku-field-rules.mjs?v=10";
 import { DEFAULT_STAGE, STAGES, riverX } from "./sengoku-field-stages.mjs?v=2";
 
 const el = id => document.getElementById(id);
@@ -767,13 +767,27 @@ function mapDraw(zone, fighter, stage) {
   }
   map.stroke();
   if (zone) {
+    const x = pt(zone.x), z = pt(zone.z), radius = zone.radius * s;
     map.beginPath();
-    map.arc(pt(zone.x), pt(zone.z), zone.radius * s, 0, Math.PI * 2);
-    map.lineWidth = 1.6;
-    map.strokeStyle = "#efb26d";
-    map.fillStyle = "#e7ad591b";
-    map.fill();
+    map.rect(0, 0, 240, 240);
+    map.moveTo(x + radius, z);
+    map.arc(x, z, radius, 0, Math.PI * 2);
+    map.fillStyle = "#501e80ad";
+    map.fill("evenodd");
+    map.beginPath();
+    map.arc(x, z, radius, 0, Math.PI * 2);
+    map.lineWidth = 3;
+    map.strokeStyle = "#a3f6ff";
     map.stroke();
+    if (zone.next) {
+      map.beginPath();
+      map.arc(pt(zone.next.x), pt(zone.next.z), zone.next.radius * s, 0, Math.PI * 2);
+      map.setLineDash([5, 4]);
+      map.lineWidth = 2;
+      map.strokeStyle = "#ffe19d";
+      map.stroke();
+      map.setLineDash([]);
+    }
   }
   for (const { x, z, name } of stage.landmarks) {
     map.beginPath();
@@ -787,10 +801,36 @@ function mapDraw(zone, fighter, stage) {
   map.translate(pt(fighter.x), pt(fighter.z));
   map.rotate(fighter.yaw);
   map.fillStyle = "#fff3cc";
+  map.strokeStyle = "#1a1823";
+  map.lineWidth = 2.5;
   map.beginPath();
-  map.moveTo(0, -8); map.lineTo(5, 5); map.lineTo(0, 2); map.lineTo(-5, 5);
+  map.moveTo(0, -9); map.lineTo(6, 5); map.lineTo(0, 2); map.lineTo(-6, 5);
+  map.closePath();
+  map.stroke();
   map.fill();
   map.restore();
+}
+
+function showStorm(zone, fighter, spectating) {
+  const distance = zone ? Math.hypot(zone.x - fighter.x, zone.z - fighter.z) - zone.radius : 0;
+  const outside = distance > 0;
+  const warning = outside && !spectating && fighter.alive && snapshot.time >= 0 && !snapshot.ended;
+  const status = el("zone-status");
+  status.dataset.zone = zone ? outside ? "outside" : "safe" : "";
+  status.textContent = zone ? outside ? "ストーム内" : "安全地帯内" : "撃破数バトル";
+  el("zone-detail").textContent = zone
+    ? zone.next ? "次の境界まで " + Math.ceil(zone.next.seconds) + "秒" : "最終エリア"
+    : "決着まで " + Math.max(0, Math.ceil(MODES.skirmish.seconds - Math.max(0, snapshot.time))) + "秒";
+  el("zone-legend").hidden = !zone;
+  el("next-zone-key").hidden = !zone?.next;
+  el("storm-veil").classList.toggle("active", warning);
+  el("storm-alert").hidden = !warning;
+  if (warning) {
+    const angle = Math.atan2(zone.x - fighter.x, fighter.z - zone.z) - fighter.yaw;
+    el("storm-arrow").style.rotate = angle + "rad";
+    const message = "矢印の方向へ　安全地帯まで " + Math.ceil(distance) + "m";
+    if (el("storm-distance").textContent !== message) el("storm-distance").textContent = message;
+  }
 }
 
 function display(me, fighter, zone, input, stage) {
@@ -821,10 +861,8 @@ function display(me, fighter, zone, input, stage) {
   el("direction").textContent = headings[((Math.round(fighter.yaw / (Math.PI / 4)) % 8) + 8) % 8];
   const closest = stage.landmarks.reduce((best, next) => Math.hypot(fighter.x - next.x, fighter.z - next.z) < Math.hypot(fighter.x - best.x, fighter.z - best.z) ? next : best);
   el("place").textContent = closest.name;
-  const outside = zone && Math.hypot(fighter.x - zone.x, fighter.z - zone.z) > zone.radius;
-  el("zone-status").textContent = scoring ? "決着まで " + Math.max(0, Math.ceil(MODES.skirmish.seconds - Math.max(0, snapshot.time))) + " 秒"
-    : outside ? "戦域外 · 体力減少" : zone.wait > 0 ? "縮小まで " + Math.ceil(zone.wait) + " 秒" : "戦域が縮小中";
-  el("damage").classList.toggle("active", !spectating && (damageUntil > elapsed || outside));
+  showStorm(zone, fighter, spectating);
+  el("damage").classList.toggle("active", !spectating && damageUntil > elapsed);
   for (const [index, button] of inventoryButtons.entries()) {
     const item = me.inventory[index];
     button.querySelector("strong").textContent = item ? (WEAPONS[item.type] ?? SUPPLIES[item.type]).name : "空き";
@@ -839,7 +877,7 @@ function display(me, fighter, zone, input, stage) {
   el("reload-tip").textContent = !spectating && !me.inventory.some(item => WEAPONS[item?.type]) ? "武器を拾おう"
     : weapon?.kind === 0 && !loading && held.ammo < weapon.capacity ? (reserve ? "R で装填" : "弾を拾おう") : "";
   el("touch-reload").disabled = weapon?.kind !== 0 || loading || held.ammo >= weapon.capacity || !reserve;
-  el("use-med").disabled = !me.alive || me.hp >= 100 || Boolean(me.healing) || !me.inventory.some(item => SUPPLIES[item?.type]?.heal);
+  el("use-med").disabled = !me.alive || me.hp >= MAX_HEALTH || Boolean(me.healing) || !me.inventory.some(item => SUPPLIES[item?.type]?.heal);
   el("drop-item").disabled = !me.alive || !me.inventory[me.slot];
   const loot = me.alive ? nearestLoot(snapshot, fighter) : null;
   const healMessage = me.healing && SUPPLIES[me.healing].name + "で回復中　" + Math.max(0, me.healAt - snapshot.time).toFixed(1) + " 秒";
@@ -949,7 +987,7 @@ function frame(now) {
 
 buildArsenal();
 try {
-  const module = await import("./sengoku-field-scene.mjs?v=11");
+  const module = await import("./sengoku-field-scene.mjs?v=12");
   scene = module.createFieldScene(canvas);
   scene.draw({ elapsed: 0, dt: 0, input: empty });
   showMessage();

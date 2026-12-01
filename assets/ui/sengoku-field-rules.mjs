@@ -1,10 +1,11 @@
 import { STAGES, DEFAULT_STAGE, groundHeight, riverX } from "./sengoku-field-stages.mjs?v=2";
 
-export const FIELD_PROTOCOL = "sengoku-field-v5";
+export const FIELD_PROTOCOL = "sengoku-field-v6";
 export const MAX_FIGHTERS = 4;
 export const STEP = .05;
 export const ROOM_LIMIT = 16;
 export const INVENTORY_SIZE = 5;
+export const MAX_HEALTH = 200;
 export const MODES = {
   survival: { name: "生き残り戦", summary: "縮まる戦域で最後の一人を目指す。" },
   skirmish: { name: "撃破数バトル", summary: "3秒で復帰。6撃破先取、または150秒で決着する。", seconds: 150, goal: 6 }
@@ -40,11 +41,13 @@ export function safeZone(time, stage = STAGES[DEFAULT_STAGE]) {
   const i = zones.findIndex(([at]) => time < at);
   const [at, radius, x, z] = i === -1 ? zones.at(-1) : zones[Math.max(0, i - 1)];
   const scale = stage.size / 480;
-  const area = (radius, x, z, wait) => ({ radius: radius * scale, x: x * scale + stage.zone[0], z: z * scale + stage.zone[1], wait });
-  if (i < 1) return area(radius, x, z, i === 0 ? 26 : 0);
-  const [end, endRadius, endX, endZ] = zones[i];
+  const area = (radius, x, z) => ({ radius: radius * scale, x: x * scale + stage.zone[0], z: z * scale + stage.zone[1] });
+  if (i < 0) return { ...area(radius, x, z), next: null };
+  const [end, endRadius, endX, endZ] = zones[Math.max(i, 1)];
+  const next = { ...area(endRadius, endX, endZ), seconds: end - Math.max(0, time) };
+  if (i === 0) return { ...area(radius, x, z), next };
   const t = (time - at) / (end - at);
-  return area(radius + (endRadius - radius) * t, x + (endX - x) * t, z + (endZ - z) * t, Math.max(0, 26 - time));
+  return { ...area(radius + (endRadius - radius) * t, x + (endX - x) * t, z + (endZ - z) * t), next };
 }
 
 export function cleanInput(raw = {}) {
@@ -181,7 +184,7 @@ function scatter(field) {
 function deploy(fighter, [x, z]) {
   const yaw = Math.atan2(-x, z);
   Object.assign(fighter, {
-    x, z, y: 0, vy: 0, yaw, pitch: 0, hp: 100, stamina: 100, crouch: false, aim: false,
+    x, z, y: 0, vy: 0, yaw, pitch: 0, hp: MAX_HEALTH, stamina: 100, crouch: false, aim: false,
     jumpHeld: false, slide: 0, slot: 0, inventory: Array(INVENTORY_SIZE).fill(null), ammoReserve: {}, armor: null,
     firedAt: -Infinity, threwAt: -Infinity, reloadAt: 0, healAt: 0, healing: null, input: cleanInput({ yaw }),
     alive: true, respawnAt: 0, botDecision: 0, botTarget: null
@@ -295,13 +298,13 @@ function heal(field, fighter, input) {
     const item = fighter.inventory[index];
     if (item?.type === type) {
       if (!--item.count) fighter.inventory[index] = null;
-      fighter.hp = Math.min(100, fighter.hp + SUPPLIES[type].heal);
+      fighter.hp = Math.min(MAX_HEALTH, fighter.hp + SUPPLIES[type].heal);
       event(field, { type: "recovered", from: fighter.id, item: type });
     }
     fighter.healing = null;
   }
   const held = fighter.inventory[fighter.slot];
-  if (fighter.healing || fighter.hp >= 100 || (!input.use && !(input.trigger && SUPPLIES[held?.type]?.heal))) return;
+  if (fighter.healing || fighter.hp >= MAX_HEALTH || (!input.use && !(input.trigger && SUPPLIES[held?.type]?.heal))) return;
   let index = fighter.slot;
   if (!SUPPLIES[held?.type]?.heal) {
     index = fighter.inventory.findIndex(item => SUPPLIES[item?.type]?.heal);
@@ -524,7 +527,7 @@ function botInput(field, bot, zone, dt) {
     z: arrived || Math.abs(turn) > 1 || (visible && !melee && gap < 34 && gap > 3.5) ? 0 : 1,
     aim: aim && visible && gap > 5 && !melee && !needsWeapon,
     fire: visible && aligned && !needsWeapon && gap <= (melee ? 3.2 : 70) && Math.abs(pitch - bot.pitch) < .22,
-    slot, sprint: !aim || melee, loot: Boolean(loot) || bot.hp < 72, use: bot.hp < 63
+    slot, sprint: !aim || melee, loot: Boolean(loot) || bot.hp < MAX_HEALTH * .72, use: bot.hp < MAX_HEALTH * .63
   });
 }
 

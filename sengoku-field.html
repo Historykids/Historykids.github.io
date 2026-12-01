@@ -7,11 +7,11 @@
   <meta name="description" content="歴史キッズの戦国バトルロイヤル 3D。城、竹林、川沿いの宿場をめぐる一人称アクション。公開ルームは最大16人。">
   <link rel="canonical" href="https://historykids.github.io/sengoku-field.html">
   <link rel="icon" href="./favicon.ico">
-  <link rel="stylesheet" href="./assets/ui/sengoku-field.css?v=8">
+  <link rel="stylesheet" href="./assets/ui/sengoku-field.css?v=9">
   <script type="importmap">{"imports":{"three":"./assets/vendor/three.module.js"}}</script>
   <script src="./assets/ui/ranking-config.js"></script>
   <link rel="preload" href="./assets/sengoku-field/kirimine-pine.webp" as="image">
-  <script type="module" src="./assets/ui/sengoku-field.mjs?v=12"></script>
+  <script type="module" src="./assets/ui/sengoku-field.mjs?v=13"></script>
   <title>戦国バトルロイヤル 3D｜歴史キッズ・武将PVP</title>
 </head>
 <body>
@@ -50,6 +50,7 @@
     </section>
 
     <section id="hud" class="field-hud" aria-label="対戦情報" hidden>
+      <div id="storm-veil" aria-hidden="true"></div>
       <div class="bearing">
         <span id="direction">北</span><span id="place">霧峰城</span>
       </div>
@@ -59,10 +60,15 @@
       </div>
       <div class="tactical">
         <canvas id="minimap" width="240" height="240" aria-label="戦場と安全地帯の地図"></canvas>
-        <span id="zone-status"></span>
+        <div class="zone-readout"><strong id="zone-status"></strong><span id="zone-detail"></span></div>
+        <div id="zone-legend" class="zone-legend"><span>安全地帯</span><span id="next-zone-key">次の境界</span></div>
       </div>
       <ul id="kill-feed" class="kill-feed" aria-live="polite"></ul>
       <p id="seat" class="seat" role="status" hidden></p>
+      <div id="storm-alert" class="storm-alert" hidden>
+        <span id="storm-arrow" aria-hidden="true">▲</span>
+        <div><strong role="status">ストーム内で体力が減少中</strong><small id="storm-distance"></small></div>
+      </div>
       <div id="reticle" class="reticle" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
       <div id="hitmark" class="hitmark" aria-hidden="true" hidden>
         <i class="hitmark-cross"></i><span class="hitmark-label">命中 <strong id="hit-damage"></strong></span>
@@ -73,7 +79,7 @@
       <div class="battle-footer">
         <div class="vitals">
           <strong id="fighter-name"></strong>
-          <label><span>体力</span><progress id="health" max="100"></progress><b id="health-number"></b></label>
+          <label><span>体力</span><progress id="health" max="200"></progress><b><span id="health-number"></span><small> / 200</small></b></label>
           <label class="vital-stamina"><span>気力</span><progress id="stamina" max="100"></progress><b id="stamina-number"></b></label>
           <output id="equipped-armor" class="equipped-armor">防具なし</output>
         </div>
@@ -142,6 +148,7 @@
         <div><dt>攻撃・構え</dt><dd>左クリックで攻撃。右クリックで鉄砲の照準を絞り、刀では正面を守る。</dd></div>
         <div><dt>拾う・装填する</dt><dd><kbd>E</kbd> で拾う。弾は枠を使わず、銃ごとに貯まる。同じ銃を拾うと弾だけ回収。満杯で別の武器を拾うと選んだ枠と交換。<kbd>R</kbd> で装填。スマホは「拾う」「装填」。</dd></div>
         <div><dt>防具一式</dt><dd><kbd>E</kbd> またはスマホの「装備」で、拾った一式を着る。上位ランクを見つけたら「着替え」。体力の下で着ている防具を確認できる。</dd></div>
+        <div><dt>ストーム</dt><dd>水色の境界の内側が安全地帯。ミニマップの金色の点線は次の境界。外に出たら警告の矢印をたどって戻ろう。</dd></div>
         <div><dt>インベントリ</dt><dd><kbd>1</kbd>〜<kbd>5</kbd> で枠を選ぶ。<kbd>G</kbd> で選んだ品を捨て、<kbd>H</kbd> で回復薬を使う。</dd></div>
         <div><dt>身のこなし</dt><dd><kbd>Shift</kbd> で走る、<kbd>Space</kbd> で跳ぶ、<kbd>C</kbd> でしゃがむ。ダッシュ中にしゃがむと滑り込める。</dd></div>
       </dl>

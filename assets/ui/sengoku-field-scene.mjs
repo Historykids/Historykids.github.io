@@ -1,6 +1,6 @@
 import * as THREE from "../vendor/three.module.js";
 import { mergeGeometries } from "../vendor/BufferGeometryUtils.js";
-import { ARMOR, WEAPONS } from "./sengoku-field-rules.mjs?v=9";
+import { ARMOR, WEAPONS } from "./sengoku-field-rules.mjs?v=10";
 import { DEFAULT_STAGE, STAGES, alongPath, groundHeight, riverX } from "./sengoku-field-stages.mjs?v=2";
 
 const lowMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -592,11 +592,20 @@ export function createFieldScene(canvas) {
   const projectiles = new Map(), bursts = [];
   const blastRing = new THREE.RingGeometry(.79, 1, 30).rotateX(-Math.PI / 2);
   const blastCore = new THREE.IcosahedronGeometry(1, 1);
-  const ring = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 16, 140, 1, true), new THREE.ShaderMaterial({
+  const ring = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 30, 192, 1, true), new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
     uniforms: { clock: { value: 0 } },
     vertexShader: `varying vec2 ringUV; void main(){ringUV=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-    fragmentShader: `uniform float clock; varying vec2 ringUV; void main(){float wave=pow(max(0.,sin(ringUV.x*230.-ringUV.y*8.+clock)),9.);float fade=pow(1.-ringUV.y,1.4);gl_FragColor=vec4(.91,.44,.21,fade*(.14+wave*.20));}`
+    fragmentShader: `
+      uniform float clock;
+      varying vec2 ringUV;
+      void main() {
+        float streak = pow(max(0., sin(ringUV.x * 301.6 + ringUV.y * 11. - clock)), 12.);
+        float lowerEdge = 1. - smoothstep(.015, .045, abs(ringUV.y - .36));
+        float fade = 1. - smoothstep(.55, .99, ringUV.y);
+        vec3 color = mix(vec3(.33, .28, .91), vec3(.67, .96, 1.), max(lowerEdge, streak * .76));
+        gl_FragColor = vec4(color, fade * (.31 + streak * .3 + lowerEdge * .31));
+      }`
   }));
   ring.visible = false;
   world.add(ring);
@@ -741,9 +750,9 @@ export function createFieldScene(canvas) {
     lamp.intensity = flash.visible ? 9 : 0;
     if (zone) {
       ring.visible = true;
-      ring.position.set(zone.x, 2.5, zone.z);
+      ring.position.set(zone.x, 6, zone.z);
       ring.scale.set(zone.radius, 1, zone.radius);
-      ring.material.uniforms.clock.value = elapsed * 3;
+      ring.material.uniforms.clock.value = lowMotion ? 0 : elapsed * 2;
     } else ring.visible = false;
 
     for (const actor of remote) actor.group.visible = false;

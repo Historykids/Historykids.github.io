@@ -49,7 +49,22 @@ a{color:inherit;text-decoration:none}
 .match-data small{margin-left:8px}
 .tactical{position:absolute;inset:64px 20px auto auto;display:grid;justify-items:end;gap:5px;max-width:190px}
 #minimap{width:clamp(95px,15vw,161px);height:auto;border:1px solid #f0d8a579;background:#1b221bbd;border-radius:5px}
-#zone-status,.kill-feed{font-size:.74rem;font-weight:740}
+.zone-readout{display:grid;gap:3px;width:100%;padding:6px 7px;text-align:center;background:#141523ed;border:1px solid #a3f6ff68;border-radius:4px}
+#zone-status{font-size:.81rem;color:#fff2d8}
+#zone-status[data-zone="safe"]{color:#a3f6ff}
+#zone-status[data-zone="outside"]{color:#f1ccff}
+#zone-detail{font-size:.66rem;font-weight:700;font-variant-numeric:tabular-nums}
+.zone-legend{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px 8px;font-size:.59rem;font-weight:800}
+.zone-legend span{display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
+.zone-legend span::before{content:"";display:inline-block;width:9px;border-top:2px solid #a3f6ff}
+.zone-legend #next-zone-key::before{border-top:2px dashed #ffe19d}
+#storm-veil{position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse,transparent 44%,#5e2e9373 78%,#6e39a9d9);transition:opacity .22s}
+#storm-veil.active{opacity:1}
+.storm-alert{position:absolute;top:clamp(110px,21dvh,180px);left:50%;transform:translateX(-50%);z-index:2;display:flex;align-items:center;gap:8px;width:max-content;max-width:92%;padding:7px 12px;background:#26183eef;border:1px solid #d6b0fc;border-radius:4px;color:#f3d9ff;box-shadow:0 4px 20px #1e1139a8}
+.storm-alert strong,.storm-alert small{display:block;font-size:clamp(.68rem,2.8vw,.87rem)}
+.storm-alert small{font-size:clamp(.60rem,2.45vw,.74rem);margin-top:2px;color:#f3e8ff;font-variant-numeric:tabular-nums}
+#storm-arrow{display:grid;place-items:center;width:27px;height:27px;flex:none;border:1px solid #d6b0fc80;border-radius:50%;color:#a3f6ff;line-height:1}
+.kill-feed{font-size:.74rem;font-weight:740}
 .kill-feed{position:absolute;left:20px;top:108px;display:grid;gap:4px;margin:0;padding:0;list-style:none}
 .kill-feed li{max-width:52vw;padding:4px 7px;background:#181d19b0;border-left:2px solid #dca960}
 .reticle{position:absolute;left:50%;top:50%;display:grid;place-items:center;transform:translate(-50%,-50%);width:22px;height:22px;filter:drop-shadow(0 1px 1px #1b1814)}
@@ -115,6 +130,7 @@ dialog::backdrop{background:#11160fde}
   .bearing,.match-data,.tactical{top:47px}
   .kill-feed{top:79px}
   #minimap{width:80px}
+  .storm-alert{top:75px}
   #joystick{bottom:67px;width:76px;height:76px}
   .touch-actions{bottom:64px;right:10px}
   .world-prompt{bottom:18%}
@@ -141,7 +157,7 @@ dialog::backdrop{background:#11160fde}
 .battle-footer{position:absolute;inset:auto max(16px,env(safe-area-inset-right)) max(13px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));display:flex;align-items:end;justify-content:space-between;gap:10px}
 .battle-footer .vitals{display:grid;width:clamp(195px,28vw,340px);gap:6px;padding:10px 12px;background:linear-gradient(95deg,#201b15e0,#1f2219b5);border:1px solid #f5cfa250;border-radius:5px}
 .battle-footer .vitals strong{font-size:.91rem;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.battle-footer .vitals label{display:grid;align-items:center;font-size:.78rem;font-weight:850;grid-template-columns:1.7rem minmax(0,1fr) 2rem;gap:.42rem}
+.battle-footer .vitals label{display:grid;align-items:center;font-size:.78rem;font-weight:850;grid-template-columns:1.7rem minmax(0,1fr) 3.8rem;gap:.42rem}
 .battle-footer .vitals progress{width:100%;height:15px;margin:0;appearance:none;border:0;border-radius:2px;overflow:hidden;background:#120f0b}
 .battle-footer .vitals progress::-webkit-progress-bar{background:#120f0b}
 .battle-footer #health::-webkit-progress-value{background:linear-gradient(90deg,#b44d37,#f5ac84)}
@@ -149,6 +165,7 @@ dialog::backdrop{background:#11160fde}
 .battle-footer #health::-moz-progress-bar{background:linear-gradient(90deg,#b44d37,#f5ac84)}
 .battle-footer #stamina::-moz-progress-bar{background:linear-gradient(90deg,#47786f,#a6dcbd)}
 .battle-footer .vitals b{text-align:right;font-size:.93rem;font-variant-numeric:tabular-nums}
+.battle-footer .vitals b small{font-size:.64rem;color:var(--muted)}
 .equipped-armor{color:var(--armor-color,var(--muted));font-size:.72rem;font-weight:800;line-height:1.25}
 .inventory{width:min(50vw,510px);display:grid;gap:5px;min-width:0}
 .battle-footer .loadout{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}

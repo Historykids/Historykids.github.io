@@ -1,6 +1,6 @@
 import * as THREE from "../vendor/three.module.js";
 import { mergeGeometries } from "../vendor/BufferGeometryUtils.js";
-import { WEAPONS } from "./sengoku-field-rules.mjs?v=8";
+import { ARMOR, WEAPONS } from "./sengoku-field-rules.mjs?v=9";
 import { DEFAULT_STAGE, STAGES, alongPath, groundHeight, riverX } from "./sengoku-field-stages.mjs?v=2";
 
 const lowMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -408,12 +408,6 @@ function weaponModel(parent, type, hands) {
     cylinder(iron, width + .009, width + .005, .048, .019, -barrel * .975);
     box(group, bright, 0, .062, -barrel + .018, .025, .037, .035);
     if (type === "long") box(group, bands, 0, .08, -.32, .061, .09, .16);
-    if (weapon.zoom) {
-      cylinder(iron, .032, .032, .29, .109, -.25);
-      cylinder(bands, .046, .041, .064, .109, -.389);
-      cylinder(bands, .044, .046, .051, .109, -.112);
-      box(group, iron, 0, .063, -.28, .05, .072, .115);
-    }
     if (type === "thunder") box(group, iron, 0, .016, -barrel * .75, .104, .095, .27);
     if (type === "volley") box(group, bands, .034, -.026, -.31, .08, .11, .24);
     if (hands) rounded(group, skin, new THREE.CapsuleGeometry(.044, .065, 4, 10), -.051, -.063, -.28, Math.PI / 2).scale.x = 1.26;
@@ -470,8 +464,19 @@ function soldier(world, index) {
   const hands = new THREE.Group();
   hands.position.set(.20, 1.24, -.27);
   group.add(hands);
+  const equipped = new THREE.Group();
+  const paint = std(0xffffff, .46, { metalness: .38 });
+  box(equipped, paint, 0, 1.22, -.18, .46, .41, .075);
+  box(equipped, paint, 0, 1.2, .18, .46, .45, .08);
+  box(equipped, paint, 0, 1.88, 0, .25, .085, .27);
+  for (const side of [-1, 1]) {
+    box(equipped, paint, side * .365, 1.41, 0, .25, .1, .37);
+    box(equipped, paint, side * .39, 1.31, 0, .24, .065, .36);
+  }
+  equipped.visible = false;
+  group.add(equipped);
   world.add(group);
-  return { group, foot, hands, type: null, weapon: null, last: null, pace: 0 };
+  return { group, foot, hands, equipped, paint, armor: null, type: null, weapon: null, last: null, pace: 0 };
 }
 
 function clearModel(model) {
@@ -624,10 +629,14 @@ export function createFieldScene(canvas) {
       }
       const k = WEAPONS[item.type]?.kind ?? (item.type === "ammo" ? 2 : item.type === "grenade" ? 4 : 3);
       const group = new THREE.Group();
-      const glow = new THREE.MeshBasicMaterial({ color: lootColor[k] });
+      const armor = ARMOR[item.type];
+      const glow = new THREE.MeshBasicMaterial({ color: armor?.color ?? lootColor[k] });
       group.position.set(item.x, groundHeight(item.x, item.z, true, stage), item.z);
       box(group, caseMaterial, 0, .19, 0, .93, .36, .58);
       box(group, glow, 0, .23, .298, .64, .047, .024, false);
+      if (armor) {
+        for (let i = 0; i < armor.rank; i++) box(group, glow, (i - (armor.rank - 1) / 2) * .15, .38, 0, .07, .035, .22, false);
+      }
       const signal = new THREE.Mesh(new THREE.OctahedronGeometry(.18), glow);
       group.add(signal);
       world.add(group);
@@ -673,7 +682,7 @@ export function createFieldScene(canvas) {
   }
 
   let simulation = -3, lastSample;
-  function draw({ snapshot, me, look, zone, dt, elapsed, input, spectating, scoped }) {
+  function draw({ snapshot, me, look, zone, dt, elapsed, input, spectating }) {
     flow.offset.y = -(elapsed * .09) % 1;
     const fighter = me ?? { x: -51, z: -87, y: 0, yaw: -.55, pitch: -.055, slot: 0, inventory: [{ type: "tanegashima" }] };
     const point = me ? groundHeight(fighter.x, fighter.z, true, stage) : 6.0;
@@ -703,7 +712,7 @@ export function createFieldScene(canvas) {
     const type = fighter.inventory[fighter.slot]?.type, weapon = WEAPONS[type], kind = weapon?.kind;
     const aiming = Boolean(me?.alive && input.aim && kind === 0);
     const defending = Boolean(me?.alive && input.aim && kind === 1);
-    const targetFov = aiming ? weapon.zoom ?? (type === "long" ? 34 : 49) : 69;
+    const targetFov = aiming ? 49 : 69;
     if (Math.abs(camera.fov - targetFov) > .02) {
       camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 11);
       camera.updateProjectionMatrix();
@@ -717,7 +726,7 @@ export function createFieldScene(canvas) {
       const at = -.74 * (weapon?.size ?? 1);
       flash.position.z = lamp.position.z = at;
     }
-    tool.visible = Boolean(me?.alive && weapon && !spectating && !scoped);
+    tool.visible = Boolean(me?.alive && weapon && !spectating);
     const recoil = pulse && !lowMotion ? Math.max(0, 1 - (elapsed - pulse) * 7.6) : 0;
     const cut = swing && !lowMotion ? Math.max(0, 1 - (elapsed - swing) * 3.1) : 0;
     const reload = !spectating && kind === 0 && fighter.reloadAt > (snapshot?.time ?? 0) && load
@@ -751,6 +760,12 @@ export function createFieldScene(canvas) {
       actor.group.position.lerp(V(other.x, groundHeight(other.x, other.z, true, stage) + other.y, other.z), t);
       actor.group.rotation.set(0, -other.yaw, 0);
       actor.group.scale.y = other.crouch ? .73 : 1;
+      if (actor.armor !== other.armor) {
+        actor.armor = other.armor;
+        const armor = ARMOR[other.armor];
+        actor.equipped.visible = Boolean(armor);
+        if (armor) actor.paint.color.set(armor.color);
+      }
       actor.pace += (Math.min(delta * .85, 1) - actor.pace) * t;
       for (const [leg, foot] of actor.foot.entries()) foot.rotation.x = (leg ? 1 : -1) * Math.sin(elapsed * 14) * actor.pace * .64;
       const otherType = other.inventory[other.slot]?.type;

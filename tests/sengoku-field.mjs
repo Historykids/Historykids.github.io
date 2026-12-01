@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import {
-  FIELD_PROTOCOL, MAX_FIGHTERS, ROOM_LIMIT, INVENTORY_SIZE, STEP, WEAPONS, createField, cleanInput,
-  advanceField, fieldSnapshot, interpolateView, leaveField, moveFighter, reserveAmmo, safeZone
+  ARMOR, FIELD_PROTOCOL, MAX_FIGHTERS, ROOM_LIMIT, INVENTORY_SIZE, STEP, WEAPONS, createField, cleanInput,
+  advanceField, canTake, fieldSnapshot, interpolateView, leaveField, moveFighter, nearestLoot, reserveAmmo, safeZone
 } from "../assets/ui/sengoku-field-rules.mjs";
 import { STAGES, riverX } from "../assets/ui/sengoku-field-stages.mjs";
 import { FIELD_WAIT, SengokuField, fieldRequest } from "../server/ranking-api/sengoku-field.mjs";
@@ -17,8 +17,8 @@ const position = ({ x, z }) => x + "," + z;
 assert.equal(MAX_FIGHTERS, 4);
 assert.equal(ROOM_LIMIT, 16);
 assert.equal(INVENTORY_SIZE, 5);
-assert.equal(Object.values(WEAPONS).filter(weapon => weapon.kind === 0).length, 6);
-assert(WEAPONS.marksman.zoom && WEAPONS.marksman.range > WEAPONS.long.range);
+assert.equal(Object.values(WEAPONS).filter(weapon => weapon.kind === 0).length, 5);
+assert.equal(WEAPONS.marksman, undefined);
 assert.equal(Object.values(WEAPONS).filter(weapon => weapon.kind === 1).length, 5);
 assert(safeZone(110).radius < safeZone(63).radius);
 assert.equal(cleanInput({ x: 1000, slot: 8, hp: 500, fire: "on" }).x, 1);
@@ -49,6 +49,9 @@ for (const stage of Object.keys(STAGES)) {
   const fullRoom = createField(Array.from({ length: ROOM_LIMIT }, (_, i) => human(i)), fixed, { stage });
   assert.equal(new Set(fullRoom.fighters.map(position)).size, ROOM_LIMIT);
   assert(fullRoom.fighters.every(fighter => emptyBag(fighter) && nearGun(fighter, fullRoom.loot)));
+  assert(fullRoom.fighters.every(fighter => fighter.armor === null));
+  assert.deepEqual([...new Set(fullRoom.loot.filter(item => ARMOR[item.type]).map(item => item.type))].sort(), Object.keys(ARMOR));
+  assert(fullRoom.loot.every(item => item.type !== "marksman" && item.gun !== "marksman"));
   assert.deepEqual(STAGES[stage].spawns.map(point => point.join(",")), originalSpawns);
   const shelters = STAGES[stage].props.filter(prop => prop.kind === "shelter");
   assert.equal(shelters.length, 8);
@@ -76,7 +79,7 @@ shooter.input = cleanInput({ fire: true });
 advanceField(field);
 assert.equal(shooter.inventory[0].ammo, 2);
 assert(enemy.hp < 100);
-assert(!Object.hasOwn(enemy, "armor"));
+assert.equal(enemy.armor, null);
 assert(field.events.some(event => event.type === "hit" && event.from === shooter.id && event.to === enemy.id && event.damage > 0));
 shooter.inventory[1] = { type: "uchigatana" };
 shooter.input = cleanInput({ reload: true });
@@ -126,6 +129,39 @@ shooter.input = cleanInput({ fire: true });
 advanceField(field);
 assert.equal(enemy.hp, 73);
 assert(shooter.stamina < 90);
+
+const withArmor = createField([human(0), human(1)], fixed, { fill: false });
+const [attacker, guarded] = withArmor.fighters;
+withArmor.time = 1;
+withArmor.loot = [];
+Object.assign(attacker, { x: -23, z: 16, input: cleanInput() });
+Object.assign(guarded, { x: -23, z: 13.7, input: cleanInput({ loot: true }) });
+guarded.inventory.fill({ type: "med", count: 1 });
+function addArmor(type) {
+  withArmor.loot.push({ id: withArmor.nextLoot++, type, x: guarded.x, z: guarded.z });
+}
+addArmor("armor1");
+advanceField(withArmor);
+assert.equal(guarded.armor, "armor1");
+assert(guarded.inventory.every(item => item.type === "med"), "armor can be equipped with a full inventory");
+addArmor("armor4");
+advanceField(withArmor);
+assert.equal(guarded.armor, "armor4");
+assert.equal(fieldSnapshot(withArmor).fighters[1].armor, "armor4");
+assert(withArmor.loot.some(item => item.type === "armor1"));
+assert(withArmor.events.some(entry => entry.type === "equip" && entry.item === "armor4" && entry.previous === "armor1"));
+addArmor("armor2");
+assert.equal(canTake(guarded, { type: "armor2" }), false);
+assert.equal(nearestLoot(withArmor, guarded), null);
+advanceField(withArmor);
+assert.equal(guarded.armor, "armor4");
+attacker.inventory[0] = { type: "uchigatana" };
+attacker.input = cleanInput({ fire: true });
+advanceField(withArmor);
+assert(Math.abs(guarded.hp - (100 - 27 * .66)) < .001);
+assert(withArmor.events.some(entry => entry.type === "hit" && entry.damage === 18 && entry.to === guarded.id));
+leaveField(withArmor, guarded.id);
+assert(withArmor.loot.some(item => item.type === "armor4"), "defeated players drop their equipment");
 
 const stash = field.loot.find(item => item.type === "long");
 Object.assign(shooter, { x: stash.x, z: stash.z, slot: 0 });
@@ -199,10 +235,13 @@ assert.equal(thrower.inventory[2].count, 1);
 assert.equal(grenadeField.grenades.length, 1);
 const { end } = grenadeField.grenades[0];
 Object.assign(blastTarget, { x: end.x, z: end.z, hp: 40 });
+const protectedTarget = grenadeField.fighters[2];
+Object.assign(protectedTarget, { x: end.x, z: end.z, armor: "armor3" });
 thrower.input = cleanInput();
 while (grenadeField.grenades.length) advanceField(grenadeField);
 assert.equal(thrower.kills, 1);
 assert.equal(blastTarget.alive, false);
+assert.equal(protectedTarget.hp, 63, "armor also reduces explosive damage");
 assert(grenadeField.events.some(entry => entry.type === "blast"));
 assert(grenadeField.events.some(entry => entry.type === "hit" && entry.to === blastTarget.id && entry.damage === 50));
 assert(fieldSnapshot(grenadeField, false, grenadeField.serial).events.length === 0);
@@ -396,10 +435,12 @@ const current = roomHost.peer.match.field;
 current.time = 4;
 current.fighters[0].alive = false;
 current.fighters[0].inventory[0] = { type: "uchigatana" };
+current.fighters[0].armor = "armor3";
 current.fighters[0].respawnAt = 4;
 now += STEP * 1000;
 hub.tick();
 assert(current.fighters[0].alive && current.fighters[0].hp === 100);
+assert.equal(current.fighters[0].armor, null);
 assert(emptyBag(current.fighters[0]) && nearGun(current.fighters[0], current.loot));
 assert(current.events.some(event => event.type === "respawn"));
 current.time = 150;
@@ -418,4 +459,4 @@ const status = await fieldRequest(new Request("https://worker.example/play/field
   headers: { Origin: "https://historykids.github.io" }
 }), { SENGOKU_FIELD: {} }, (body, status = 200) => Response.json(body, { status }));
 assert.deepEqual(await status.json(), { protocol: FIELD_PROTOCOL, available: true, capacity: 4, roomCapacity: ROOM_LIMIT });
-console.log("Sengoku Field passed: randomized spawns, match standings, pickups, confirmed hits, and 16-player rooms.");
+console.log("Sengoku Field passed: ranked armor, weapon pickups, damage, match standings, and 16-player rooms.");

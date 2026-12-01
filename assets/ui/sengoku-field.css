@@ -149,6 +149,7 @@ dialog::backdrop{background:#11160fde}
 .battle-footer #health::-moz-progress-bar{background:linear-gradient(90deg,#b44d37,#f5ac84)}
 .battle-footer #stamina::-moz-progress-bar{background:linear-gradient(90deg,#47786f,#a6dcbd)}
 .battle-footer .vitals b{text-align:right;font-size:.93rem;font-variant-numeric:tabular-nums}
+.equipped-armor{color:var(--armor-color,var(--muted));font-size:.72rem;font-weight:800;line-height:1.25}
 .inventory{width:min(50vw,510px);display:grid;gap:5px;min-width:0}
 .battle-footer .loadout{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
 .battle-footer .loadout button{pointer-events:auto;text-align:left;display:grid;padding:.32rem .42rem;min-height:46px;gap:2px;overflow:hidden}
@@ -186,11 +187,6 @@ dialog::backdrop{background:#11160fde}
 .field-intro h1{font-size:clamp(3.15rem,8.7vw,7.6rem);line-height:1;letter-spacing:.015em}
 .field-intro h1 span{display:block;font-size:.61em;margin-top:.13em;white-space:nowrap}
 .field-intro h1 em{font-family:system-ui,sans-serif;font-style:normal;font-size:.76em;vertical-align:.07em}
-.field-scope{--lens:min(33vh,37vw);position:absolute;inset:0;display:grid;place-items:center;background:radial-gradient(circle at center,transparent calc(var(--lens) - 4px),#191c18 calc(var(--lens) - 1px),#0a0c0bf7 calc(var(--lens) + 5px));pointer-events:none}
-.field-scope::before,.field-scope::after{content:"";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:#141714;filter:drop-shadow(0 0 1px #c9b996)}
-.field-scope::before{width:calc(var(--lens) * 1.53);height:1px}
-.field-scope::after{height:calc(var(--lens) * 1.53);width:1px}
-.field-scope i{width:calc(var(--lens) * .44);height:calc(var(--lens) * .44);background:radial-gradient(circle,#dd8666 0 2px,transparent 3px);z-index:1}
 .bearing,.match-data,.tactical,.kill-feed,.seat{z-index:1}
 .arsenal-supplies{grid-column:1 / -1}
 .combat-banner{--signal:#f6d189;position:absolute;z-index:3;top:32%;left:50%;width:min(86%,430px);transform:translate(-50%,-50%);display:grid;justify-items:center;gap:3px;padding:11px 18px;color:var(--signal);text-shadow:0 2px 8px #0b100d;background:linear-gradient(90deg,transparent,#241b14ea 23% 77%,transparent);border-block:1px solid color-mix(in srgb,var(--signal) 62%,transparent);overflow:hidden;text-align:center}

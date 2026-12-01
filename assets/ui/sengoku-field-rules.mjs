@@ -1,6 +1,6 @@
 import { STAGES, DEFAULT_STAGE, groundHeight, riverX } from "./sengoku-field-stages.mjs?v=2";
 
-export const FIELD_PROTOCOL = "sengoku-field-v4";
+export const FIELD_PROTOCOL = "sengoku-field-v5";
 export const MAX_FIGHTERS = 4;
 export const STEP = .05;
 export const ROOM_LIMIT = 16;
@@ -13,7 +13,6 @@ export const WEAPONS = {
   tanegashima: { name: "種子島", kind: 0, use: "万能", detail: "素直な照準で中距離を狙える。", damage: 26, delay: .70, cycle: 1.65, capacity: 3, range: 92, spread: .012, size: 1 },
   pocket: { name: "短筒", kind: 0, use: "速射", detail: "取り回しの良い近距離の鉄砲。", damage: 17, delay: .34, cycle: 1.18, capacity: 4, range: 53, spread: .023, size: .62 },
   long: { name: "長筒", kind: 0, use: "遠距離", detail: "狙いを定めた一発が遠くまで届く。", damage: 44, delay: 1.02, cycle: 2.25, capacity: 2, range: 148, spread: .003, size: 1.28 },
-  marksman: { name: "狙撃銃・鷹の目", kind: 0, use: "スコープ", detail: "高倍率の照準と長い射程。単発式で、一発ごとに装填する。", damage: 47, delay: 1.28, cycle: 2.58, capacity: 1, range: 187, spread: .002, size: 1.49, zoom: 25 },
   thunder: { name: "大筒", kind: 0, use: "散弾", detail: "近くでまとまって当たると大きな威力。", damage: 11, delay: 1.03, cycle: 1.95, capacity: 2, range: 40, spread: .052, pellets: 6, size: 1.16 },
   volley: { name: "連式筒", kind: 0, use: "弾数", detail: "弾数が多く、続けて攻めやすい。", damage: 12, delay: .24, cycle: 2.12, capacity: 7, range: 74, spread: .027, size: .88 },
   uchigatana: { name: "打刀", kind: 1, use: "万能", detail: "間合いと速さのバランス型。", damage: 27, delay: .58, range: 3, arc: .49, cost: 18, guard: .43, size: 1 },
@@ -21,6 +20,12 @@ export const WEAPONS = {
   nodachi: { name: "野太刀", kind: 1, use: "長い間合い", detail: "間合いが広く一撃が重い。", damage: 42, delay: .91, range: 4.05, arc: .38, cost: 27, guard: .27, size: 1.48 },
   tachi: { name: "太刀", kind: 1, use: "横薙ぎ", detail: "振りの幅が広く、回り込む相手にも届く。", damage: 31, delay: .68, range: 3.5, arc: .69, cost: 21, guard: .37, size: 1.23 },
   kodachi: { name: "小太刀", kind: 1, use: "受け流し", detail: "構えると正面の攻撃を大きく軽減する。", damage: 22, delay: .49, range: 2.7, arc: .47, cost: 15, guard: .66, size: .84 }
+};
+export const ARMOR = {
+  armor1: { name: "足軽具足", rank: 1, reduction: 10, color: "#b8c9bf" },
+  armor2: { name: "胴丸具足", rank: 2, reduction: 18, color: "#7bcac1" },
+  armor3: { name: "赤備え具足", rank: 3, reduction: 26, color: "#ed8f7b" },
+  armor4: { name: "金箔具足", rank: 4, reduction: 34, color: "#f5cc7a" }
 };
 
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
@@ -114,7 +119,7 @@ export function interpolateView(from, to, fraction) {
 
 function stock(type) {
   if (SUPPLIES[type]) return { type, count: SUPPLIES[type].pile };
-  return WEAPONS[type].kind ? { type } : { type, ammo: WEAPONS[type].capacity };
+  return WEAPONS[type]?.kind === 0 ? { type, ammo: WEAPONS[type].capacity } : { type };
 }
 
 function placeLoot(field, type, [cx, cz], near, spread, gun) {
@@ -161,13 +166,23 @@ function scatter(field) {
   for (let i = 0; i < 4; i++) place("med", anchors[i % anchors.length], 3, 18);
   for (let i = 0; i < 3 + count; i++) place("grenade", anchors[(i + 2) % anchors.length], 5, 22);
   for (let i = 0; i < 2 + Math.floor(count / 3); i++) place("elixir", anchors[(i * 2) % anchors.length], 6, 18);
+  for (const spawn of spawns) place("armor1", spawn, 8, 8);
+  const landmarks = stage.landmarks.length;
+  const start = Math.floor(field.random() * landmarks);
+  for (let i = 0; i < landmarks; i++) {
+    const rank = i === 0 ? "armor4" : i % 2 ? "armor2" : "armor3";
+    place(rank, anchors[(start + i) % landmarks], 5, 16);
+  }
+  if (count > MAX_FIGHTERS) {
+    for (let i = 0; i < count; i += 3) place(i === 0 ? "armor4" : "armor2", spawns[i], 12, 12);
+  }
 }
 
 function deploy(fighter, [x, z]) {
   const yaw = Math.atan2(-x, z);
   Object.assign(fighter, {
     x, z, y: 0, vy: 0, yaw, pitch: 0, hp: 100, stamina: 100, crouch: false, aim: false,
-    jumpHeld: false, slide: 0, slot: 0, inventory: Array(INVENTORY_SIZE).fill(null), ammoReserve: {},
+    jumpHeld: false, slide: 0, slot: 0, inventory: Array(INVENTORY_SIZE).fill(null), ammoReserve: {}, armor: null,
     firedAt: -Infinity, threwAt: -Infinity, reloadAt: 0, healAt: 0, healing: null, input: cleanInput({ yaw }),
     alive: true, respawnAt: 0, botDecision: 0, botTarget: null
   });
@@ -194,6 +209,7 @@ export function nearestLoot(field, fighter) {
   let available = null, near = 3.5;
   for (const item of field.loot) {
     if (item.blockedFor === fighter.id && item.blockedUntil > field.time) continue;
+    if (ARMOR[item.type] && !canTake(fighter, item)) continue;
     const gap = distance(item, fighter);
     if (!item.used && gap < near) { available = item; near = gap; }
   }
@@ -202,6 +218,7 @@ export function nearestLoot(field, fighter) {
 
 export function canTake(fighter, item) {
   if (!item) return false;
+  if (ARMOR[item.type]) return ARMOR[item.type].rank > (ARMOR[fighter.armor]?.rank ?? 0);
   if ((item.type === "ammo" && item.gun) || duplicateGun(fighter, item)) return true;
   return fighter.inventory.includes(null) ||
     Boolean(SUPPLIES[item.type] && fighter.inventory.some(slot => slot?.type === item.type && slot.count < SUPPLIES[item.type].stack));
@@ -221,6 +238,15 @@ function drop(field, fighter, item, x = fighter.x, z = fighter.z) {
 }
 
 function take(field, fighter, item) {
+  if (ARMOR[item.type]) {
+    if (!canTake(fighter, item)) return;
+    const previous = fighter.armor;
+    if (previous) drop(field, fighter, { type: previous }, item.x, item.z);
+    fighter.armor = item.type;
+    item.used = true;
+    event(field, { type: "equip", from: fighter.id, item: item.type, previous });
+    return;
+  }
   if (item.type === "ammo" || duplicateGun(fighter, item)) {
     const gun = item.gun ?? item.type;
     fighter.ammoReserve[gun] = (fighter.ammoReserve[gun] ?? 0) + (item.count ?? item.ammo);
@@ -333,6 +359,10 @@ function knockOut(field, fighter, source) {
   fighter.alive = false;
   fighter.hp = 0;
   fighter.healing = null;
+  if (fighter.armor) {
+    drop(field, fighter, { type: fighter.armor });
+    fighter.armor = null;
+  }
   if (source && source !== fighter) source.kills++;
   if (field.mode === "skirmish" && !fighter.left) fighter.respawnAt = field.time + 3;
   const place = field.fighters.filter(peer => peer.alive).length + 1;
@@ -347,6 +377,7 @@ function hurt(field, fighter, source, amount, blockable = true) {
     fighter.stamina -= 8;
     amount *= 1 - blade.guard;
   }
+  amount *= 1 - (ARMOR[fighter.armor]?.reduction ?? 0) / 100;
   fighter.hp = Math.max(0, fighter.hp - amount);
   fighter.healing = null;
   event(field, { type: "hit", from: source.id, to: fighter.id, damage: Math.round(amount) });
@@ -461,7 +492,8 @@ function botInput(field, bot, zone, dt) {
   const needsWeapon = rifle === -1 && blade === -1;
   const loot = !outside && (needsWeapon || needsAmmo || !near) && field.loot
     .filter(item => !item.used && distance(item, bot) < (needsWeapon ? 62 : 23) && canTake(bot, item) &&
-      (needsWeapon ? WEAPONS[item.type] : needsAmmo ? item.gun === gun || (item.type === gun && item.ammo > 0) : SUPPLIES[item.type]?.heal))
+      (needsWeapon ? WEAPONS[item.type] : needsAmmo ? item.gun === gun || (item.type === gun && item.ammo > 0)
+        : SUPPLIES[item.type]?.heal || ARMOR[item.type]))
     .sort((a, b) => distance(a, bot) - distance(b, bot))[0];
   const landmarks = stage.landmarks;
   const order = outside ? zone : loot || (near ? target : landmarks[(Number(bot.id.at(-1)) + 2) % landmarks.length]);
@@ -599,10 +631,10 @@ export function fieldSnapshot(field, includeLoot = true, after = 0) {
     time: round(field.time), ended: field.ended, winner: field.winner, stage: field.stage.id, mode: field.mode,
     ...(field.ended ? { standings: field.standings } : {}),
     fighters: field.fighters.map(({ id, name, bot, x, z, y, vy, yaw, pitch, hp, stamina, crouch, aim, jumpHeld, slide, slot, inventory,
-      ammoReserve, reloadAt, healing, healAt, alive, kills, respawnAt, left }) => ({
+      ammoReserve, armor, reloadAt, healing, healAt, alive, kills, respawnAt, left }) => ({
       id, name, bot, x: round(x), z: round(z), y: round(y), vy: round(vy), yaw: round(yaw), pitch: round(pitch),
       hp: round(hp), stamina: round(stamina), crouch, aim, jumpHeld, slide: round(slide), slot,
-      inventory: inventory.map(item => item && { ...item }), ammoReserve: { ...ammoReserve },
+      inventory: inventory.map(item => item && { ...item }), ammoReserve: { ...ammoReserve }, armor,
       reloadAt, healing: healing?.type, healAt, alive, kills, respawnAt, left
     })),
     ...(includeLoot ? { loot: field.loot.map(item => ({ ...item })) } : {}), grenades: field.grenades,

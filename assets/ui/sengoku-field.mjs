@@ -2,9 +2,9 @@ import { arcadeSocket } from "./arcade-chat.mjs?v=4";
 import { playerName } from "./arcade-chat-rules.mjs?v=3";
 import { raceName, readRaceStorage, saveRaceStorage } from "./touge-racing-profile.mjs?v=6";
 import {
-  FIELD_PROTOCOL, INVENTORY_SIZE, MAX_FIGHTERS, ROOM_LIMIT, MODES, STEP, SUPPLIES, WEAPONS,
+  ARMOR, FIELD_PROTOCOL, INVENTORY_SIZE, MAX_FIGHTERS, ROOM_LIMIT, MODES, STEP, SUPPLIES, WEAPONS,
   activeWeapon, advanceField, canTake, cleanInput, createField, fieldSnapshot, interpolateView, moveFighter, nearestLoot, reserveAmmo, safeZone
-} from "./sengoku-field-rules.mjs?v=8";
+} from "./sengoku-field-rules.mjs?v=9";
 import { DEFAULT_STAGE, STAGES, riverX } from "./sengoku-field-stages.mjs?v=2";
 
 const el = id => document.getElementById(id);
@@ -56,6 +56,16 @@ function buildArsenal() {
     items.append(li);
   }
   el("arsenal").append(panel);
+  const armorPanel = node("section", ""), armorList = node("ul", "");
+  armorPanel.className = "arsenal-supplies";
+  armorPanel.append(node("h3", "防具一式"), armorList);
+  for (const armor of Object.values(ARMOR)) {
+    const li = node("li", "");
+    li.append(node("strong", armor.name + "　ランク" + armor.rank),
+      node("span", "被ダメージ " + armor.reduction + "％軽減"));
+    armorList.append(li);
+  }
+  el("arsenal").append(armorPanel);
 }
 
 function enableAudio() {
@@ -128,6 +138,12 @@ function banner(kind, title, info) {
 
 function event(entry) {
   scene.onEvent(entry, myId, elapsed);
+  if (entry.type === "equip" && entry.from === myId) {
+    const armor = ARMOR[entry.item];
+    banner("equip", entry.previous ? "防具を着替えた" : "防具を装備", armor.name + " ／ " + armor.reduction + "％軽減");
+    sound("swap");
+    return;
+  }
   if (entry.type === "down") {
     if (snapshot.mode === "survival") survivalPlaces.set(entry.to, entry.place);
     const getName = id => snapshot.fighters.find(fighter => fighter.id === id)?.name ?? "";
@@ -792,6 +808,14 @@ function display(me, fighter, zone, input, stage) {
   el("health-number").textContent = Math.ceil(fighter.hp);
   el("stamina").value = fighter.stamina;
   el("stamina-number").textContent = Math.ceil(fighter.stamina);
+  const armorStatus = el("equipped-armor");
+  const equipped = ARMOR[fighter.armor];
+  const armorKey = fighter.armor ?? "";
+  if (armorStatus.dataset.armor !== armorKey) {
+    armorStatus.dataset.armor = armorKey;
+    armorStatus.textContent = equipped ? "ランク" + equipped.rank + " " + equipped.name + " ／ " + equipped.reduction + "％軽減" : "防具なし";
+    armorStatus.style.setProperty("--armor-color", equipped?.color ?? "");
+  }
   el("reticle").classList.toggle("tight", input.aim);
   const headings = ["北", "北東", "東", "南東", "南", "南西", "西", "北西"];
   el("direction").textContent = headings[((Math.round(fighter.yaw / (Math.PI / 4)) % 8) + 8) % 8];
@@ -823,10 +847,14 @@ function display(me, fighter, zone, input, stage) {
   const itemName = item => item.type === "ammo" && item.gun ? WEAPONS[item.gun].name + "の弾"
     : (WEAPONS[item.type] ?? SUPPLIES[item.type]).name;
   const ammoOnly = WEAPONS[loot?.type]?.kind === 0 && me.inventory.some(item => item?.type === loot.type);
-  el("world-prompt").textContent = healMessage || (loot ? (canTake(me, loot) ? (touchDevice ? "拾う" : "E　拾う") :
-    (touchDevice ? "交換" : "E　交換") + "　" + itemName(me.inventory[me.slot]) + " →") +
-    "　" + itemName(loot) + (ammoOnly ? "（弾を回収）" : loot.count ? " ×" + loot.count : "") : "");
-  el("touch-loot").textContent = loot && !canTake(me, loot) ? "交換" : "拾う";
+  const foundArmor = ARMOR[loot?.type];
+  const swapping = loot && !canTake(me, loot);
+  const action = foundArmor ? (me.armor ? "着替え" : "装備") : swapping ? "交換" : "拾う";
+  const description = foundArmor ? foundArmor.name + " ／ ランク" + foundArmor.rank + " · " + foundArmor.reduction + "％軽減"
+    : loot ? itemName(loot) + (ammoOnly ? "（弾を回収）" : loot.count ? " ×" + loot.count : "") : "";
+  const replaced = swapping ? itemName(me.inventory[me.slot]) + " →　" : "";
+  el("world-prompt").textContent = healMessage || (loot ? (touchDevice ? "" : "E　") + action + "　" + replaced + description : "");
+  el("touch-loot").textContent = action;
   el("touch").hidden = !touchDevice || !!overlayType || !me.alive;
   mapDraw(zone, fighter, stage);
   notices = notices.filter(line => line.expires > elapsed);
@@ -899,9 +927,6 @@ function frame(now) {
   const spectator = me.alive ? null : spectate(dt);
   const fighter = spectator ?? { ...me, x: predicted.x, z: predicted.z, y: predicted.y, ...look };
   const zone = snapshot.mode === "survival" ? safeZone(snapshot.time, stage) : null;
-  const scoped = me.alive && !overlayType && input.aim && activeWeapon(me)?.zoom;
-  el("scope").hidden = !scoped;
-  el("reticle").hidden = !!scoped;
   if (hitUntil && elapsed >= hitUntil) {
     hitmark.hidden = true;
     hitUntil = 0;
@@ -919,12 +944,12 @@ function frame(now) {
     display(me, fighter, zone, input, stage);
     lastHud = tick;
   }
-  scene.draw({ snapshot, me: fighter, look: me.alive ? look : null, zone, dt, elapsed, input, spectating: !!spectator, scoped });
+  scene.draw({ snapshot, me: fighter, look: me.alive ? look : null, zone, dt, elapsed, input, spectating: !!spectator });
 }
 
 buildArsenal();
 try {
-  const module = await import("./sengoku-field-scene.mjs?v=10");
+  const module = await import("./sengoku-field-scene.mjs?v=11");
   scene = module.createFieldScene(canvas);
   scene.draw({ elapsed: 0, dt: 0, input: empty });
   showMessage();

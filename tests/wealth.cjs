@@ -100,6 +100,54 @@ function page({balance = 100, city = [], residents = [], store = null, failRead 
     p.map.set('money_v1', '200'); p.submit(); await tick(); await tick(); assert(p.$('registrationMessage').classList.contains('error')); assert(p.$('registrationMessage').textContent.includes('別の画面')); assert.equal(p.state.own.score, 100);
     p.submit(); await tick(); assert.equal(p.posts[2].body.expectedRevision, 2); assert.equal(p.state.own.score, 200); p.w.close();
   });
+  await test('an expired session still receives fresh public ranks and preserves the existing identity', async () => {
+    const p = page(); await tick();
+    const token = 'a'.repeat(64);
+    p.map.set('hk_wealth_identity_v1', token);
+    const entry = {id: 'public-id', rank: 1, name: '新しい上位記録', score: 200, assets: 200, buildings: 0, residents: 0, timestamp: Date.now()};
+    const requests = [];
+    p.w.fetch = async (_url, options) => {
+      requests.push(options.headers.Authorization || '');
+      return options.headers.Authorization
+        ? {ok: false, json: async () => ({error: 'account-session-expired'})}
+        : {ok: true, json: async () => ({...p.state, entries: [entry], total: 1, at: Date.now()})};
+    };
+    p.$('refreshWealth').click(); await tick();
+    assert.deepEqual(requests, ['Bearer '+token, '']);
+    assert(p.$('wealthRows').textContent.includes('新しい上位記録'));
+    assert(p.$('freshness').textContent.startsWith('更新 '));
+    assert.equal(p.$('ownRank').textContent, '再ログインが必要');
+    assert(p.$('registerWealth').disabled);
+    assert(!p.$('wealthRelogin').hidden);
+    assert.equal(p.map.get('hk_wealth_identity_v1'), token);
+    entry.score = 300;
+    p.w.dispatchEvent(new p.w.Event('online')); await tick();
+    assert.equal(requests.at(-1), '');
+    assert(p.$('wealthRows').textContent.includes('300点'));
+    p.w.close();
+  });
+  await test('an unposted rebirth retries using the registered name and current revision', async () => {
+    const p = page(); await tick();
+    const token = 'b'.repeat(64);
+    p.map.set('hk_wealth_identity_v1', token);
+    p.map.set('hk_wallet_v2', JSON.stringify({version: 2, balance: 10000, rebirths: 5, history: [], pending: null}));
+    p.state.own = {id: 'own', name: '登録済みの町', balance: 200, score: 200, revision: 6, timestamp: Date.now(), rebirths: 4};
+    p.state.ownRank = 4;
+    p.conflictNext();
+    p.$('refreshWealth').click(); await tick();
+    assert.equal(p.posts[0].body.snapshot.rebirths, 5);
+    assert.equal(p.state.own.rebirths, 4);
+    p.state.own.revision = 7;
+    p.w.dispatchEvent(new p.w.Event('online')); await tick();
+    assert.equal(p.posts[1].headers.Authorization, 'Bearer '+token);
+    assert.equal(p.posts[1].body.name, '登録済みの町');
+    assert.equal(p.posts[1].body.expectedRevision, 7);
+    assert.equal(p.state.own.rebirths, 5);
+    assert(p.$('registrationMessage').textContent.includes('反映しました'));
+    p.$('refreshWealth').click(); await tick();
+    assert.equal(p.posts.length, 2, 'reading a board with the current rebirth count does not submit again');
+    p.w.close();
+  });
   await test('search retains server ranks and personal rank is visible outside the first hundred', async () => {
     const p = page(); await tick(); p.state.own = {id: 'own', name: '小さな町', ...R.metrics({balance: 100, buildings: {}, residents: {}}), revision: 1, timestamp: Date.now()}; p.state.ownRank = 120; p.state.total = 130;
     p.state.entries = [{...p.state.own, id: 'leader', name: '大きな町', rank: 1, score: 1000}, {...p.state.own, id: 'leader2', name: '同点の町', rank: 1, score: 1000}];

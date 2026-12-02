@@ -34,11 +34,18 @@
    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
    try{const response=await fetch(new URL(path,endpoint),{method:body?'POST':'GET',mode:'cors',cache:'no-store',signal:controller.signal,headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});const data=await response.json();if(!response.ok)throw Error(data.error||'ranking-unavailable');return data;}finally{clearTimeout(timer);}
   };
-  const board=await api('/wealth');if(!board.own)return false;
-  const snapshot=window.HKWealthRules.readLocal(localStorage,W.snapshot()).snapshot;
-  const updated=await api('/wealth/register',{name:board.own.name,snapshot,expectedRevision:board.own.revision});
-  try{localStorage.setItem('hk_wealth_cache_v1',JSON.stringify(updated));}catch{}
-  return true;
+  for(let attempt=0;attempt<2;attempt++){
+   const board=await api('/wealth');
+   if(token!==localStorage.getItem('hk_wealth_identity_v1')||!board.own)return false;
+   const snapshot=window.HKWealthRules.readLocal(localStorage,W.snapshot()).snapshot;
+   if((board.own.rebirths??0)>=snapshot.rebirths)return true;
+   try{
+    const updated=await api('/wealth/register',{name:board.own.name,snapshot,expectedRevision:board.own.revision});
+    if(token!==localStorage.getItem('hk_wealth_identity_v1'))return false;
+    try{localStorage.setItem('hk_wealth_cache_v1',JSON.stringify(updated));}catch{}
+    return true;
+   }catch(error){if(error.message!=='record-changed'||attempt!==0)throw error;}
+  }
  }
  $('rebirthStart').onclick=()=>{confirming=W.snapshot().rebirths??0;message('');render();};
  $('rebirthCancel').onclick=()=>{confirming=null;render();};
@@ -49,7 +56,9 @@
    confirming=null;busy=false;render();message('リボーン完了！ '+result.rebirths+'回目の力で、配当は本来の'+P.factor(result.rebirths)+'倍。1万両から再出発！');
    $('view-rebirth').classList.remove('reborn');void $('view-rebirth').offsetWidth;$('view-rebirth').classList.add('reborn');
    try{if(await syncRanking()&&request===epoch)message('リボーン完了！ 配当は本来の'+P.factor(result.rebirths)+'倍。成金ランキングにも反映しました。');}
-   catch{if(request===epoch)message('リボーンは保存済みです。成金ランキングの「最新の経済力に更新」で順位を反映してね。');}
+   catch(error){if(request===epoch)message(error.message==='account-session-expired'
+    ? 'リボーンは保存済みです。ログインし直して成金ランキングを開くと反映を再試行します。'
+    : 'リボーンは保存済みです。成金ランキングを開くと反映を再試行します。');}
    finally{if(request===epoch){busy=false;render();}}
   },error=>{busy=false;confirming=null;render();message({'insufficient':'必要な両が足りません。','pending-round':'カジノの勝負を終えてから進めてね。','bonus-active':'無料スピンを終えてから進めてね。','rebirth-limit':'リボーンは現在10,000回までです。','rebirth-changed':'別の画面でリボーン済みです。最新の状態を確認してね。'}[error.message]||'保存できませんでした。記録は変更していません。',true);});
  };

@@ -134,5 +134,23 @@ const begin=(p,game,stake,draw,variant='standard')=>new Promise((yes,no)=>p.W.be
    if(offline)assert(p.$('rebirthMessage').textContent.includes('保存済み'));else{assert.equal(posts[0].expectedRevision,7);assert.equal(posts[0].snapshot.rebirths,1);assert.equal(posts[0].snapshot.balance,10000);assert(p.$('rebirthMessage').textContent.includes('反映しました'));}p.w.close();
   }
  });
+ await test('rebirth retries once with the latest ranking revision after a simultaneous update',async()=>{
+  const p=page({balance:P.cost(0),ui:'rebirth'});
+  p.map.set('hk_wealth_identity_v1','a'.repeat(64));
+  p.w.HKRankingConfig={endpoint:'https://api.example/ranking'};
+  const revisions=[];
+  p.w.fetch=async(_url,options)=>{
+   if(options.method==='GET')return {ok:true,json:async()=>({own:{name:'登録済み',revision:7+revisions.length,rebirths:0}})};
+   revisions.push(JSON.parse(options.body).expectedRevision);
+   if(revisions.length===1)return {ok:false,json:async()=>({error:'record-changed'})};
+   return {ok:true,json:async()=>({own:{rebirths:1},entries:[],total:1,at:1})};
+  };
+  p.$('rebirthStart').click();p.$('rebirthCommit').click();
+  await tick();await tick();
+  assert.deepEqual(revisions,[7,8]);
+  assert.equal(p.W.snapshot().rebirths,1);
+  assert(p.$('rebirthMessage').textContent.includes('反映しました'));
+  p.w.close();
+ });
  console.log(checks+' rebirth checks passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

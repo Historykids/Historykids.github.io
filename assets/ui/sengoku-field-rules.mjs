@@ -33,6 +33,7 @@ const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 const finite = (n, fallback = 0) => Number.isFinite(n) ? n : fallback;
 const wrap = n => Math.atan2(Math.sin(n), Math.cos(n));
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+const lootReach = 3.5;
 const zones = [
   [0, 214, 0, 6], [26, 200, 0, 6], [53, 143, -18, 10],
   [84, 91, -17, 29], [117, 48, -14, 45], [144, 21, -10, 51], [177, 3, -15, 48], [215, .8, -15, 48]
@@ -193,7 +194,7 @@ function deploy(fighter, [x, z]) {
     x, z, y: 0, vy: 0, yaw, pitch: 0, hp: MAX_HEALTH, stamina: 100, crouch: false, aim: false,
     jumpHeld: false, slide: 0, sprintExhausted: false, slot: 0, inventory: Array(INVENTORY_SIZE).fill(null), ammoReserve: {}, armor: null,
     firedAt: -Infinity, threwAt: -Infinity, reloadAt: 0, healAt: 0, healing: null, input: cleanInput({ yaw }),
-    alive: true, respawnAt: 0, botDecision: 0, botTarget: null
+    alive: true, respawnAt: 0, botDecision: 0, botTarget: null, botPatrol: null, botStrafe: 0
   });
 }
 
@@ -214,13 +215,17 @@ export function createField(players, random = Math.random, { stage: stageId = DE
   return field;
 }
 
+function lootAvailable(field, fighter, item) {
+  return !item.used && !(item.blockedFor === fighter.id && item.blockedUntil > field.time);
+}
+
 export function nearestLoot(field, fighter) {
-  let available = null, near = 3.5;
+  let available = null, near = lootReach;
   for (const item of field.loot) {
-    if (item.blockedFor === fighter.id && item.blockedUntil > field.time) continue;
+    if (!lootAvailable(field, fighter, item)) continue;
     if (ARMOR[item.type] && !canTake(fighter, item)) continue;
     const gap = distance(item, fighter);
-    if (!item.used && gap < near) { available = item; near = gap; }
+    if (gap < near) { available = item; near = gap; }
   }
   return available;
 }
@@ -430,11 +435,16 @@ function fire(field, fighter, weapon) {
   if (weapon.kind === 0) {
     fighter.inventory[fighter.slot].ammo--;
     const damages = new Map();
+    const rival = fighter.bot && field.fighters.find(other => other.id === fighter.botTarget);
+    const gap = rival ? Math.min(65, distance(fighter, rival)) : 0;
+    // Vary the shot without jolting the bot's view or averaging the error across pellets.
+    const aimYaw = fighter.yaw + (rival ? (field.random() - .5) * (.18 + gap * .0023) : 0);
+    const aimPitch = fighter.pitch + (rival ? (field.random() - .5) * (.115 + gap * .0015) : 0);
     let trail;
     for (let i = 0; i < (weapon.pellets ?? 1); i++) {
       const spread = weapon.spread * (fighter.aim ? .32 : 1);
-      const yaw = fighter.yaw + (field.random() - .5) * spread;
-      const pitch = fighter.pitch + (field.random() - .5) * spread;
+      const yaw = aimYaw + (field.random() - .5) * spread;
+      const pitch = aimPitch + (field.random() - .5) * spread;
       const dir = { x: Math.sin(yaw) * Math.cos(pitch), y: Math.sin(pitch), z: -Math.cos(yaw) * Math.cos(pitch) };
       let closest = castCover(stage, origin, dir, weapon.range), target, headshot;
       for (const other of field.fighters) {
@@ -509,6 +519,49 @@ function explodeGrenades(field) {
   field.grenades = pending;
 }
 
+function botSupplies(field, bot, zone, guns, gun, sword, hasHeal, threatened) {
+  let pickup = null, best = Infinity;
+  const radius = !gun && !sword ? 62 : threatened ? lootReach : 28;
+  for (const item of field.loot) {
+    if (!lootAvailable(field, bot, item)) continue;
+    const gap = distance(bot, item);
+    if (gap >= radius || (zone && distance(zone, item) >= zone.radius)) continue;
+    const weapon = WEAPONS[item.type];
+    let priority;
+    if (weapon?.kind === 0 && item.ammo > 0 && !gun) {
+      priority = 3;
+    } else if (weapon?.kind === 1 && !sword) {
+      priority = 3;
+    } else if (item.type === "ammo" && item.count > 0 && guns.some(gun =>
+      gun.type === item.gun && reserveAmmo(bot, gun.type) < WEAPONS[gun.type].capacity)) {
+      priority = 2;
+    } else if (ARMOR[item.type] || (SUPPLIES[item.type]?.heal && !hasHeal)) {
+      priority = 1;
+    } else {
+      continue;
+    }
+    const score = gap - priority * 7;
+    if (score < best && canTake(bot, item)) { pickup = item; best = score; }
+  }
+  return pickup;
+}
+
+function botDetour(stage, bot, heading, range) {
+  const origin = { x: bot.x, y: 0, z: bot.z };
+  const direction = { x: Math.sin(heading), y: 0, z: -Math.cos(heading) };
+  let wall, nearest = Math.min(range, 5);
+  for (const box of stage.cover) {
+    if (Math.abs(box.x - bot.x) > nearest + box.width / 2 + .7 ||
+        Math.abs(box.z - bot.z) > nearest + box.depth / 2 + .7) continue;
+    const hit = rayBox(origin, direction, { x: box.x, y: 0, z: box.z },
+      { x: box.width / 2 + .7, y: 1, z: box.depth / 2 + .7 }, nearest);
+    if (hit !== null) { wall = box; nearest = hit; }
+  }
+  if (!wall) return 0;
+  const side = (wall.x - bot.x) * Math.cos(heading) + (wall.z - bot.z) * Math.sin(heading);
+  return side >= 0 ? -1 : 1;
+}
+
 function botInput(field, bot, zone, dt) {
   const { stage } = field;
   const rivals = field.fighters.filter(other => other.alive && other !== bot).sort((a, b) => distance(bot, a) - distance(bot, b));
@@ -518,54 +571,66 @@ function botInput(field, bot, zone, dt) {
   const target = previous && distance(bot, previous) <= distance(bot, nearest) + 5 ? previous : nearest;
   bot.botTarget = target.id;
   const gap = distance(bot, target);
-  const near = gap < 82;
-  const outside = zone && distance(bot, zone) > zone.radius - 7;
+  const outside = zone && distance(bot, zone) > zone.radius - Math.min(7, zone.radius * .3);
   if (field.time >= bot.botDecision) {
-    bot.botDecision = field.time + .22 + field.random() * .3;
-    bot.botError = (field.random() - .5) * (.036 + Math.min(gap, 90) * .0011);
-    bot.botStrafe = field.random() < .55 ? (field.random() < .5 ? -.56 : .56) : 0;
+    bot.botDecision = field.time + .5 + field.random() * .4;
+    bot.botStrafe = field.random() < .5 ? -.55 : .55;
   }
-  const rifle = bot.inventory.findIndex(item => item && WEAPONS[item.type]?.kind === 0);
-  const blade = bot.inventory.findIndex(item => item && WEAPONS[item.type]?.kind === 1);
-  const gun = bot.inventory[rifle]?.type;
-  const needsAmmo = rifle !== -1 && !bot.inventory[rifle].ammo && !reserveAmmo(bot, gun);
-  const needsWeapon = rifle === -1 && blade === -1;
-  const loot = !outside && (needsWeapon || needsAmmo || !near) && field.loot
-    .filter(item => !item.used && distance(item, bot) < (needsWeapon ? 62 : 23) && canTake(bot, item) &&
-      (needsWeapon ? WEAPONS[item.type] : needsAmmo ? item.gun === gun || (item.type === gun && item.ammo > 0)
-        : SUPPLIES[item.type]?.heal || ARMOR[item.type]))
-    .sort((a, b) => distance(a, bot) - distance(b, bot))[0];
-  const landmarks = stage.landmarks;
-  const order = outside ? zone : loot || (near ? target : landmarks[(Number(bot.id.at(-1)) + 2) % landmarks.length]);
-  const aim = near && !outside && !loot;
-  const orderGap = distance(bot, order);
-  const arrived = orderGap < (aim ? .45 : loot ? 1 : 2.8);
-  const heading = arrived ? bot.yaw : Math.atan2(order.x - bot.x, bot.z - order.z);
-  const turn = wrap(heading + (aim && !arrived ? bot.botError : 0) - bot.yaw);
-  const yaw = wrap(bot.yaw + clamp(turn, -3.8 * dt, 3.8 * dt));
-  const melee = blade !== -1 && (rifle === -1 || gap < 3.3 || needsAmmo);
-  const slot = melee ? blade : rifle;
-  const strafe = bot.botStrafe;
-  const dir = { x: Math.sin(yaw), y: 0, z: -Math.cos(yaw) };
-  const height = eye(bot, stage);
-  const origin = { x: bot.x, y: height, z: bot.z };
-  const lookAhead = Math.min(orderGap, 7);
-  const blocked = castCover(stage, origin, dir, lookAhead) < lookAhead;
-  const targetY = eye(target, stage) - .47;
-  const pitch = aim ? Math.atan2(targetY - height, gap) : 0;
-  const aimDistance = Math.hypot(gap, targetY - height);
-  const visible = aim && aimDistance > 0 && castCover(stage, origin, {
-    x: (target.x - bot.x) / aimDistance, y: (targetY - height) / aimDistance, z: (target.z - bot.z) / aimDistance
+  const guns = bot.inventory.filter(item => WEAPONS[item?.type]?.kind === 0);
+  const held = bot.inventory[bot.slot];
+  const loaded = guns.includes(held) && held.ammo > 0 ? held : guns.find(item => item.ammo > 0);
+  const reloadable = guns.includes(held) && reserveAmmo(bot, held.type) ? held : guns.find(item => reserveAmmo(bot, item.type));
+  const gun = loaded ?? reloadable;
+  const blade = bot.inventory.findIndex(item => WEAPONS[item?.type]?.kind === 1);
+  const sword = WEAPONS[bot.inventory[blade]?.type];
+  const armed = Boolean(gun || sword);
+  const origin = { x: bot.x, y: eye(bot, stage), z: bot.z };
+  const dy = eye(target, stage) - .47 - origin.y;
+  const aimDistance = Math.hypot(gap, dy);
+  const visible = gap < 82 && aimDistance > .001 && castCover(stage, origin, {
+    x: (target.x - bot.x) / aimDistance, y: dy / aimDistance, z: (target.z - bot.z) / aimDistance
   }, aimDistance) >= aimDistance - .05;
-  const aligned = Math.abs(turn) <= Math.max(.105, 3.8 * dt);
-  return cleanInput({
-    yaw, pitch: bot.pitch + clamp(pitch - bot.pitch, -2.8 * dt, 2.8 * dt),
-    x: blocked ? (strafe > 0 ? 1 : -1) : aim ? strafe : 0,
-    z: arrived || Math.abs(turn) > 1 || (visible && !melee && gap < 34 && gap > 3.5) ? 0 : 1,
-    aim: aim && visible && gap > 5 && !melee && !needsWeapon,
-    fire: visible && aligned && !needsWeapon && gap <= (melee ? 3.2 : 70) && Math.abs(pitch - bot.pitch) < .22,
-    slot, sprint: !aim || melee, loot: Boolean(loot) || bot.hp < MAX_HEALTH * .72, use: bot.hp < MAX_HEALTH * .63
-  });
+  const hasHeal = bot.inventory.some(item => SUPPLIES[item?.type]?.heal);
+  const healing = !outside && Boolean(bot.healing || (hasHeal && bot.hp < MAX_HEALTH * .69 && (!visible || gap > 44)));
+  const loot = !outside && !healing && botSupplies(field, bot, zone, guns, gun, sword, hasHeal, visible && gap < 27);
+  const engaging = !outside && !loot && !healing && armed && gap < 82;
+  const melee = sword && (!gun || (engaging && gap <= (loaded ? sword.range : sword.range + 4)));
+  const slot = melee ? blade : bot.inventory.indexOf(gun);
+  const weapon = melee ? sword : WEAPONS[gun?.type];
+  const landmarks = stage.landmarks;
+  bot.botPatrol ??= (field.fighters.indexOf(bot) + 1) % landmarks.length;
+  if (distance(bot, landmarks[bot.botPatrol]) < 3) bot.botPatrol = (bot.botPatrol + 1) % landmarks.length;
+  const goal = outside ? zone : loot || (engaging ? target : landmarks[bot.botPatrol]);
+  const remaining = distance(bot, goal);
+  const heading = remaining > .15 ? Math.atan2(goal.x - bot.x, bot.z - goal.z) : bot.yaw;
+  const turn = wrap(heading - bot.yaw);
+  const yaw = wrap(bot.yaw + clamp(turn, -3.8 * dt, 3.8 * dt));
+  const pitch = engaging ? Math.atan2(dy, gap) : 0;
+  const nextPitch = bot.pitch + clamp(pitch - bot.pitch, -2.8 * dt, 2.8 * dt);
+  let forward = remaining > (loot ? lootReach - .2 : .5) ? 1 : 0;
+  if (healing || Math.abs(turn) > 1.15) forward = 0;
+  else if (engaging && visible) {
+    if (melee) forward = gap > weapon.range * .62 ? 1 : 0;
+    else if (gap < 8) forward = -1;
+    else if (gap <= clamp(weapon.range * .32, 13, 31)) forward = 0;
+  }
+  const detour = forward > 0 ? botDetour(stage, bot, heading, remaining) : 0;
+  const guarding = engaging && visible && melee && gap < sword.range + 1 && bot.stamina >= 8 &&
+    (bot.stamina < sword.cost || field.time - bot.firedAt < sword.delay * .55);
+  const attackRange = melee ? sword.range - .18 : weapon && Math.min(55, weapon.range * .78);
+  const aligned = Math.abs(wrap(heading - yaw)) < .11 && Math.abs(pitch - nextPitch) < .12;
+  const reload = gun && !melee && !healing && (gun.ammo === 0 || (!visible && gun.ammo < weapon.capacity));
+  return {
+    ...cleanInput({
+      yaw, pitch: nextPitch, x: detour || (engaging && visible && !melee ? bot.botStrafe : 0),
+      z: detour ? 0 : forward, aim: guarding || (engaging && visible && !melee && gap > 5),
+      fire: engaging && visible && aligned && gap <= attackRange && !guarding,
+      slot: bot.healing ? null : slot, reload: Boolean(reload),
+      sprint: !bot.sprintExhausted && (!engaging || !visible || (melee && gap > sword.range + 4)),
+      use: healing
+    }),
+    pickup: loot
+  };
 }
 
 function respawn(field, fighter) {
@@ -606,8 +671,10 @@ export function advanceField(field, dt = STEP) {
       fighter.inventory[fighter.slot] = null;
       fighter.reloadAt = 0;
       fighter.healing = null;
-    } else if (input.loot) {
-      const item = nearestLoot(field, fighter);
+    } else if (input.pickup || input.loot) {
+      const item = input.pickup
+        ? distance(input.pickup, fighter) < lootReach && input.pickup
+        : nearestLoot(field, fighter);
       if (item) take(field, fighter, item);
     }
     const attacking = input.fire || input.trigger;

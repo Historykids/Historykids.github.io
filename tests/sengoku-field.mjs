@@ -327,6 +327,84 @@ thrower.input = cleanInput();
 while (grenadeField.grenades.length) advanceField(grenadeField);
 assert.equal(behindWall.hp, 100, "the castle wall blocks blast damage");
 
+function cpuDuel(gap, cover = []) {
+  const duel = createField([human(0), { ...human(1), bot: true }], fixed, { fill: false });
+  const [target, cpu] = duel.fighters;
+  duel.time = 2;
+  duel.stage = { ...STAGES.castle, hills: [], cover };
+  duel.loot = [];
+  Object.assign(cpu, { x: -23, z: 16, yaw: 0 });
+  Object.assign(target, { x: -23, z: 16 - gap });
+  return { duel, target, cpu };
+}
+
+const emptyGun = cpuDuel(11);
+emptyGun.cpu.inventory[0] = { type: "tanegashima", ammo: 0 };
+emptyGun.cpu.inventory[1] = { type: "uchigatana" };
+advanceField(emptyGun.duel);
+assert.equal(emptyGun.cpu.slot, 1, "a CPU draws its sword on running out of shots");
+for (let i = 0; i < 30 && emptyGun.target.hp === MAX_HEALTH; i++) advanceField(emptyGun.duel);
+assert(emptyGun.target.hp < MAX_HEALTH, "the CPU closes to sword range and lands a hit");
+
+const spareGun = cpuDuel(24);
+spareGun.cpu.inventory[0] = { type: "tanegashima", ammo: 0 };
+spareGun.cpu.inventory[1] = { type: "volley", ammo: 2 };
+spareGun.cpu.inventory[2] = { type: "uchigatana" };
+advanceField(spareGun.duel);
+assert.equal(spareGun.cpu.slot, 1, "a CPU keeps fighting at range with another loaded gun");
+
+const reloadDuel = cpuDuel(24);
+reloadDuel.cpu.inventory[0] = { type: "tanegashima", ammo: 0 };
+reloadDuel.cpu.inventory[1] = { type: "uchigatana" };
+reloadDuel.cpu.ammoReserve.tanegashima = 3;
+advanceField(reloadDuel.duel);
+assert(reloadDuel.cpu.reloadAt > reloadDuel.duel.time, "a CPU reloads before shooting when the enemy is farther away");
+while (reloadDuel.cpu.reloadAt) advanceField(reloadDuel.duel);
+assert(reloadDuel.cpu.inventory[0].ammo > 0);
+Object.assign(reloadDuel.target, { x: reloadDuel.cpu.x, z: reloadDuel.cpu.z - 2 });
+advanceField(reloadDuel.duel);
+assert.equal(reloadDuel.cpu.slot, 1, "with a loaded gun, the CPU can still choose a sword at close range");
+
+const supplies = cpuDuel(36);
+supplies.cpu.inventory[0] = { type: "tanegashima", ammo: 1 };
+supplies.duel.loot.push(
+  { x: -23, z: 16, type: "ammo", gun: "thunder", count: 9 },
+  { x: -23, z: 14, type: "wakizashi" }
+);
+advanceField(supplies.duel);
+assert.equal(supplies.cpu.inventory[1]?.type, "wakizashi", "prefer a backup blade to ammunition for another gun");
+assert.equal(reserveAmmo(supplies.cpu, "thunder"), 0);
+
+const shelter = cpuDuel(16, [{ x: -23, z: 8, width: 6, depth: 2, y: -2, top: 3 }]);
+shelter.cpu.hp = 105;
+shelter.cpu.inventory[0] = { type: "uchigatana" };
+shelter.cpu.inventory[1] = { type: "med", count: 1 };
+advanceField(shelter.duel);
+assert.equal(shelter.cpu.healing?.type, "med", "the CPU uses medicine while in cover");
+for (let i = 0; i < 120 && shelter.target.hp === MAX_HEALTH; i++) advanceField(shelter.duel);
+assert(shelter.target.hp < MAX_HEALTH, "the CPU moves around the wall to reach the opponent");
+
+function cpuAccuracy(gap) {
+  const { duel, target, cpu } = cpuDuel(gap);
+  let seed = 2754;
+  duel.random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+  cpu.botDecision = 100;
+  let hits = 0;
+  for (let i = 0; i < 100; i++) {
+    Object.assign(cpu, { x: -23, z: 16, yaw: 0, pitch: 0, firedAt: -Infinity });
+    cpu.inventory[0] = { type: "tanegashima", ammo: 1 };
+    target.hp = MAX_HEALTH;
+    advanceField(duel);
+    assert.equal(cpu.inventory[0].ammo, 0);
+    if (target.hp < MAX_HEALTH) hits++;
+  }
+  return hits;
+}
+const nearHits = cpuAccuracy(10);
+const farHits = cpuAccuracy(32);
+assert(farHits >= 4 && farHits <= 35 && nearHits >= farHits + 25 && nearHits < 95,
+  `CPU aim should miss regularly even with a stationary target, especially at range (${nearHits}/100, ${farHits}/100)`);
+
 const cpuRound = createField([human(0)], fixed);
 for (let i = 0; i < 4500 && !cpuRound.ended; i++) {
   const before = cpuRound.fighters.map(peer => peer.yaw);
@@ -536,4 +614,4 @@ const status = await fieldRequest(new Request("https://worker.example/play/field
   headers: { Origin: "https://historykids.github.io" }
 }), { SENGOKU_FIELD: {} }, (body, status = 200) => Response.json(body, { status }));
 assert.deepEqual(await status.json(), { protocol: FIELD_PROTOCOL, available: true, capacity: 4, roomCapacity: ROOM_LIMIT });
-console.log("Sengoku Field passed: ranked armor, weapon pickups, damage, match standings, and 16-player rooms.");
+console.log("Sengoku Field passed: CPU aim and tactics, ranked armor, weapon pickups, damage, match standings, and 16-player rooms.");

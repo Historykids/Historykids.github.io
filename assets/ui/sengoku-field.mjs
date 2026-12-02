@@ -4,7 +4,7 @@ import { raceName, readRaceStorage, saveRaceStorage } from "./touge-racing-profi
 import {
   ARMOR, FIELD_PROTOCOL, INVENTORY_SIZE, MAX_FIGHTERS, MAX_HEALTH, ROOM_LIMIT, MODES, STEP, SUPPLIES, WEAPONS,
   activeWeapon, advanceField, canTake, cleanInput, createField, fieldSnapshot, interpolateView, moveFighter, nearestLoot, reserveAmmo, safeZone
-} from "./sengoku-field-rules.mjs?v=11";
+} from "./sengoku-field-rules.mjs?v=12";
 import { DEFAULT_STAGE, STAGES, riverX } from "./sengoku-field-stages.mjs?v=2";
 
 const el = id => document.getElementById(id);
@@ -18,12 +18,14 @@ const oneShot = { jump: false, loot: false, reload: false, trigger: false, use: 
 const look = { yaw: 0, pitch: 0 };
 const stick = { x: 0, z: 0 };
 const correction = { x: 0, z: 0, y: 0 };
+const axes = ["x", "z", "y"];
+const pendingMoves = [];
 const empty = cleanInput();
 const survivalPlaces = new Map();
 let scene, snapshot, local, predicted, myId, socket, connecting, linkMode, heartbeat;
 let room, roomYou, roomList = [], roomPanel = "directory", roomReady = false;
-let view = "lobby", overlayType = "", serial = 0, elapsed = 0, nextSend = 0, accumulator = 0;
-let connected = false, heldFire = false, heldAim = false, touchAim = false, touchCrouch = false;
+let view = "lobby", overlayType = "", serial = 0, elapsed = 0, accumulator = 0, inputSeq = 0, renderTime;
+let connected = false, heldFire = false, heldAim = false, aimToggle = false, touchCrouch = false, aimCursor = false;
 let lockedAt = 0;
 let hitUntil = 0, damageUntil = 0, nextFootstep = 0, audible = true, audio, noise;
 let notices = [], lootMark = "", lastHud = -1, onlineDeadline = 0;
@@ -192,30 +194,26 @@ function event(entry) {
   }
 }
 
-function receive(state, starting = false, rating) {
+function receive(state, starting = false, rating, ack = 0) {
   const old = own();
-  const previousTime = snapshot?.time ?? state.time;
   snapshot = { ...state, loot: state.loot ?? snapshot?.loot ?? [] };
   history.push({ time: state.time, fighters: state.fighters });
   while (history.length > 16 || (history.length > 2 && history[1].time < state.time - .75)) history.shift();
   const me = own();
   if (!me) return;
   const respawned = old && !old.alive && me.alive;
-  if (starting || respawned || !predicted || Math.hypot(me.x - predicted.x, me.z - predicted.z) > 7) {
+  if (local || starting || respawned || !predicted || !me.alive || state.time < 0) {
     predicted = { ...me };
     correction.x = correction.z = correction.y = 0;
-  } else if (me.alive) {
-    if (local) Object.assign(predicted, me);
-    else {
-      const since = state.time - previousTime;
-      const factor = old && since > .02 ? Math.min(1, .055 / since) : 0;
-      const dx = me.x - predicted.x + (old ? (me.x - old.x) * factor : 0);
-      const dz = me.z - predicted.z + (old ? (me.z - old.z) * factor : 0);
-      correction.x = Math.abs(dx) > .30 ? dx : 0;
-      correction.z = Math.abs(dz) > .30 ? dz : 0;
-      correction.y = Math.abs(me.y - predicted.y) > .14 ? me.y - predicted.y : 0;
-      predicted.stamina = me.stamina;
-    }
+    pendingMoves.length = 0;
+  } else {
+    while (pendingMoves.length && pendingMoves[0].seq <= ack) pendingMoves.shift();
+    const corrected = { ...me };
+    const stage = currentStage();
+    for (const move of pendingMoves) moveFighter(corrected, move.input, STEP, stage);
+    const snap = Math.hypot(corrected.x - predicted.x, corrected.z - predicted.z) > 5;
+    for (const axis of axes) correction[axis] = snap ? 0 : predicted[axis] + correction[axis] - corrected[axis];
+    predicted = corrected;
   }
   if (starting || respawned) {
     look.yaw = me.yaw;
@@ -276,10 +274,10 @@ function disconnect() {
 
 function resetControls() {
   keys.clear();
-  heldFire = heldAim = touchAim = touchCrouch = false;
+  heldFire = heldAim = aimToggle = touchCrouch = aimCursor = false;
   stick.x = stick.z = 0;
   el("joystick").firstElementChild.style.transform = "";
-  el("touch-aim").setAttribute("aria-pressed", "false");
+  showAim(false);
   el("touch-crouch").setAttribute("aria-pressed", "false");
   clearActions();
 }
@@ -382,7 +380,9 @@ function enterBattle(id, state) {
   damageUntil = hitUntil = 0;
   hitmark.hidden = true;
   accumulator = 0;
-  nextSend = 0;
+  inputSeq = 0;
+  renderTime = undefined;
+  pendingMoves.length = 0;
   resetControls();
   setView("battle");
   if (el("rooms").open) el("rooms").close();
@@ -390,6 +390,7 @@ function enterBattle(id, state) {
   setQueue("");
   showMessage();
   scene.setStage(STAGES[state.stage]);
+  scene.setOnline(!local);
   receive(state, true);
 }
 
@@ -476,7 +477,7 @@ function join(mode = "queue") {
       enterBattle(message.id, message.state);
       if (!touchDevice) showOverlay("start", "出陣", "クリックで視点操作を開始。待機中も試合は進むよ。", "戦場に入る");
     } else if (message.type === "state" && connected) {
-      receive(message.state, false, message.rating);
+      receive(message.state, false, message.rating, message.ack);
     } else if (message.type === "error" && message.code === "ranked-player") {
       returnToLobby("このブラウザーのレート対戦が進行中です。終了後にもう一度試してね。");
     } else if (mode === "rooms") {
@@ -574,11 +575,12 @@ function returnToRoom() {
 
 function controls() {
   const kb = (a, b) => Number(keys.has(a)) - Number(keys.has(b));
-  if (overlayType || document.hidden || !own()?.alive) return cleanInput({ yaw: look.yaw, pitch: look.pitch });
+  const me = own();
+  if (overlayType || document.hidden || !me?.alive) return cleanInput({ yaw: look.yaw, pitch: look.pitch });
   return {
     ...look, x: Math.max(-1, Math.min(1, kb("KeyD", "KeyA") + kb("ArrowRight", "ArrowLeft") + stick.x)),
     z: Math.max(-1, Math.min(1, kb("KeyW", "KeyS") + kb("ArrowUp", "ArrowDown") + stick.z)),
-    fire: heldFire || keys.has("KeyF"), aim: heldAim || touchAim, crouch: keys.has("KeyC") || touchCrouch,
+    fire: heldFire || keys.has("KeyF"), aim: (heldAim || aimToggle) && !!activeWeapon(me), crouch: keys.has("KeyC") || touchCrouch,
     sprint: keys.has("ShiftLeft") || keys.has("ShiftRight") || stick.z > .87,
     ...oneShot
   };
@@ -591,7 +593,7 @@ function clearActions() {
 
 function updateLook(dx, dy) {
   if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
-  const speed = heldAim || touchAim ? .00165 : .0027;
+  const speed = heldAim || aimToggle ? .00165 : .0027;
   look.yaw = Math.atan2(Math.sin(look.yaw + dx * speed), Math.cos(look.yaw + dx * speed));
   look.pitch = Math.max(-1.21, Math.min(1.21, look.pitch - dy * speed));
 }
@@ -601,19 +603,33 @@ const actionKeys = {
 };
 const slotKeys = Array.from({ length: INVENTORY_SIZE }, (_, i) => "Digit" + (i + 1));
 const gameKeys = new Set([...Object.keys(actionKeys), "KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown",
-  "ArrowLeft", "ArrowRight", "ShiftLeft", "ShiftRight", "KeyC", "KeyF", ...slotKeys]);
+  "ArrowLeft", "ArrowRight", "ShiftLeft", "ShiftRight", "KeyC", "KeyF", "KeyQ", ...slotKeys]);
 document.addEventListener("keydown", event => {
+  if (event.code === "Tab" && document.pointerLockElement === canvas && !overlayType && own()?.alive) {
+    event.preventDefault();
+    aimCursor = true;
+    document.exitPointerLock?.();
+    return;
+  }
   if (view !== "battle" || overlayType || !gameKeys.has(event.code)) return;
   event.preventDefault();
   keys.add(event.code);
   if (event.repeat) return;
+  if (event.code === "KeyQ") toggleAim();
   if (event.code === "KeyF") oneShot.trigger = true;
   if (actionKeys[event.code]) oneShot[actionKeys[event.code]] = true;
   if (slotKeys.includes(event.code)) oneShot.slot = slotKeys.indexOf(event.code);
 });
 document.addEventListener("keyup", event => keys.delete(event.code));
 document.addEventListener("pointerlockchange", () => {
-  if (document.pointerLockElement === canvas) { lockedAt = performance.now(); return; }
+  if (document.pointerLockElement === canvas) { aimCursor = false; lockedAt = performance.now(); return; }
+  if (aimCursor) {
+    heldFire = heldAim = false;
+    mouseDrag = null;
+    keys.clear();
+    el("aim-toggle").focus();
+    return;
+  }
   if (view !== "battle" || !own()?.alive || overlayType || touchDevice) return;
   resetControls();
   showOverlay("pause", local ? "一時停止" : "操作を再開", local ? "戦場は一時停止中。" : "オンライン対戦は続いているよ。", "戦場に戻る");
@@ -629,7 +645,11 @@ canvas.addEventListener("contextmenu", event => event.preventDefault());
 let mouseDrag = null;
 canvas.addEventListener("mousedown", event => {
   if (view !== "battle" || overlayType || touchDevice || !own()?.alive) return;
-  if (!document.pointerLockElement && event.button === 0) lock();
+  if (!document.pointerLockElement && event.button === 0) {
+    const returningFromControls = aimCursor;
+    lock();
+    if (returningFromControls) return;
+  }
   if (event.button === 0) { heldFire = true; oneShot.trigger = true; }
   if (event.button === 2) { heldAim = true; mouseDrag = { x: event.clientX, y: event.clientY }; }
 });
@@ -694,10 +714,17 @@ dragArea(el("touch-fire"), () => {
 }, () => { heldFire = false; });
 el("touch-fire").addEventListener("click", enableAudio);
 for (const action of ["jump", "reload", "loot"]) el("touch-" + action).onclick = () => { oneShot[action] = true; };
-el("touch-aim").onclick = () => {
-  touchAim = !touchAim;
-  el("touch-aim").setAttribute("aria-pressed", String(touchAim));
-};
+function showAim(active) {
+  for (const id of ["aim-toggle", "touch-aim"]) el(id).setAttribute("aria-pressed", String(active));
+}
+function toggleAim() {
+  const me = own();
+  if (overlayType || !me?.alive || !activeWeapon(me)) return;
+  aimToggle = !aimToggle;
+  showAim(heldAim || aimToggle);
+}
+el("aim-toggle").onclick = toggleAim;
+el("touch-aim").onclick = toggleAim;
 el("touch-crouch").onclick = () => {
   touchCrouch = !touchCrouch;
   el("touch-crouch").setAttribute("aria-pressed", String(touchCrouch));
@@ -849,6 +876,7 @@ function display(me, fighter, zone, input, stage) {
   el("health-number").textContent = Math.ceil(fighter.hp);
   el("stamina").value = fighter.stamina;
   el("stamina-number").textContent = Math.ceil(fighter.stamina);
+  el("stamina-hint").hidden = spectating || !fighter.sprintExhausted;
   const armorStatus = el("equipped-armor");
   const equipped = ARMOR[fighter.armor];
   const armorKey = fighter.armor ?? "";
@@ -858,6 +886,10 @@ function display(me, fighter, zone, input, stage) {
     armorStatus.style.setProperty("--armor-color", equipped?.color ?? "");
   }
   el("reticle").classList.toggle("tight", input.aim);
+  showAim(input.aim);
+  const aimDisabled = !me.alive || !activeWeapon(me) || Boolean(overlayType);
+  el("aim-toggle").disabled = el("touch-aim").disabled = aimDisabled;
+  el("aim-toggle").hidden = touchDevice;
   const headings = ["北", "北東", "東", "南東", "南", "南西", "西", "北西"];
   el("direction").textContent = headings[((Math.round(fighter.yaw / (Math.PI / 4)) % 8) + 8) % 8];
   const closest = stage.landmarks.reduce((best, next) => Math.hypot(fighter.x - next.x, fighter.z - next.z) < Math.hypot(fighter.x - best.x, fighter.z - best.z) ? next : best);
@@ -925,6 +957,24 @@ function spectate(dt) {
   return interpolateView(from, to, (viewTime - lower.time) / (higher.time - lower.time));
 }
 
+function interpolateFighters(dt) {
+  const target = Math.max(history[0].time, snapshot.time - .115);
+  if (renderTime === undefined || target - renderTime > .4) renderTime = target;
+  else renderTime = Math.min(snapshot.time, renderTime + dt * Math.max(.45, Math.min(1.4, 1 + (target - renderTime) * 6)));
+  const after = history.findIndex(sample => sample.time >= renderTime);
+  if (after <= 0) return snapshot.fighters;
+  const { time: first, fighters: from } = history[after - 1];
+  const { time: last, fighters: to } = history[after];
+  if (last <= first) return snapshot.fighters;
+  const fraction = (renderTime - first) / (last - first);
+  return snapshot.fighters.map((fighter, index) => {
+    const start = from[index], end = to[index];
+    if (fighter.id === myId || !fighter.alive || !start?.alive || !end?.alive ||
+        Math.hypot(end.x - start.x, end.z - start.z) > 8) return fighter;
+    return interpolateView(start, end, fraction);
+  });
+}
+
 let previous = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
@@ -936,6 +986,9 @@ function frame(now) {
     return;
   }
   const input = controls();
+  const online = connected && !local && socket?.readyState === WebSocket.OPEN;
+  const stage = currentStage();
+  const predicting = online && own()?.alive && !overlayType && snapshot.time >= 0 && !snapshot.ended;
   if (local && !overlayType) {
     accumulator += dt;
     while (accumulator >= STEP) {
@@ -945,26 +998,34 @@ function frame(now) {
       clearActions();
       accumulator -= STEP;
     }
-  } else if (connected && socket?.readyState === WebSocket.OPEN && elapsed >= nextSend && !snapshot.ended) {
-    nextSend = elapsed + STEP;
-    socket.send(JSON.stringify({ type: "input", actions: input }));
-    clearActions();
+  } else if (online && own()?.alive && !snapshot.ended) {
+    accumulator = Math.min(accumulator + dt, STEP * 2);
+    if (accumulator >= STEP && socket.bufferedAmount < 4096) {
+      accumulator %= STEP;
+      const seq = ++inputSeq;
+      socket.send(JSON.stringify({ type: "input", seq, actions: input }));
+      if (predicting) {
+        moveFighter(predicted, input, STEP, stage);
+        pendingMoves.push({ seq, input });
+        if (pendingMoves.length > 12) pendingMoves.shift();
+      }
+      clearActions();
+    }
   }
   const me = own();
   if (!me) return;
-  const stage = currentStage();
-  if (me.alive && !local && !overlayType && snapshot.time >= 0 && !snapshot.ended) {
-    moveFighter(predicted, { ...input, jump: keys.has("Space") || input.jump }, dt, stage);
-    const blend = 1 - Math.exp(-dt * 7);
-    for (const axis of ["x", "z", "y"]) {
-      const step = correction[axis] * blend;
-      predicted[axis] += step;
-      correction[axis] -= step;
+  const pose = { ...predicted };
+  if (predicting) {
+    if (accumulator > 0) moveFighter(pose, input, Math.min(STEP, accumulator), stage);
+    const blend = Math.exp(-dt * 14);
+    for (const axis of axes) {
+      correction[axis] *= blend;
+      pose[axis] += correction[axis];
     }
-    predicted.y = Math.max(0, predicted.y);
+    pose.y = Math.max(0, pose.y);
   }
   const spectator = me.alive ? null : spectate(dt);
-  const fighter = spectator ?? { ...me, x: predicted.x, z: predicted.z, y: predicted.y, ...look };
+  const fighter = spectator ?? { ...me, x: pose.x, z: pose.z, y: pose.y, stamina: pose.stamina, sprintExhausted: pose.sprintExhausted, ...look };
   const zone = snapshot.mode === "survival" ? safeZone(snapshot.time, stage) : null;
   if (hitUntil && elapsed >= hitUntil) {
     hitmark.hidden = true;
@@ -975,7 +1036,8 @@ function frame(now) {
     bannerUntil = 0;
   }
   if (me.alive && !overlayType && snapshot.time > 0 && elapsed >= nextFootstep && Math.hypot(input.x, input.z) > .2 && predicted.y < .13) {
-    nextFootstep = elapsed + (input.sprint ? .26 : input.crouch ? .54 : .38);
+    const sprinting = input.sprint && input.z > 0 && !input.aim && !input.crouch && !pose.sprintExhausted;
+    nextFootstep = elapsed + (sprinting ? .26 : input.crouch ? .54 : .38);
     sound("step", input.crouch ? .31 : .64);
   }
   const tick = Math.floor(elapsed * 13);
@@ -983,12 +1045,13 @@ function frame(now) {
     display(me, fighter, zone, input, stage);
     lastHud = tick;
   }
-  scene.draw({ snapshot, me: fighter, look: me.alive ? look : null, zone, dt, elapsed, input, spectating: !!spectator });
+  const others = online ? interpolateFighters(dt) : undefined;
+  scene.draw({ snapshot, others, me: fighter, look: me.alive ? look : null, zone, dt, elapsed, input, spectating: !!spectator });
 }
 
 buildArsenal();
 try {
-  const module = await import("./sengoku-field-scene.mjs?v=13");
+  const module = await import("./sengoku-field-scene.mjs?v=14");
   scene = module.createFieldScene(canvas);
   scene.draw({ elapsed: 0, dt: 0, input: empty });
   showMessage();

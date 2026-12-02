@@ -79,7 +79,7 @@ export class SengokuField {
   }
 
   send(peer, message) {
-    try { peer.socket.send(JSON.stringify(message)); }
+    try { peer.socket.send(typeof message === "string" ? message : JSON.stringify(message)); }
     catch { this.detach(peer); }
   }
 
@@ -223,6 +223,10 @@ export class SengokuField {
       return;
     }
     if (message.type === "input" && peer.fighter?.alive && peer.match) {
+      if (message.seq !== undefined) {
+        if (!Number.isSafeInteger(message.seq) || message.seq <= peer.inputSeq) return;
+        peer.inputSeq = message.seq;
+      }
       const input = cleanInput(message.actions), previous = peer.fighter.input;
       for (const key of PULSES) input[key] ||= previous[key];
       input.slot ??= previous.slot;
@@ -243,6 +247,7 @@ export class SengokuField {
     for (const peer of [...peers]) {
       peer.match = match;
       peer.fighter = field.fighters.find(fighter => fighter.id === peer.id);
+      peer.inputSeq = peer.inputAck = 0;
       this.send(peer, { type: "start", id: peer.id, state });
     }
     if (room) {
@@ -277,6 +282,7 @@ export class SengokuField {
       const steps = Math.min(4, Math.floor((now - match.last) / (STEP * 1000)));
       match.last += steps * STEP * 1000;
       for (let i = 0; i < steps; i++) {
+        for (const peer of match.peers) peer.inputAck = peer.inputSeq;
         advanceField(match.field);
         for (const peer of match.peers) {
           const input = peer.fighter.input;
@@ -287,7 +293,7 @@ export class SengokuField {
       const hit = match.field.events.some(entry => entry.n > match.eventSerial && entry.type === "hit");
       if (++match.phase % 2 && !match.field.ended && !hit) continue;
       const loot = match.field.loot.map(item => item.id + ":" + (item.count ?? 0)).join(",");
-      const snapshot = fieldSnapshot(match.field, loot !== match.loot, match.eventSerial);
+      const state = JSON.stringify(fieldSnapshot(match.field, loot !== match.loot, match.eventSerial));
       match.loot = loot;
       match.eventSerial = match.field.serial;
       let results;
@@ -298,8 +304,10 @@ export class SengokuField {
         for (const peer of peers) peer.match = peer.fighter = null;
         for (const peer of match.rated) this.ratingTokens.delete(peer.ratingToken);
       }
-      for (const peer of peers) this.send(peer, { type: "state", state: snapshot,
-        ...(match.field.ended && !match.room ? { rating: results?.get(peer.id) ?? null } : {}) });
+      for (const peer of peers) {
+        const rating = match.field.ended && !match.room ? ',"rating":' + JSON.stringify(results?.get(peer.id) ?? null) : "";
+        this.send(peer, `{"type":"state","ack":${peer.inputAck},"state":${state}${rating}}`);
+      }
       if (match.field.ended) {
         if (match.room) {
           match.room.match = null;

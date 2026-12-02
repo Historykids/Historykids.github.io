@@ -1,6 +1,6 @@
 import { STAGES, DEFAULT_STAGE, groundHeight, riverX } from "./sengoku-field-stages.mjs?v=2";
 
-export const FIELD_PROTOCOL = "sengoku-field-v6";
+export const FIELD_PROTOCOL = "sengoku-field-v7";
 export const MAX_FIGHTERS = 4;
 export const STEP = .05;
 export const ROOM_LIMIT = 16;
@@ -65,7 +65,8 @@ export function cleanInput(raw = {}) {
 export function moveFighter(fighter, input, dt, stage = STAGES[DEFAULT_STAGE]) {
   const { x, z, yaw, pitch, jump, crouch } = input;
   const inWater = groundHeight(fighter.x, fighter.z, true, stage) < -.62;
-  if (input.sprint && crouch && !fighter.crouch && z > .6 && !fighter.y && !inWater && fighter.stamina >= 24) {
+  if (input.sprint && crouch && !fighter.crouch && z > .6 && !fighter.y && !inWater &&
+      !fighter.sprintExhausted && fighter.stamina >= 24) {
     fighter.slide = .64;
     fighter.stamina -= 22;
   }
@@ -75,7 +76,8 @@ export function moveFighter(fighter, input, dt, stage = STAGES[DEFAULT_STAGE]) {
   fighter.crouch = crouch;
   fighter.aim = input.aim;
   const length = Math.max(1, Math.hypot(x, z));
-  const running = input.sprint && z > 0 && !crouch && !input.aim && fighter.stamina > 1;
+  const wantsSprint = input.sprint && z > 0 && !crouch && !input.aim;
+  const running = wantsSprint && !fighter.sprintExhausted && fighter.stamina > 0;
   const speed = (fighter.slide ? 8 + 18 * fighter.slide : running ? 14 : crouch ? 4.5 : input.aim ? 6 : 9) * (inWater ? .68 : 1);
   const dx = (Math.cos(yaw) * x + Math.sin(yaw) * z) * speed * dt / length;
   const dz = (Math.sin(yaw) * x - Math.cos(yaw) * z) * speed * dt / length;
@@ -85,7 +87,11 @@ export function moveFighter(fighter, input, dt, stage = STAGES[DEFAULT_STAGE]) {
   if (!clipped(nx, fighter.z)) fighter.x = nx;
   if (!clipped(fighter.x, nz)) fighter.z = nz;
   if (running) fighter.stamina = Math.max(0, fighter.stamina - dt * 19);
-  else if (!fighter.slide) fighter.stamina = Math.min(100, fighter.stamina + dt * 16);
+  if (wantsSprint && fighter.stamina === 0) fighter.sprintExhausted = true;
+  if (!wantsSprint && !fighter.slide) {
+    fighter.stamina = Math.min(100, fighter.stamina + dt * 16);
+    if (fighter.stamina >= 25) fighter.sprintExhausted = false;
+  }
   if (jump && !fighter.jumpHeld && !fighter.y && !crouch && !inWater) fighter.vy = 5.5;
   fighter.jumpHeld = jump;
   fighter.vy = fighter.y || fighter.vy > 0 ? fighter.vy - dt * 14 : 0;
@@ -185,7 +191,7 @@ function deploy(fighter, [x, z]) {
   const yaw = Math.atan2(-x, z);
   Object.assign(fighter, {
     x, z, y: 0, vy: 0, yaw, pitch: 0, hp: MAX_HEALTH, stamina: 100, crouch: false, aim: false,
-    jumpHeld: false, slide: 0, slot: 0, inventory: Array(INVENTORY_SIZE).fill(null), ammoReserve: {}, armor: null,
+    jumpHeld: false, slide: 0, sprintExhausted: false, slot: 0, inventory: Array(INVENTORY_SIZE).fill(null), ammoReserve: {}, armor: null,
     firedAt: -Infinity, threwAt: -Infinity, reloadAt: 0, healAt: 0, healing: null, input: cleanInput({ yaw }),
     alive: true, respawnAt: 0, botDecision: 0, botTarget: null
   });
@@ -664,10 +670,10 @@ export function fieldSnapshot(field, includeLoot = true, after = 0) {
   return {
     time: round(field.time), ended: field.ended, winner: field.winner, stage: field.stage.id, mode: field.mode,
     ...(field.ended ? { standings: field.standings } : {}),
-    fighters: field.fighters.map(({ id, name, bot, x, z, y, vy, yaw, pitch, hp, stamina, crouch, aim, jumpHeld, slide, slot, inventory,
+    fighters: field.fighters.map(({ id, name, bot, x, z, y, vy, yaw, pitch, hp, stamina, crouch, aim, jumpHeld, slide, sprintExhausted, slot, inventory,
       ammoReserve, armor, reloadAt, healing, healAt, alive, kills, respawnAt, left }) => ({
       id, name, bot, x: round(x), z: round(z), y: round(y), vy: round(vy), yaw: round(yaw), pitch: round(pitch),
-      hp: round(hp), stamina: round(stamina), crouch, aim, jumpHeld, slide: round(slide), slot,
+      hp: round(hp), stamina: round(stamina), crouch, aim, jumpHeld, slide: round(slide), sprintExhausted, slot,
       inventory: inventory.map(item => item && { ...item }), ammoReserve: { ...ammoReserve }, armor,
       reloadAt, healing: healing?.type, healAt, alive, kills, respawnAt, left
     })),

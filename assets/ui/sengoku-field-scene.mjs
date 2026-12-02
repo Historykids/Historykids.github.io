@@ -1,6 +1,6 @@
 import * as THREE from "../vendor/three.module.js";
 import { mergeGeometries } from "../vendor/BufferGeometryUtils.js";
-import { ARMOR, WEAPONS } from "./sengoku-field-rules.mjs?v=11";
+import { ARMOR, WEAPONS } from "./sengoku-field-rules.mjs?v=12";
 import { DEFAULT_STAGE, STAGES, alongPath, groundHeight, riverX } from "./sengoku-field-stages.mjs?v=2";
 
 const lowMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -517,6 +517,7 @@ export function createFieldScene(canvas) {
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.6));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.autoUpdate = false;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.22;
@@ -536,6 +537,15 @@ export function createFieldScene(canvas) {
   const dome = sky(world);
   let stage, region, flow, cameraOwner;
   const eyePoint = new THREE.Vector3();
+  let online = false, nextShadow = 0;
+
+  function setOnline(value) {
+    if (value === online) return;
+    online = value;
+    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, online ? 1.25 : 1.6));
+    renderer.shadowMap.needsUpdate = true;
+    nextShadow = 0;
+  }
 
   function resetCamera() {
     cameraOwner = null;
@@ -572,6 +582,7 @@ export function createFieldScene(canvas) {
       region.add(flag);
     }
     resetCamera();
+    renderer.shadowMap.needsUpdate = true;
   }
   setStage(STAGES[DEFAULT_STAGE]);
 
@@ -691,7 +702,7 @@ export function createFieldScene(canvas) {
   }
 
   let simulation = -3, lastSample;
-  function draw({ snapshot, me, look, zone, dt, elapsed, input, spectating }) {
+  function draw({ snapshot, others, me, look, zone, dt, elapsed, input, spectating }) {
     flow.offset.y = -(elapsed * .09) % 1;
     const fighter = me ?? { x: -51, z: -87, y: 0, yaw: -.55, pitch: -.055, slot: 0, inventory: [{ type: "tanegashima" }] };
     const point = me ? groundHeight(fighter.x, fighter.z, true, stage) : 6.0;
@@ -756,7 +767,7 @@ export function createFieldScene(canvas) {
     } else ring.visible = false;
 
     for (const actor of remote) actor.group.visible = false;
-    for (const [index, other] of (snapshot?.fighters ?? []).entries()) {
+    for (const [index, other] of (others ?? snapshot?.fighters ?? []).entries()) {
       const actor = remote[index] ??= soldier(world, index);
       actor.group.visible = other.id !== me?.id && other.alive;
       if (!actor.group.visible) continue;
@@ -766,7 +777,9 @@ export function createFieldScene(canvas) {
       }
       const delta = Math.hypot(other.x - actor.group.position.x, other.z - actor.group.position.z);
       const t = Math.min(1, dt * (delta > 6 ? 26 : 13));
-      actor.group.position.lerp(V(other.x, groundHeight(other.x, other.z, true, stage) + other.y, other.z), t);
+      const ground = groundHeight(other.x, other.z, true, stage) + other.y;
+      if (others) actor.group.position.set(other.x, ground, other.z);
+      else actor.group.position.lerp(V(other.x, ground, other.z), t);
       actor.group.rotation.set(0, -other.yaw, 0);
       actor.group.scale.y = other.crouch ? .73 : 1;
       if (actor.armor !== other.armor) {
@@ -840,7 +853,11 @@ export function createFieldScene(canvas) {
       line.material.dispose();
       beams.splice(i, 1);
     }
+    if (!online || elapsed >= nextShadow) {
+      nextShadow = elapsed + .09;
+      renderer.shadowMap.needsUpdate = true;
+    }
     renderer.render(world, camera);
   }
-  return { draw, onEvent, setProp, setStage, resetCamera };
+  return { draw, onEvent, setProp, setStage, resetCamera, setOnline };
 }

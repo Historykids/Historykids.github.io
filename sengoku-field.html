@@ -7,11 +7,11 @@
   <meta name="description" content="歴史キッズの戦国バトルロイヤル 3D。城、竹林、川沿いの宿場をめぐる一人称アクション。公開ルームは最大16人。">
   <link rel="canonical" href="https://historykids.github.io/sengoku-field.html">
   <link rel="icon" href="./favicon.ico">
-  <link rel="stylesheet" href="./assets/ui/sengoku-field.css?v=10">
+  <link rel="stylesheet" href="./assets/ui/sengoku-field.css?v=11">
   <script type="importmap">{"imports":{"three":"./assets/vendor/three.module.js"}}</script>
   <script src="./assets/ui/ranking-config.js"></script>
   <link rel="preload" href="./assets/sengoku-field/kirimine-pine.webp" as="image">
-  <script type="module" src="./assets/ui/sengoku-field.mjs?v=14"></script>
+  <script type="module" src="./assets/ui/sengoku-field.mjs?v=15"></script>
   <title>戦国バトルロイヤル 3D｜歴史キッズ・武将PVP</title>
 </head>
 <body>
@@ -81,11 +81,13 @@
           <strong id="fighter-name"></strong>
           <label><span>体力</span><progress id="health" max="200"></progress><b><span id="health-number"></span><small> / 200</small></b></label>
           <label class="vital-stamina"><span>気力</span><progress id="stamina" max="100"></progress><b id="stamina-number"></b></label>
+          <small id="stamina-hint" hidden>ダッシュ入力をゆるめて気力を回復</small>
           <output id="equipped-armor" class="equipped-armor">防具なし</output>
         </div>
         <div class="inventory" aria-label="インベントリ 5枠">
           <div class="inventory-status">
             <output id="ammo"></output><small id="reload-tip"></small>
+            <button type="button" id="aim-toggle" aria-pressed="false" title="Qで構え。視点固定中はTabでカーソルを出せる。" disabled>構え <kbd>Q</kbd></button>
             <button type="button" id="use-med">回復</button>
             <button type="button" id="drop-item">捨てる</button>
           </div>
@@ -145,12 +147,12 @@
       <div class="guide-header"><h2 id="guide-title">操作と武器</h2><button type="button" id="close-guide">閉じる</button></div>
       <dl class="guide-controls">
         <div><dt>移動・視点</dt><dd><kbd>WASD</kbd> とマウス。スマホは左スティックと右側のスワイプ。</dd></div>
-        <div><dt>攻撃・構え</dt><dd>左クリックで攻撃。右クリックで鉄砲の照準を絞り、刀では正面を守る。</dd></div>
+        <div><dt>攻撃・構え</dt><dd>左クリックで攻撃、右クリック長押しで構え。<kbd>Q</kbd> や「構え」ボタンで切り替えもできる。PCの視点固定中は <kbd>Tab</kbd> でカーソルを出せる。</dd></div>
         <div><dt>拾う・装填する</dt><dd><kbd>E</kbd> で拾う。弾は枠を使わず、銃ごとに貯まる。同じ銃を拾うと弾だけ回収。満杯で別の武器を拾うと選んだ枠と交換。<kbd>R</kbd> で装填。スマホは「拾う」「装填」。</dd></div>
         <div><dt>防具一式</dt><dd><kbd>E</kbd> またはスマホの「装備」で、拾った一式を着る。上位ランクを見つけたら「着替え」。体力の下で着ている防具を確認できる。</dd></div>
         <div><dt>ストーム</dt><dd>水色の境界の内側が安全地帯。ミニマップの金色の点線は次の境界。外に出たら警告の矢印をたどって戻ろう。</dd></div>
         <div><dt>インベントリ</dt><dd><kbd>1</kbd>〜<kbd>5</kbd> で枠を選ぶ。<kbd>G</kbd> で選んだ品を捨て、<kbd>H</kbd> で回復薬を使う。</dd></div>
-        <div><dt>身のこなし</dt><dd><kbd>Shift</kbd> で走る、<kbd>Space</kbd> で跳ぶ、<kbd>C</kbd> でしゃがむ。ダッシュ中にしゃがむと滑り込める。</dd></div>
+        <div><dt>身のこなし</dt><dd><kbd>Shift</kbd> でダッシュ、<kbd>Space</kbd> で跳ぶ、<kbd>C</kbd> でしゃがむ。ダッシュ中にしゃがむと滑り込める。気力切れのあとは、走る入力をゆるめて気力が25まで回復すると再開できる。</dd></div>
       </dl>
       <div id="arsenal" class="arsenal"></div>
     </dialog>

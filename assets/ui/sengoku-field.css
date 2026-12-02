@@ -181,6 +181,10 @@ dialog::backdrop{background:#11160fde}
 .inventory-status #ammo{margin-right:auto;font-weight:850;color:var(--gold);font-size:.94rem;text-align:left;white-space:nowrap}
 .inventory-status small{font-size:.67rem;color:var(--cream);overflow:hidden;text-overflow:ellipsis}
 .inventory-status button{pointer-events:auto;min-height:30px;font-size:.72rem;padding:.22rem .5rem}
+#aim-toggle{white-space:nowrap}
+#aim-toggle[aria-pressed="true"]{color:#211b14;background:#f4c983;border-color:#f2d295}
+#aim-toggle kbd{font:inherit;opacity:.75;margin-left:2px}
+#stamina-hint{color:#ffd891;font-size:.68rem;font-weight:750}
 .world-prompt{bottom:max(28%,174px)}
 @media(max-width:620px){
   .battle-footer{inset-inline:8px;display:grid;grid-template-columns:minmax(0,1fr);gap:5px}

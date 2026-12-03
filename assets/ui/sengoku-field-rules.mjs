@@ -60,6 +60,7 @@ export function cleanInput(raw = {}) {
     fire: actions.fire === true, trigger: actions.trigger === true, aim: actions.aim === true, sprint: actions.sprint === true,
     jump: actions.jump === true, crouch: actions.crouch === true, reload: actions.reload === true,
     loot: actions.loot === true, use: actions.use === true, drop: actions.drop === true,
+    lootId: Number.isSafeInteger(actions.lootId) && actions.lootId >= 0 ? actions.lootId : null,
     slot: Number.isInteger(actions.slot) && actions.slot >= 0 && actions.slot < INVENTORY_SIZE ? actions.slot : null
   };
 }
@@ -222,17 +223,31 @@ export function createField(players, random = Math.random, {
   return field;
 }
 
-function lootAvailable(field, fighter, item) {
-  return !item.used && !(item.blockedFor === fighter.id && item.blockedUntil > field.time);
+function lootAvailable(field, fighter, item, exchange = false) {
+  return !item.used && !(item.blockedFor === fighter.id && (item.blockedUntil === null ? !exchange : item.blockedUntil > field.time));
 }
 
-export function nearestLoot(field, fighter) {
-  let available = null, near = lootReach;
+function lootAction(fighter, item) {
+  if (ARMOR[item.type]) return canTake(fighter, item) ? (fighter.armor ? "exchange" : "pickup") : null;
+  if (item.ammo === 0 && duplicateGun(fighter, item)) return null;
+  return canTake(fighter, item) ? "pickup" : "exchange";
+}
+
+export function nearestLoot(field, fighter, action, id = null) {
+  const stage = typeof field.stage === "string" ? STAGES[field.stage] : field.stage;
+  let available = null, near = lootReach ** 2, origin;
   for (const item of field.loot) {
-    if (!lootAvailable(field, fighter, item)) continue;
-    if (ARMOR[item.type] && !canTake(fighter, item)) continue;
-    const gap = distance(item, fighter);
-    if (gap < near) { available = item; near = gap; }
+    if (id !== null && item.id !== id) continue;
+    const gap = (item.x - fighter.x) ** 2 + (item.z - fighter.z) ** 2;
+    if (gap >= near) continue;
+    const kind = lootAction(fighter, item);
+    if (!kind || (action && action !== kind) || !lootAvailable(field, fighter, item, kind === "exchange")) continue;
+    origin ??= { x: fighter.x, y: eye(fighter, stage), z: fighter.z };
+    const target = { x: item.x, y: groundHeight(item.x, item.z, true, stage) + .45, z: item.z };
+    if (fieldViewClear(stage, origin, target)) {
+      available = item;
+      near = gap;
+    }
   }
   return available;
 }
@@ -254,15 +269,15 @@ function bagItem(item) {
     : WEAPONS[item.type].kind ? { type: item.type } : { type: item.type, ammo: item.ammo };
 }
 
-function drop(field, fighter, item, x = fighter.x, z = fighter.z) {
-  field.loot.push({ ...item, id: field.nextLoot++, x, z, blockedFor: fighter.id, blockedUntil: field.time + .5 });
+function drop(field, fighter, item, { x, z } = fighter, untilExit = false) {
+  field.loot.push({ ...item, id: field.nextLoot++, x, z, blockedFor: fighter.id, blockedUntil: untilExit ? null : field.time + .5 });
 }
 
 function take(field, fighter, item) {
   if (ARMOR[item.type]) {
     if (!canTake(fighter, item)) return;
     const previous = fighter.armor;
-    if (previous) drop(field, fighter, { type: previous }, item.x, item.z);
+    if (previous) drop(field, fighter, { type: previous }, item);
     fighter.armor = item.type;
     item.used = true;
     event(field, { type: "equip", from: fighter.id, item: item.type, previous });
@@ -280,7 +295,7 @@ function take(field, fighter, item) {
     const old = fighter.inventory[fighter.slot];
     fighter.inventory[fighter.slot] = bagItem(item);
     item.used = true;
-    drop(field, fighter, old, item.x, item.z);
+    drop(field, fighter, old, item, true);
     fighter.reloadAt = 0;
     fighter.healing = null;
     event(field, { type: "swap", from: fighter.id, item: item.type });
@@ -406,7 +421,7 @@ function dropDefeatedGear(field, fighter) {
       spot = candidate;
       break;
     }
-    drop(field, fighter, item, spot.x, spot.z);
+    drop(field, fighter, item, spot);
   }
   fighter.inventory.fill(null);
   fighter.ammoReserve = {};
@@ -678,14 +693,16 @@ export function advanceField(field, dt = STEP) {
       fighter.healing = null;
     }
     if (input.drop && fighter.inventory[fighter.slot]) {
-      drop(field, fighter, fighter.inventory[fighter.slot]);
+      drop(field, fighter, fighter.inventory[fighter.slot], fighter, true);
       fighter.inventory[fighter.slot] = null;
       fighter.reloadAt = 0;
       fighter.healing = null;
-    } else if (input.pickup || input.loot) {
-      const item = input.pickup
-        ? distance(input.pickup, fighter) < lootReach && input.pickup
-        : nearestLoot(field, fighter);
+    } else if (fighter.bot) {
+      if (input.pickup && distance(input.pickup, fighter) < lootReach) take(field, fighter, input.pickup);
+    } else {
+      const requested = input.loot && nearestLoot(field, fighter, input.lootId === null ? undefined : "exchange", input.lootId);
+      const exchange = requested && lootAction(fighter, requested) === "exchange";
+      const item = exchange ? requested : nearestLoot(field, fighter, "pickup");
       if (item) take(field, fighter, item);
     }
     const attacking = input.fire || input.trigger;
@@ -716,6 +733,14 @@ export function advanceField(field, dt = STEP) {
   }
   explodeGrenades(field);
   if (field.loot.some(item => item.used)) field.loot = field.loot.filter(item => !item.used);
+  for (const item of field.loot) {
+    if (item.blockedUntil !== null) continue;
+    const owner = field.fighters.find(fighter => fighter.id === item.blockedFor);
+    if (!owner?.alive || distance(owner, item) >= lootReach) {
+      delete item.blockedFor;
+      delete item.blockedUntil;
+    }
+  }
   const living = field.fighters.filter(fighter => fighter.alive);
   if (mode === "survival" && (living.length <= 1 || field.time >= 218)) {
     field.ended = true;

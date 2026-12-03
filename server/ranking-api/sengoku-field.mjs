@@ -228,6 +228,7 @@ export class SengokuField {
         peer.inputSeq = message.seq;
       }
       const input = cleanInput(message.actions), previous = peer.fighter.input;
+      if (!input.loot && previous.loot) input.lootId = previous.lootId;
       for (const key of PULSES) input[key] ||= previous[key];
       input.slot ??= previous.slot;
       peer.fighter.input = input;
@@ -287,12 +288,13 @@ export class SengokuField {
         for (const peer of match.peers) {
           const input = peer.fighter.input;
           for (const key of PULSES) input[key] = false;
+          input.lootId = null;
           input.slot = null;
         }
       }
       const hit = match.field.events.some(entry => entry.n > match.eventSerial && entry.type === "hit");
       if (++match.phase % 2 && !match.field.ended && !hit) continue;
-      const loot = match.field.loot.map(item => item.id + ":" + (item.count ?? 0)).join(",");
+      const loot = match.field.loot.map(item => item.id + ":" + (item.count ?? 0) + ":" + (item.blockedFor ?? "")).join(",");
       const state = JSON.stringify(fieldSnapshot(match.field, loot !== match.loot, match.eventSerial));
       match.loot = loot;
       match.eventSerial = match.field.serial;

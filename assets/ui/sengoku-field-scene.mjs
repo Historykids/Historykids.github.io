@@ -1,6 +1,6 @@
 import * as THREE from "../vendor/three.module.js";
 import { mergeGeometries } from "../vendor/BufferGeometryUtils.js";
-import { ARMOR, WEAPONS, fieldViewClear } from "./sengoku-field-rules.mjs?v=14";
+import { ARMOR, WEAPONS, fieldViewClear } from "./sengoku-field-rules.mjs?v=15";
 import { DEFAULT_STAGE, STAGES, alongPath, groundHeight, riverX } from "./sengoku-field-stages.mjs?v=3";
 
 const lowMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;

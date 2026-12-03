@@ -3,8 +3,8 @@ import { playerName } from "./arcade-chat-rules.mjs?v=3";
 import { raceName, readRaceStorage, saveRaceStorage } from "./touge-racing-profile.mjs?v=6";
 import {
   ARMOR, FIELD_PROTOCOL, INVENTORY_SIZE, MAX_FIGHTERS, MAX_HEALTH, MAX_PRACTICE_BOTS, ROOM_LIMIT, MODES, STEP, SUPPLIES, WEAPONS,
-  activeWeapon, advanceField, canTake, cleanInput, createField, fieldSnapshot, interpolateView, moveFighter, nearestLoot, reserveAmmo, safeZone
-} from "./sengoku-field-rules.mjs?v=14";
+  activeWeapon, advanceField, cleanInput, createField, fieldSnapshot, interpolateView, moveFighter, nearestLoot, reserveAmmo, safeZone
+} from "./sengoku-field-rules.mjs?v=15";
 import { DEFAULT_STAGE, STAGES, riverX } from "./sengoku-field-stages.mjs?v=3";
 
 const el = id => document.getElementById(id);
@@ -14,7 +14,7 @@ const hitDamage = el("hit-damage");
 const touchDevice = matchMedia("(pointer: coarse)").matches;
 const map = el("minimap").getContext("2d");
 const keys = new Set();
-const oneShot = { jump: false, loot: false, reload: false, trigger: false, use: false, drop: false, slot: null };
+const oneShot = { jump: false, lootId: null, reload: false, trigger: false, use: false, drop: false, slot: null };
 const look = { yaw: 0, pitch: 0 };
 const stick = { x: 0, z: 0 };
 const correction = { x: 0, z: 0, y: 0 };
@@ -29,6 +29,7 @@ let connected = false, heldFire = false, heldAim = false, aimToggle = false, tou
 let lockedAt = 0;
 let hitUntil = 0, damageUntil = 0, nextFootstep = 0, audible = true, audio, noise;
 let notices = [], lootMark = "", lastHud = -1, onlineDeadline = 0;
+let exchangeTarget = null;
 let spectatorId, viewOwner, viewTime, history = [], bannerUntil = 0;
 let fieldRatingToken;
 let ratingRequest = 0;
@@ -370,6 +371,7 @@ function enterBattle(id, state) {
   myId = id;
   serial = 0;
   lootMark = "";
+  exchangeTarget = null;
   notices = [];
   spectatorId = viewOwner = viewTime = null;
   survivalPlaces.clear();
@@ -582,13 +584,13 @@ function controls() {
     z: Math.max(-1, Math.min(1, kb("KeyW", "KeyS") + kb("ArrowUp", "ArrowDown") + stick.z)),
     fire: heldFire || keys.has("KeyF"), aim: (heldAim || aimToggle) && !!activeWeapon(me), crouch: keys.has("KeyC") || touchCrouch,
     sprint: keys.has("ShiftLeft") || keys.has("ShiftRight") || stick.z > .87,
-    ...oneShot
+    loot: oneShot.lootId !== null, ...oneShot
   };
 }
 
 function clearActions() {
-  oneShot.jump = oneShot.loot = oneShot.reload = oneShot.trigger = oneShot.use = oneShot.drop = false;
-  oneShot.slot = null;
+  oneShot.jump = oneShot.reload = oneShot.trigger = oneShot.use = oneShot.drop = false;
+  oneShot.lootId = oneShot.slot = null;
 }
 
 function updateLook(dx, dy) {
@@ -599,11 +601,11 @@ function updateLook(dx, dy) {
 }
 
 const actionKeys = {
-  Space: "jump", KeyE: "loot", KeyR: "reload", KeyG: "drop", KeyH: "use"
+  Space: "jump", KeyR: "reload", KeyG: "drop", KeyH: "use"
 };
 const slotKeys = Array.from({ length: INVENTORY_SIZE }, (_, i) => "Digit" + (i + 1));
 const gameKeys = new Set([...Object.keys(actionKeys), "KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown",
-  "ArrowLeft", "ArrowRight", "ShiftLeft", "ShiftRight", "KeyC", "KeyF", "KeyQ", ...slotKeys]);
+  "ArrowLeft", "ArrowRight", "ShiftLeft", "ShiftRight", "KeyC", "KeyE", "KeyF", "KeyQ", ...slotKeys]);
 document.addEventListener("keydown", event => {
   if (event.code === "Tab" && document.pointerLockElement === canvas && !overlayType && own()?.alive) {
     event.preventDefault();
@@ -616,6 +618,7 @@ document.addEventListener("keydown", event => {
   keys.add(event.code);
   if (event.repeat) return;
   if (event.code === "KeyQ") toggleAim();
+  if (event.code === "KeyE") oneShot.lootId = exchangeTarget;
   if (event.code === "KeyF") oneShot.trigger = true;
   if (actionKeys[event.code]) oneShot[actionKeys[event.code]] = true;
   if (slotKeys.includes(event.code)) oneShot.slot = slotKeys.indexOf(event.code);
@@ -713,7 +716,8 @@ dragArea(el("touch-fire"), () => {
   heldFire = true;
 }, () => { heldFire = false; });
 el("touch-fire").addEventListener("click", enableAudio);
-for (const action of ["jump", "reload", "loot"]) el("touch-" + action).onclick = () => { oneShot[action] = true; };
+for (const action of ["jump", "reload"]) el("touch-" + action).onclick = () => { oneShot[action] = true; };
+el("touch-loot").onclick = () => { oneShot.lootId = exchangeTarget; };
 function showAim(active) {
   for (const id of ["aim-toggle", "touch-aim"]) el(id).setAttribute("aria-pressed", String(active));
 }
@@ -918,25 +922,24 @@ function display(me, fighter, zone, input, stage) {
   const loading = fighter.reloadAt > snapshot.time;
   el("ammo").textContent = weapon?.kind === 0 ? (loading ? "装填中…" : held.ammo + " / " + weapon.capacity + "　予備 " + reserve)
     : held ? (WEAPONS[held.type] ?? SUPPLIES[held.type]).name : "手ぶら";
-  el("reload-tip").textContent = !spectating && !me.inventory.some(item => WEAPONS[item?.type]) ? "武器を拾おう"
-    : weapon?.kind === 0 && !loading && held.ammo < weapon.capacity ? (reserve ? "R で装填" : "弾を拾おう") : "";
+  el("reload-tip").textContent = !spectating && !me.inventory.some(item => WEAPONS[item?.type]) ? "武器に近づくと自動で拾う"
+    : weapon?.kind === 0 && !loading && held.ammo < weapon.capacity ? (reserve ? "R で装填" : "弾に近づいて補給") : "";
   el("touch-reload").disabled = weapon?.kind !== 0 || loading || held.ammo >= weapon.capacity || !reserve;
   el("use-med").disabled = !me.alive || me.hp >= MAX_HEALTH || Boolean(me.healing) || !me.inventory.some(item => SUPPLIES[item?.type]?.heal);
   el("drop-item").disabled = !me.alive || !me.inventory[me.slot];
-  const loot = me.alive ? nearestLoot(snapshot, fighter) : null;
+  const loot = me.alive && !overlayType && snapshot.time >= 0 ? nearestLoot(snapshot, fighter, "exchange") : null;
+  exchangeTarget = loot?.id ?? null;
   const healMessage = me.healing && SUPPLIES[me.healing].name + "で回復中　" + Math.max(0, me.healAt - snapshot.time).toFixed(1) + " 秒";
   el("world-prompt").hidden = (!loot && !healMessage) || !!overlayType;
-  const itemName = item => item.type === "ammo" && item.gun ? WEAPONS[item.gun].name + "の弾"
-    : (WEAPONS[item.type] ?? SUPPLIES[item.type]).name;
-  const ammoOnly = WEAPONS[loot?.type]?.kind === 0 && me.inventory.some(item => item?.type === loot.type);
+  const itemName = item => (WEAPONS[item.type] ?? SUPPLIES[item.type]).name;
   const foundArmor = ARMOR[loot?.type];
-  const swapping = loot && !canTake(me, loot);
-  const action = foundArmor ? (me.armor ? "着替え" : "装備") : swapping ? "交換" : "拾う";
+  const action = foundArmor ? "着替え" : "交換";
   const description = foundArmor ? foundArmor.name + " ／ ランク" + foundArmor.rank + " · " + foundArmor.reduction + "％軽減"
-    : loot ? itemName(loot) + (ammoOnly ? "（弾を回収）" : loot.count ? " ×" + loot.count : "") : "";
-  const replaced = swapping ? itemName(me.inventory[me.slot]) + " →　" : "";
-  el("world-prompt").textContent = healMessage || (loot ? (touchDevice ? "" : "E　") + action + "　" + replaced + description : "");
+    : loot ? itemName(loot) + (loot.count ? " ×" + loot.count : "") : "";
+  const replaced = loot && !foundArmor ? itemName(me.inventory[me.slot]) + " →　" : "";
+  el("world-prompt").textContent = loot ? (touchDevice ? "" : "E　") + action + "　" + replaced + description : healMessage || "";
   el("touch-loot").textContent = action;
+  el("touch-loot").disabled = !loot;
   el("touch").hidden = !touchDevice || !!overlayType || !me.alive;
   mapDraw(zone, fighter, stage);
   notices = notices.filter(line => line.expires > elapsed);
@@ -1062,7 +1065,7 @@ function frame(now) {
 
 buildArsenal();
 try {
-  const module = await import("./sengoku-field-scene.mjs?v=16");
+  const module = await import("./sengoku-field-scene.mjs?v=17");
   scene = module.createFieldScene(canvas, el("player-tags"));
   scene.draw({ elapsed: 0, dt: 0, input: empty });
   showMessage();

@@ -2,10 +2,10 @@ import { arcadeSocket } from "./arcade-chat.mjs?v=4";
 import { playerName } from "./arcade-chat-rules.mjs?v=3";
 import { raceName, readRaceStorage, saveRaceStorage } from "./touge-racing-profile.mjs?v=6";
 import {
-  ARMOR, FIELD_PROTOCOL, INVENTORY_SIZE, MAX_FIGHTERS, MAX_HEALTH, ROOM_LIMIT, MODES, STEP, SUPPLIES, WEAPONS,
+  ARMOR, FIELD_PROTOCOL, INVENTORY_SIZE, MAX_FIGHTERS, MAX_HEALTH, MAX_PRACTICE_BOTS, ROOM_LIMIT, MODES, STEP, SUPPLIES, WEAPONS,
   activeWeapon, advanceField, canTake, cleanInput, createField, fieldSnapshot, interpolateView, moveFighter, nearestLoot, reserveAmmo, safeZone
-} from "./sengoku-field-rules.mjs?v=13";
-import { DEFAULT_STAGE, STAGES, riverX } from "./sengoku-field-stages.mjs?v=2";
+} from "./sengoku-field-rules.mjs?v=14";
+import { DEFAULT_STAGE, STAGES, riverX } from "./sengoku-field-stages.mjs?v=3";
 
 const el = id => document.getElementById(id);
 const canvas = el("battlefield");
@@ -390,7 +390,7 @@ function enterBattle(id, state) {
   setQueue("");
   showMessage();
   scene.setStage(STAGES[state.stage]);
-  scene.setOnline(!local);
+  scene.setMatchDisplay(!local, state.fighters.length);
   receive(state, true);
 }
 
@@ -403,7 +403,7 @@ function lock() {
 
 function practice() {
   disconnect();
-  local = createField([{ id: "self", name: alias(), bot: false }]);
+  local = createField([{ id: "self", name: alias(), bot: false }], Math.random, { botCount: Number(el("practice-count").value) });
   enterBattle("self", fieldSnapshot(local));
   lock();
 }
@@ -748,7 +748,18 @@ el("continue").onclick = () => {
   } else lock();
 };
 el("leave").onclick = () => returnToLobby();
-el("practice").onclick = practice;
+const practiceCount = el("practice-count");
+for (let n = 1; n <= MAX_PRACTICE_BOTS; n++) practiceCount.add(new Option(n + "人", String(n)));
+practiceCount.value = String(MAX_FIGHTERS - 1);
+practiceCount.onchange = () => { el("practice-total").textContent = "自分を含めて合計 " + (Number(practiceCount.value) + 1) + " 人"; };
+practiceCount.onchange();
+el("practice").onclick = () => el("practice-settings").showModal();
+el("close-practice").onclick = () => el("practice-settings").close();
+el("practice-form").onsubmit = event => {
+  event.preventDefault();
+  el("practice-settings").close();
+  practice();
+};
 el("queue").onclick = () => join();
 el("cancel-queue").onclick = () => returnToLobby();
 el("show-field-ratings").onclick = openRatingBoard;
@@ -1051,8 +1062,8 @@ function frame(now) {
 
 buildArsenal();
 try {
-  const module = await import("./sengoku-field-scene.mjs?v=15");
-  scene = module.createFieldScene(canvas);
+  const module = await import("./sengoku-field-scene.mjs?v=16");
+  scene = module.createFieldScene(canvas, el("player-tags"));
   scene.draw({ elapsed: 0, dt: 0, input: empty });
   showMessage();
   setQueue("");

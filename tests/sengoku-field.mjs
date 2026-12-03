@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import {
-  ARMOR, FIELD_PROTOCOL, MAX_FIGHTERS, MAX_HEALTH, ROOM_LIMIT, INVENTORY_SIZE, STEP, WEAPONS, createField, cleanInput,
-  advanceField, canTake, fieldSnapshot, interpolateView, leaveField, moveFighter, nearestLoot, reserveAmmo, safeZone
+  ARMOR, FIELD_PROTOCOL, MAX_FIGHTERS, MAX_HEALTH, MAX_PRACTICE_BOTS, ROOM_LIMIT, INVENTORY_SIZE, STEP, WEAPONS, createField, cleanInput,
+  advanceField, canTake, fieldSnapshot, fieldViewClear, interpolateView, leaveField, moveFighter, nearestLoot, reserveAmmo, safeZone
 } from "../assets/ui/sengoku-field-rules.mjs";
 import { STAGES, riverX } from "../assets/ui/sengoku-field-stages.mjs";
 import { FIELD_WAIT, SengokuField, fieldRequest } from "../server/ranking-api/sengoku-field.mjs";
@@ -73,6 +73,7 @@ for (const stage of Object.keys(STAGES)) {
   assert.equal(new Set(fullRoom.fighters.map(position)).size, ROOM_LIMIT);
   assert(fullRoom.fighters.every(fighter => emptyBag(fighter) && nearGun(fighter, fullRoom.loot)));
   assert(fullRoom.fighters.every(fighter => fighter.armor === null));
+  assert(!fullRoom.fighters.some(fighter => position(fighter) === STAGES[stage].extraSpawn.join(",")));
   assert.deepEqual([...new Set(fullRoom.loot.filter(item => ARMOR[item.type]).map(item => item.type))].sort(), Object.keys(ARMOR));
   assert(fullRoom.loot.every(item => item.type !== "marksman" && item.gun !== "marksman"));
   assert.deepEqual(STAGES[stage].spawns.map(point => point.join(",")), originalSpawns);
@@ -84,7 +85,22 @@ for (const stage of Object.keys(STAGES)) {
   assert(Math.abs(scout.x - hut.x) < .1 && scout.z < hut.z + 1 && scout.z > hut.z - hut.depth / 2,
     "the shelter entrance is open and the back wall stops movement");
   assert(shelters.every(prop => Math.abs(prop.x - riverX(prop.z, STAGES[stage])) > 15));
+  const practice = createField([human(0)], fixed, { stage, botCount: MAX_PRACTICE_BOTS });
+  assert.equal(practice.fighters.filter(fighter => fighter.bot).length, 16);
+  assert.equal(new Set(practice.fighters.map(position)).size, 17);
+  assert.equal(new Set(practice.fighters.map(fighter => fighter.name)).size, 17);
+  assert(practice.fighters.every(fighter => emptyBag(fighter) && nearGun(fighter, practice.loot)));
+  const startZone = safeZone(0, STAGES[stage]);
+  const [x, z] = STAGES[stage].extraSpawn;
+  assert(Math.hypot(x - startZone.x, z - startZone.z) < startZone.radius);
 }
+assert.equal(createField([human(0)], fixed, { botCount: 1 }).fighters.length, 2);
+assert.equal(createField([human(0)], fixed, { botCount: 99 }).fighters.length, 17);
+
+const viewOrigin = { x: -23, y: 1, z: 15 }, viewTarget = { x: -23, y: 1, z: 1 };
+const viewWall = { x: -23, z: 8, width: 4, depth: 1, y: -1, top: 2.5 };
+assert(fieldViewClear({ ...STAGES.castle, cover: [] }, viewOrigin, viewTarget));
+assert(!fieldViewClear({ ...STAGES.castle, cover: [viewWall] }, viewOrigin, viewTarget));
 field.time = 1;
 Object.assign(shooter, { x: -23, z: 16 });
 Object.assign(enemy, { x: -23, z: 4 });
@@ -614,4 +630,4 @@ const status = await fieldRequest(new Request("https://worker.example/play/field
   headers: { Origin: "https://historykids.github.io" }
 }), { SENGOKU_FIELD: {} }, (body, status = 200) => Response.json(body, { status }));
 assert.deepEqual(await status.json(), { protocol: FIELD_PROTOCOL, available: true, capacity: 4, roomCapacity: ROOM_LIMIT });
-console.log("Sengoku Field passed: CPU aim and tactics, ranked armor, weapon pickups, damage, match standings, and 16-player rooms.");
+console.log("Sengoku Field passed: 16-CPU practice, cover visibility, combat, match standings, and 16-player rooms.");

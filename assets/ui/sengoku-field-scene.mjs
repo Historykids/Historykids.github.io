@@ -1,7 +1,7 @@
 import * as THREE from "../vendor/three.module.js";
 import { mergeGeometries } from "../vendor/BufferGeometryUtils.js";
-import { ARMOR, WEAPONS } from "./sengoku-field-rules.mjs?v=13";
-import { DEFAULT_STAGE, STAGES, alongPath, groundHeight, riverX } from "./sengoku-field-stages.mjs?v=2";
+import { ARMOR, WEAPONS, fieldViewClear } from "./sengoku-field-rules.mjs?v=14";
+import { DEFAULT_STAGE, STAGES, alongPath, groundHeight, riverX } from "./sengoku-field-stages.mjs?v=3";
 
 const lowMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const palettes = [0xd8915a, 0x599884, 0xa56e8e, 0x719eae];
@@ -512,7 +512,7 @@ function bannerMesh() {
   return std(0xffffff, .9, { map: tex, side: THREE.DoubleSide });
 }
 
-export function createFieldScene(canvas) {
+export function createFieldScene(canvas, tags) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.6));
   renderer.shadowMap.enabled = true;
@@ -536,19 +536,24 @@ export function createFieldScene(canvas) {
 
   const dome = sky(world);
   let stage, region, flow, cameraOwner;
-  const eyePoint = new THREE.Vector3();
-  let online = false, nextShadow = 0;
+  const eyePoint = new THREE.Vector3(), head = new THREE.Vector3(), projected = new THREE.Vector3();
+  let online = false, lighterRendering = false, nextShadow = 0;
+  let viewWidth = 0, viewHeight = 0;
 
-  function setOnline(value) {
-    if (value === online) return;
-    online = value;
-    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, online ? 1.25 : 1.6));
+  function setMatchDisplay(isOnline, fighterCount) {
+    online = isOnline;
+    tags.hidden = true;
+    const lighter = online || fighterCount > 8;
+    if (lighter === lighterRendering) return;
+    lighterRendering = lighter;
+    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, lighter ? 1.25 : 1.6));
     renderer.shadowMap.needsUpdate = true;
     nextShadow = 0;
   }
 
   function resetCamera() {
     cameraOwner = null;
+    tags.hidden = true;
   }
 
   function setStage(next) {
@@ -625,12 +630,32 @@ export function createFieldScene(canvas) {
   function resize() {
     const { clientWidth: w, clientHeight: h } = canvas;
     if (!w || !h) return;
+    viewWidth = w;
+    viewHeight = h;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
   }
   new ResizeObserver(resize).observe(canvas);
   resize();
+
+  function drawNameplate(actor, fighter) {
+    head.copy(actor.group.position);
+    head.y += 1.92 * actor.group.scale.y;
+    projected.copy(head).project(camera);
+    const visible = !fighter.bot && Boolean(fighter.name) && head.distanceToSquared(camera.position) <= 80 ** 2
+      && Math.abs(projected.x) < 1 && Math.abs(projected.y) < 1 && Math.abs(projected.z) < 1
+      && fieldViewClear(stage, camera.position, head);
+    if (!visible) {
+      if (actor.nameplate) actor.nameplate.hidden = true;
+      return;
+    }
+    const plate = actor.nameplate ??= tags.appendChild(document.createElement("span"));
+    if (plate.textContent !== fighter.name) plate.textContent = fighter.name;
+    const x = (projected.x + 1) * viewWidth / 2, y = (1 - projected.y) * viewHeight / 2;
+    plate.style.transform = `translate3d(${Math.round(x)}px,${Math.round(y)}px,0) translate(-50%, calc(-100% - 5px))`;
+    plate.hidden = false;
+  }
 
   function setProp(items) {
     const ids = new Set(items.map(item => item.id));
@@ -766,6 +791,9 @@ export function createFieldScene(canvas) {
       ring.material.uniforms.clock.value = lowMotion ? 0 : elapsed * 2;
     } else ring.visible = false;
 
+    const showNames = online && Boolean(snapshot && !snapshot.ended);
+    if (showNames) camera.updateMatrixWorld();
+    tags.toggleAttribute("hidden", !showNames);
     for (const actor of remote) actor.group.visible = false;
     for (const [index, other] of (others ?? snapshot?.fighters ?? []).entries()) {
       const actor = remote[index] ??= soldier(world, index);
@@ -782,6 +810,7 @@ export function createFieldScene(canvas) {
       else actor.group.position.lerp(V(other.x, ground, other.z), t);
       actor.group.rotation.set(0, -other.yaw, 0);
       actor.group.scale.y = other.crouch ? .73 : 1;
+      if (showNames) drawNameplate(actor, other);
       if (actor.armor !== other.armor) {
         actor.armor = other.armor;
         const armor = ARMOR[other.armor];
@@ -797,6 +826,9 @@ export function createFieldScene(canvas) {
         actor.type = otherType;
       }
       actor.hands.rotation.x = other.aim ? other.pitch : WEAPONS[otherType]?.kind ? .30 : -.18;
+    }
+    if (showNames) {
+      for (const actor of remote) if (!actor.group.visible && actor.nameplate) actor.nameplate.hidden = true;
     }
     for (const entry of cache.values()) {
       entry.signal.position.y = 1.04 + Math.sin(elapsed * 2.4 + entry.group.position.x) * .17;
@@ -853,11 +885,11 @@ export function createFieldScene(canvas) {
       line.material.dispose();
       beams.splice(i, 1);
     }
-    if (!online || elapsed >= nextShadow) {
+    if (!lighterRendering || elapsed >= nextShadow) {
       nextShadow = elapsed + .09;
       renderer.shadowMap.needsUpdate = true;
     }
     renderer.render(world, camera);
   }
-  return { draw, onEvent, setProp, setStage, resetCamera, setOnline };
+  return { draw, onEvent, setProp, setStage, resetCamera, setMatchDisplay };
 }

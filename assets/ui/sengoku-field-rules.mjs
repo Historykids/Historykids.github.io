@@ -1,9 +1,10 @@
-import { STAGES, DEFAULT_STAGE, groundHeight, riverX } from "./sengoku-field-stages.mjs?v=2";
+import { STAGES, DEFAULT_STAGE, groundHeight, riverX } from "./sengoku-field-stages.mjs?v=3";
 
 export const FIELD_PROTOCOL = "sengoku-field-v7";
 export const MAX_FIGHTERS = 4;
 export const STEP = .05;
 export const ROOM_LIMIT = 16;
+export const MAX_PRACTICE_BOTS = 16;
 export const INVENTORY_SIZE = 5;
 export const MAX_HEALTH = 200;
 export const MODES = {
@@ -198,12 +199,18 @@ function deploy(fighter, [x, z]) {
   });
 }
 
-export function createField(players, random = Math.random, { stage: stageId = DEFAULT_STAGE, mode = "survival", fill = true } = {}) {
+export function createField(players, random = Math.random, {
+  stage: stageId = DEFAULT_STAGE, mode = "survival", fill = true, botCount = fill ? MAX_FIGHTERS - players.length : 0
+} = {}) {
   const stage = STAGES[stageId];
   const names = ["赤備え", "山の斥候", "黒母衣", "鉄砲足軽"];
   const fighters = players.map(player => ({ ...player, kills: 0 }));
-  for (let i = 0; fill && fighters.length < MAX_FIGHTERS; i++) fighters.push({ id: "cpu-" + i, name: names[i], bot: true, kills: 0 });
   const spawns = [...stage.spawns];
+  const bots = clamp(Math.trunc(finite(botCount)), 0, Math.min(MAX_PRACTICE_BOTS, spawns.length + 1 - fighters.length));
+  for (let i = 0; i < bots; i++) {
+    fighters.push({ id: "cpu-" + i, name: names[i] ?? "足軽 " + (i + 1), bot: true, kills: 0 });
+  }
+  if (fighters.length > spawns.length) spawns.push(stage.extraSpawn);
   for (const [i, fighter] of fighters.entries()) {
     const selected = i + Math.floor(random() * (spawns.length - i));
     [spawns[i], spawns[selected]] = [spawns[selected], spawns[i]];
@@ -366,6 +373,12 @@ function castCover(stage, origin, direction, range) {
     if (origin.y + direction.y * step < groundHeight(origin.x + direction.x * step, origin.z + direction.z * step, true, stage)) return step;
   }
   return end;
+}
+
+export function fieldViewClear(stage, origin, point) {
+  const x = point.x - origin.x, y = point.y - origin.y, z = point.z - origin.z;
+  const length = Math.hypot(x, y, z);
+  return length < .001 || castCover(stage, origin, { x: x / length, y: y / length, z: z / length }, length) >= length - .05;
 }
 
 function dropDefeatedGear(field, fighter) {
@@ -585,11 +598,9 @@ function botInput(field, bot, zone, dt) {
   const sword = WEAPONS[bot.inventory[blade]?.type];
   const armed = Boolean(gun || sword);
   const origin = { x: bot.x, y: eye(bot, stage), z: bot.z };
-  const dy = eye(target, stage) - .47 - origin.y;
-  const aimDistance = Math.hypot(gap, dy);
-  const visible = gap < 82 && aimDistance > .001 && castCover(stage, origin, {
-    x: (target.x - bot.x) / aimDistance, y: dy / aimDistance, z: (target.z - bot.z) / aimDistance
-  }, aimDistance) >= aimDistance - .05;
+  const targetPoint = { x: target.x, y: eye(target, stage) - .47, z: target.z };
+  const dy = targetPoint.y - origin.y;
+  const visible = gap < 82 && fieldViewClear(stage, origin, targetPoint);
   const hasHeal = bot.inventory.some(item => SUPPLIES[item?.type]?.heal);
   const healing = !outside && Boolean(bot.healing || (hasHeal && bot.hp < MAX_HEALTH * .69 && (!visible || gap > 44)));
   const loot = !outside && !healing && botSupplies(field, bot, zone, guns, gun, sword, hasHeal, visible && gap < 27);

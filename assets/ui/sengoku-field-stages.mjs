@@ -53,6 +53,7 @@ export const STAGES = {
     props: propList(castleProps), landmarks: castleLandmarks, bridges: [-90, -2, 61, 122],
     spawns: [...castleSpawns, [-158,-130], [17,-165], [161,-123], [165,1], [161,112],
       [129,158], [35,164], [-48,150], [-135,144], [-168,67], [-174,-13], [-12,-163]],
+    extraSpawn: [-110,-28],
     hills: [[-142,-22,2.8,4500], [146,27,3,5600], [-67,-144,1.4,1800]],
     groves: [[-153,-24,65,102,87,false], [120,-26,44,69,84,true], [-132,139,82,60,63,false],
       [161,160,76,62,68,false], [68,-174,104,44,76,false]],
@@ -65,6 +66,7 @@ export const STAGES = {
     landmarks: place([["風見山門",0,-53],["飛石の瀬",52,20],["西の庵",-83,78],["笹狭間",-79,-24],["木橋の集落",38,91]]),
     spawns: [[-90,-85],[88,-95],[-113,66],[107,83],[-133,-48],[-119,-104],[-39,-125],[-9,-133],
       [44,-126],[127,-49],[132,28],[83,128],[22,133],[-45,115],[-121,104],[-141,20]],
+    extraSpawn: [82,-58],
     hills: [[-82,-14,4.0,2150], [78,20,3.2,2600], [11,-89,2.0,1400]],
     groves: [[-65,-4,46,64,97,true],[78,-4,60,69,125,true],[-99,-104,63,45,68,false],
       [91,91,59,50,77,true],[-76,98,58,66,89,true],[58,-109,76,48,55,false]],
@@ -112,13 +114,14 @@ function propCover(stage, p) {
 
 function terrain(stage) {
   const trees = [];
+  const spawns = [...stage.spawns, stage.extraSpawn];
   let seed = stage.seed;
   const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
   for (const [cx, cz, rx, rz, count, bamboo] of stage.groves) {
     for (let i = 0; i < count; i++) {
       const x = cx + (random() * 2 - 1) * rx, z = cz + (random() * 2 - 1) * rz;
       const h = (bamboo ? 6.2 : 5.8) + random() * (bamboo ? 6 : 8);
-      if (Math.abs(x - riverX(z, stage)) < 14 || stage.spawns.some(([sx, sz]) => Math.hypot(sx - x, sz - z) < 8)
+      if (Math.abs(x - riverX(z, stage)) < 14 || spawns.some(([sx, sz]) => Math.hypot(sx - x, sz - z) < 8)
           || stage.props.some(p => Math.abs(p.x - x) < p.width / 2 + 6 && Math.abs(p.z - z) < p.depth / 2 + 6)
           || trees.some(tree => Math.hypot(tree.x - x, tree.z - z) < (bamboo ? 1.8 : 4.4))
           || alongPath(x, z, stage) < 3.5) continue;

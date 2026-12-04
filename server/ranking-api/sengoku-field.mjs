@@ -52,7 +52,15 @@ export class SengokuField {
 
   fetch(request) {
     if (request.headers.get("Origin") !== ORIGIN) return new Response(null, { status: 403 });
-    if (request.method === "GET" && new URL(request.url).pathname === "/play/field/ratings") {
+    const path = new URL(request.url).pathname;
+    if (request.method === "GET" && path === "/internal/waiting") {
+      const now = this.clock();
+      const connected = peer => now - peer.seen <= IDLE;
+      const rooms = [...this.rooms.values()].reduce((count, room) =>
+        count + (room.match ? 0 : room.members.filter(connected).length), 0);
+      return Response.json({ rating: this.waiting.filter(connected).length, rooms });
+    }
+    if (request.method === "GET" && path === "/play/field/ratings") {
       const authorization = request.headers.get("Authorization");
       const token = authorization?.match(/^Bearer ([0-9a-f]{32})$/)?.[1];
       if (authorization && !token) return Response.json({ error: "invalid-player" }, { status: 400 });

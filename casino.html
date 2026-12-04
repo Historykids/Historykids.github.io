@@ -32,6 +32,8 @@
   <script defer src="./assets/ui/core.js?v=world-buffs-20261101-r1"></script>
   <script defer src="./assets/ui/wealth-rules.js?v=owner-20261018"></script>
   <script defer src="./assets/ui/ranking-config.js?v=wealth-20261008"></script>
+  <link rel="stylesheet" href="./assets/ui/online-waiting.css">
+  <script defer src="./assets/ui/online-waiting.js"></script>
   <link rel="stylesheet" href="./assets/ui/admin-password.css?v=admin-step-up-20261102-v2"><script defer src="./assets/ui/admin-password.js?v=admin-step-up-20261102-v2"></script><script defer src="./assets/ui/community.js?v=neon-snake-20261103-r1"></script>
   <script defer src="./assets/ui/online-poker.js?v=account-20261021"></script>
   <script defer src="./assets/ui/pachinko.js?v=expansion-20261020"></script>
@@ -57,7 +59,7 @@
       <button id="tab-sicbo" role="tab" aria-selected="false" aria-controls="panel-sicbo" data-game="sicbo" tabindex="-1"><span>05</span><b>大小</b><small>3つのサイコロで勝負</small></button>
       <button id="tab-silver" role="tab" aria-selected="false" aria-controls="panel-roulette" data-casino-variant="silver" tabindex="-1"><span>06 ◈</span><b>銀のルーレット</b><small id="silverRoomStatus">🔒 2回で解放</small></button>
       <button id="tab-gold" role="tab" aria-selected="false" aria-controls="panel-slots" data-casino-variant="gold" tabindex="-1"><span>07 ♛</span><b>金のスロット</b><small id="goldRoomStatus">🔒 5回で解放</small></button>
-      <button id="tab-king" role="tab" aria-selected="false" aria-controls="panel-poker" data-casino-variant="king" tabindex="-1"><span>08 ♔</span><b>王者のポーカー</b><small id="kingRoomStatus">🔒 10回で解放</small></button>
+      <button id="tab-king" role="tab" aria-selected="false" aria-controls="panel-poker" data-casino-variant="king" tabindex="-1"><span>08 ♔</span><b>王者のポーカー</b><small id="kingRoomStatus">🔒 10回で解放</small><output class="online-waiting" data-waiting-game="poker" data-waiting-key="rooms" hidden></output></button>
       <button id="tab-sovereign" role="tab" aria-selected="false" aria-controls="panel-slots" data-casino-variant="sovereign" tabindex="-1"><span>09 ♚</span><b>王者のスロット</b><strong class="casino-tab-perk"><span>通常スロットの配当</span><em>1.2倍</em></strong><small id="sovereignRoomStatus">🔒 15回で解放</small></button>
       <button id="tab-emperor" role="tab" aria-selected="false" aria-controls="panel-pachinko" data-casino-variant="emperor" tabindex="-1"><span>10 ◉</span><b>パチンコ</b><small id="emperorRoomStatus">🔒 20回で解放</small></button>
     </div>

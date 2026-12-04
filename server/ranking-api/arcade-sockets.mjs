@@ -1,4 +1,5 @@
 import { BushoRatings } from "./busho-ratings.mjs";
+import { LobbyPresence, reportWaiting, waitingDirectory } from "./online-waiting.mjs";
 import { ROSTER, validFighter } from "../../assets/ui/busho-pvp-fighters.mjs";
 import { arcadeChatText, CHAT_COOLDOWN, CHAT_LIMIT, playerName } from "../../assets/ui/arcade-chat-rules.mjs";
 import {
@@ -126,7 +127,12 @@ export class ArcadeHomeChat extends SocketGroup {
   }
 
   fetch(request) {
-    const game = new URL(request.url).pathname.split("/").pop();
+    const url = new URL(request.url);
+    if (url.pathname === "/internal/online-waiting") {
+      this.presence ??= new LobbyPresence(this.sql);
+      return this.presence.fetch(request);
+    }
+    const game = url.pathname.split("/").pop();
     return this.upgrade(request, socket => {
       this.attach(socket, { game });
       this.timer ??= setInterval(() => this.sweep(this.clock()), 5000);
@@ -172,7 +178,7 @@ export class ArcadeHomeChat extends SocketGroup {
 }
 
 export class BushoPvp extends SocketGroup {
-  constructor(ctx, { clock = Date.now, autoRun = true } = {}) {
+  constructor(ctx, { clock = Date.now, autoRun = true, ARCADE_CHAT } = {}) {
     super(clock);
     this.sql = ctx?.storage.sql;
     this.runs = new Map();
@@ -182,12 +188,19 @@ export class BushoPvp extends SocketGroup {
     this.waiting = [];
     this.nextId = 0;
     this.sweptAt = 0;
+    this.ctx = ctx;
+    this.presence = waitingDirectory({ ARCADE_CHAT });
   }
 
   fetch(request) {
     const url = new URL(request.url);
     const mode = url.pathname.split("/").pop();
     if (request.headers.get("Origin") !== ORIGIN) return Response.json({ error: "origin-not-allowed" }, { status: 403 });
+    if (url.pathname === "/internal/waiting" && request.method === "GET") {
+      const now = this.clock();
+      return Response.json({ count: this.waiting.filter(peer =>
+        now - peer.seen <= IDLE_MS && now - peer.queuedAt <= QUEUE_MS).length });
+    }
     if (mode === "leaderboard" && request.method === "GET") return Response.json({ entries: this.leaderboard() });
     if (mode === "ratings" && request.method === "GET") {
       const authorization = request.headers.get("Authorization");
@@ -261,6 +274,7 @@ export class BushoPvp extends SocketGroup {
       room.members.push(peer);
       this.seat(peer, room);
       if (room.members.length === 2 && room.members.every(member => this.peers.has(member))) this.startDuel(room, now);
+      this.reportFriendRoom(room, now);
       return;
     }
     const token = message.token;
@@ -288,6 +302,16 @@ export class BushoPvp extends SocketGroup {
     for (const peer of this.waiting) {
       this.send(peer, { type: "queue", count: this.waiting.length, needed: 2, rating: peer.rating });
     }
+  }
+
+  reportFriendRoom(room, now) {
+    if (!this.presence) return;
+    const waiting = room.members.length === 1 && !room.endedAt && !room.members[0].duel;
+    room.nextPresence = now + 15000;
+    this.presenceUpdate = Promise.resolve(this.presenceUpdate)
+      .then(() => reportWaiting(this.presence, "friend", room.code, waiting))
+      .catch(() => {});
+    this.ctx?.waitUntil?.(this.presenceUpdate);
   }
 
   broadcast(peers, message) {
@@ -388,7 +412,10 @@ export class BushoPvp extends SocketGroup {
       this.queueStatus();
     }
     const room = peer.room;
-    if (room?.mode === "friend" && !room.endedAt && !peer.duel) room.members = room.members.filter(member => member !== peer);
+    if (room?.mode === "friend" && !room.endedAt && !peer.duel) {
+      room.members = room.members.filter(member => member !== peer);
+      this.reportFriendRoom(room, this.clock());
+    }
     if (this.friendRoom && this.friendRoom.members.every(member => !this.peers.has(member))) this.friendRoom = null;
     if (this.peers.size) return;
     this.duels.clear();
@@ -412,6 +439,8 @@ export class BushoPvp extends SocketGroup {
             now - peer.queuedAt > QUEUE_MS) this.reject(peer, "queue-timeout");
         if (peer.room?.endedAt && now - peer.room.endedAt > RESULT_MS) this.reject(peer, "finished");
       }
+      const room = this.friendRoom;
+      if (room?.members.length === 1 && !room.endedAt && now >= room.nextPresence) this.reportFriendRoom(room, now);
     }
     for (const duel of this.duels) {
       const { players, battle } = duel;

@@ -6,16 +6,18 @@
 <link rel="canonical" href="https://historykids.github.io/neon-snake.html"><link rel="icon" href="./favicon.ico"><link rel="stylesheet" href="./assets/ui/neon-snake.css?v=arena-title-colors-1">
 <script defer src="./assets/ui/amounts.js"></script><script defer src="./assets/ui/wallet.js?v=account-20261021"></script><script defer src="./assets/ui/account-data.js?v=neon-snake-account-v1"></script><script defer src="./assets/ui/account-sync.js?v=neon-snake-account-v1"></script>
 <script defer src="./assets/ui/ranking-config.js?v=neon-cpu-five-20261103-r1"></script><script defer src="./assets/ui/neon-snake-engine.js?v=snake-death-mass-v1"></script><script defer src="./assets/ui/neon-snake-online.js?v=arena-titles-1"></script><script defer src="./assets/ui/neon-snake-touch.js?v=neon-cpu-five-20261103-r1"></script><script defer src="./assets/ui/neon-snake.js?v=snake-death-mass-v1"></script>
+<link rel="stylesheet" href="./assets/ui/online-waiting.css"><script defer src="./assets/ui/online-waiting.js"></script>
 </head>
 <body>
 <canvas id="arena" aria-label="WASDと矢印キーで移動し、Spaceで加速するオンライン蛇アリーナ" tabindex="0"></canvas>
 <div class="vignette" aria-hidden="true"></div>
 <header class="snake-header"><a class="brand" href="./#games"><span class="brand-mark">h<span>k</span></span> HISTORY KIDS <small>ARCADE</small></a><div class="header-actions"><span class="arena-tag"><i></i> ONLINE ARENA</span><button id="sound" class="icon-button" aria-label="効果音をオンにする" aria-pressed="false">音 OFF</button><button id="fullscreen" class="icon-button" aria-label="全画面にする">全画面 ↗</button></div></header>
-<main id="home" class="home">
+<main id="home" class="home" data-waiting-home>
  <div class="home-top"><a class="back-link" href="./#games">← ゲームで遊ぶ</a><span class="edition">ORIGINAL GAME / 01</span></div>
  <div class="home-grid">
   <section class="intro"><div class="eyebrow"><span></span> FOLLOW THE LIGHT.</div><h1>NEON<br><span>SNAKE<span class="title-dot">.</span></span></h1><p class="intro-copy">小さな光から、<br>アリーナの主役へ。</p><p class="intro-description">光を集めて成長。すき間を抜けて、トップを狙え。<br>あなただけのコスチュームで、軌跡を描こう。</p>
   <form id="playForm" class="play-form"><label for="playerName">アリーナでの名前 <span>16文字まで</span></label><label class="room-label" for="roomSelect">対戦するアリーナ <select id="roomSelect" aria-label="対戦するアリーナ"><option value="1">アリーナ 01</option><option value="2">アリーナ 02</option><option value="3">アリーナ 03</option></select></label><div class="play-row"><input id="playerName" maxlength="16" placeholder="名前を入力" autocomplete="nickname"><button id="play" type="submit">オンラインでプレイ <span>↗</span></button></div></form>
+  <output class="online-waiting" data-waiting-game="snake" data-waiting-key="playing" data-waiting-arena="roomSelect" hidden></output>
   <div class="control-guide" id="controlGuide"><span><kbd>WASD</kbd> / <kbd>矢印キー</kbd> で進む</span><span><kbd>Space</kbd> で加速</span><span><kbd>Esc</kbd> メニュー</span></div><p class="play-note">オンライン対戦 ＋ CPU 5匹 · PC：キーボード / スマホ：スティック · 衣装に性能差なし</p>
   <p class="play-note"><span id="progressStatus" role="status">端末に自動保存</span> <a id="snakeLogin" href="./account.html?next=./neon-snake.html">歴史キッズにログイン ↗</a></p>
   <p id="saveStatus" class="save-status" role="status"></p>

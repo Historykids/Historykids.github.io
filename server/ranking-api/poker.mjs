@@ -36,6 +36,16 @@ export class WealthPoker{
   s.phase='showdown';s.nextAt=this.now()+10000;s.deadline=null;s.deck=[];s.discards=[];
  }
  receipts(s){for(const result of s.settlements){const p=s.players.find(p=>p.id===result.id);if(p)this.finishTicket(p,result.payout,'showdown',result.handName,{rules:H.RULES,returned:result.returned,prize:result.prize,won:result.won});}}
+ waitingCount(){
+  const now=this.now();
+  return this.sql.exec(`SELECT CASE WHEN id=1 THEN (SELECT state FROM poker_room WHERE singleton=1) ELSE state END AS state
+    FROM poker_rooms`).toArray().reduce((total,{state})=>{
+   const room=JSON.parse(state);
+   if(room.phase!=='lobby')return total;
+   const waiting=room.players.filter(player=>player.paid&&now-player.seenAt<=90000&&now-player.joinedAt<=120000).length;
+   return total+(waiting>=2&&room.startAt!==null&&now>=room.startAt?0:waiting);
+  },0);
+ }
  advance(s){
   const now=this.now();
   if(!s.rules&&s.phase==='lobby'&&!s.players.length)Object.assign(s,this.empty());

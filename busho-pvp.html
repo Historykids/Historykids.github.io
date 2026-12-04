@@ -11,6 +11,8 @@
   <link rel="stylesheet" href="./assets/ui/busho-pvp.css?v=11">
   <link rel="stylesheet" href="./assets/ui/arcade-chat.css?v=3">
   <script src="./assets/ui/ranking-config.js"></script>
+  <link rel="stylesheet" href="./assets/ui/online-waiting.css">
+  <script defer src="./assets/ui/online-waiting.js"></script>
   <script type="module" src="./assets/ui/busho-pvp.mjs?v=13"></script>
 </head>
 <body>
@@ -25,7 +27,7 @@
 
   <main class="busho-shell">
     <p id="game-error" class="game-error" role="alert" hidden></p>
-    <div id="home-view">
+    <div id="home-view" data-waiting-home>
       <section class="busho-hero" aria-labelledby="hero-title">
         <div class="hero-content">
           <h1 id="hero-title">武将<span>PVP</span></h1>
@@ -54,7 +56,7 @@
 
             <button class="mode-card" id="friend-mode" type="button" aria-controls="friend-options" aria-expanded="false">
               <span class="mode-mark" aria-hidden="true">友</span>
-              <span class="mode-content"><strong>友達と対戦</strong><small>招待リンク・部屋コードで合流</small></span>
+              <span class="mode-content"><strong>友達と対戦</strong><small>招待リンク・部屋コードで合流</small><output class="online-waiting" data-waiting-game="busho" data-waiting-key="rooms" hidden></output></span>
               <span class="mode-arrow" aria-hidden="true">›</span>
             </button>
             <section class="mode-options" id="friend-options" aria-label="友達との対戦設定" hidden>
@@ -70,7 +72,7 @@
             <div class="mode-with-board">
               <button class="mode-card" id="match-mode" type="button">
                 <span class="mode-mark" aria-hidden="true">戦</span>
-                <span class="mode-content"><strong>オンライン対戦</strong><small>勝敗でレートが変動。待ち時間はCPU練習</small></span>
+                <span class="mode-content"><strong>オンライン対戦</strong><small>勝敗でレートが変動。待ち時間はCPU練習</small><output class="online-waiting" data-waiting-game="busho" data-waiting-key="rating" hidden></output></span>
                 <span class="mode-arrow" aria-hidden="true">›</span>
               </button>
               <button id="show-ratings" type="button">レート順位表</button>
@@ -90,7 +92,7 @@
             </button>
             <a class="mode-card field-mode-link" href="./sengoku-field.html">
               <span class="mode-mark" aria-hidden="true">域</span>
-              <span class="mode-content"><strong>戦国バトルロイヤル 3D</strong><small>一人称の生き残り戦 · 公開ルーム最大16人</small></span>
+              <span class="mode-content"><strong>戦国バトルロイヤル 3D</strong><small>一人称の生き残り戦 · 公開ルーム最大16人</small><output class="online-waiting" data-waiting-game="field" data-waiting-key="total" hidden></output></span>
               <span class="mode-arrow" aria-hidden="true">›</span>
             </a>
             <button class="mode-card" id="tutorial-mode" type="button">

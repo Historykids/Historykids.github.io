@@ -64,6 +64,7 @@ export class HistoryLeaderboard extends QuizLeaderboard {
   }
   async fetch(request) {
     const path = new URL(request.url).pathname;
+    if(path==='/internal/poker-waiting'&&request.method==='GET')return Response.json({rooms:this.poker.waitingCount()});
     const data = await request.json();
     if(accountRoutes.has(path))return this.accounts.fetch(path,data);
     try{data.owner=this.accounts.resolve(data.owner||'',path.startsWith('/ranking'));}catch(error){if(error.status)return fail(error.message,error.status);throw error;}

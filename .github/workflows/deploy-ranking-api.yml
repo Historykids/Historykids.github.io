@@ -30,6 +30,7 @@ jobs:
           node tests/touge-racing.mjs
           node tests/busho-pvp.mjs
           node tests/sengoku-field.mjs
+          node tests/online-waiting.mjs
           node tests/tenka-map.cjs
           node tests/tenka-season1.cjs
           node tests/tenka-season1-ui.cjs

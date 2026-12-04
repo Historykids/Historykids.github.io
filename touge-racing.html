@@ -11,6 +11,8 @@
   <link rel="stylesheet" href="./assets/ui/touge-racing.css?v=31">
   <link rel="stylesheet" href="./assets/ui/arcade-chat.css?v=3">
   <script src="./assets/ui/ranking-config.js"></script>
+  <link rel="stylesheet" href="./assets/ui/online-waiting.css">
+  <script defer src="./assets/ui/online-waiting.js"></script>
   <script type="module" src="./assets/ui/touge-racing-home.js?v=32"></script>
 </head>
 <body>
@@ -25,7 +27,7 @@
       </div>
     </section>
     <nav class="portal-modes" aria-label="レースモード">
-      <a href="./touge-racing-rooms.html" class="portal-card portal-online"><strong>オンライン対戦</strong><span>部屋一覧から参加 · 2人以上でスタート</span><b aria-hidden="true">↗</b></a>
+      <a href="./touge-racing-rooms.html" class="portal-card portal-online"><strong>オンライン対戦</strong><span>部屋一覧から参加 · 2人以上でスタート</span><output class="online-waiting" data-waiting-game="touge" data-waiting-key="rooms" hidden></output><b aria-hidden="true">↗</b></a>
       <a href="./touge-racing-play.html?mode=cpu" class="portal-card"><strong>CPU対戦</strong><span>4つの速さから選んでCPUと3周勝負</span><b aria-hidden="true">↗</b></a>
       <a href="./touge-racing-play.html?mode=trial" class="portal-card"><strong>タイムアタック</strong><span>1人で3周の自己ベストに挑戦</span><b aria-hidden="true">↗</b></a>
       <a href="./touge-racing-ranking.html" class="portal-card"><strong>ランキング</strong><span>コース・速度別のタイムアタック記録</span><b aria-hidden="true">↗</b></a>

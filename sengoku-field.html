@@ -10,6 +10,8 @@
   <link rel="stylesheet" href="./assets/ui/sengoku-field.css?v=12">
   <script type="importmap">{"imports":{"three":"./assets/vendor/three.module.js"}}</script>
   <script src="./assets/ui/ranking-config.js"></script>
+  <link rel="stylesheet" href="./assets/ui/online-waiting.css">
+  <script defer src="./assets/ui/online-waiting.js"></script>
   <link rel="preload" href="./assets/sengoku-field/kirimine-pine.webp" as="image">
   <script type="module" src="./assets/ui/sengoku-field.mjs?v=18"></script>
   <title>戦国バトルロイヤル 3D｜歴史キッズ・武将PVP</title>
@@ -25,19 +27,19 @@
       <button id="mute" class="minimal" type="button" aria-pressed="false">音量オン</button>
     </header>
 
-    <section class="field-lobby" id="lobby" aria-labelledby="field-title">
+    <section class="field-lobby" id="lobby" aria-labelledby="field-title" data-waiting-home>
       <div class="field-intro">
         <p class="field-caption">武将PVP ／ 最大16人の公開ルーム</p>
         <h1 id="field-title">戦国<span>バトルロイヤル <em>3D</em></span></h1>
         <p class="field-lead">霧峰城から竹林、川沿いの宿場へ。武器と補給を拾い、縮まる戦場で最後の一人を目指せ。</p>
         <div class="field-actions">
-          <button type="button" id="queue" class="gold" disabled>レート対戦 <span aria-hidden="true">›</span></button>
+          <button type="button" id="queue" class="gold" disabled>レート対戦 <span aria-hidden="true">›</span> <output class="online-waiting" data-waiting-game="field" data-waiting-key="rating" hidden></output></button>
           <button type="button" id="practice" disabled>CPUで練習</button>
           <button type="button" id="show-field-ratings">レートランキング</button>
         </div>
         <div class="field-actions room-actions">
           <button type="button" id="open-create" disabled>ルームを作成</button>
-          <button type="button" id="open-rooms" disabled>ルームに入る</button>
+          <button type="button" id="open-rooms" disabled>ルームに入る <output class="online-waiting" data-waiting-game="field" data-waiting-key="rooms" hidden></output></button>
         </div>
         <button type="button" id="open-guide" class="minimal guide-link">操作とアイテム一覧 <span aria-hidden="true">↗</span></button>
         <div id="queue-panel" class="queue-panel" hidden>

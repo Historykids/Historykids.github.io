@@ -137,6 +137,10 @@ export class TougeRaceHub {
 
   async fetch(request) {
     const url = new URL(request.url);
+    if (url.pathname === "/internal/waiting" && request.method === "GET") {
+      const [{ rooms }] = this.rows("SELECT COALESCE(SUM(players), 0) AS rooms FROM race_rooms WHERE phase = 'lobby' AND expires > ?", Date.now());
+      return reply({ rooms });
+    }
     if (url.pathname === "/internal/room" && request.method === "POST") return this.updateRoom(await request.json());
     if (url.pathname === "/race/rooms" && request.method === "GET") return this.listRooms();
     if (url.pathname !== "/race/leaderboard") return reply({ error: "not-found" }, 404);

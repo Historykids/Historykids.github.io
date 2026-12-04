@@ -20,6 +20,9 @@
 <title>EDO GAMES — Online Game Center</title>
 <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-database-compat.js"></script>
+<script defer src="./assets/ui/ranking-config.js"></script>
+<link rel="stylesheet" href="./assets/ui/online-waiting.css">
+<script defer src="./assets/ui/online-waiting.js"></script>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@700;900&display=swap');
 *{box-sizing:border-box;margin:0;padding:0;}
@@ -101,7 +104,7 @@ html,body{background:#07070e;color:#b8c8d8;font-family:'Share Tech Mono',monospa
 <!-- ══════════════════════════════════════════════
      HOME
 ══════════════════════════════════════════════ -->
-<div id="s-home" class="screen on">
+<div id="s-home" class="screen on" data-waiting-home>
   <div class="logo">EDO<em>GAMES</em></div>
   <div class="sub">カードゲーム ＆ 対戦早押し</div>
   <div class="badge" id="fb-badge"><span class="spin"></span>Firebase接続中...</div>
@@ -110,6 +113,7 @@ html,body{background:#07070e;color:#b8c8d8;font-family:'Share Tech Mono',monospa
       <div class="gc-icon">⚡</div>
       <div class="gc-title">早押し</div>
       <div class="gc-desc">出現する丸を先に押せ<br>反射神経を競え</div>
+      <output class="online-waiting" data-waiting-game="reflex" data-waiting-key="rooms" hidden></output>
       <div class="gc-btns">
         <button class="btn g" onclick="selectGame('reflex','create')">[ 作成 ]</button>
         <button class="btn"   onclick="selectGame('reflex','join')">[ 参加 ]</button>
@@ -214,9 +218,11 @@ var fbapp = firebase.initializeApp({
 });
 var fdb = firebase.database();
 fdb.ref('.info/connected').on('value', function(s){
+  reflexConnected = !!s.val();
   var el = gel('fb-badge');
   if(s.val()){ el.innerHTML='🟢 オンライン — 別PCと対戦できます'; el.className='badge live'; }
   else { el.innerHTML='<span class="spin"></span>Firebase接続中...'; el.className='badge'; }
+  syncReflexPresence();
 });
 
 // ═══════════════════════════════
@@ -227,12 +233,39 @@ var myRole = '', myName = '', enName = 'ENEMY', roomCode = '';
 var roomRef = null, meRef = null, enRef = null;
 var lobbyListener = null, lobbyRef2 = null;
 var gameActive = false;
+var reflexConnected = false, reflexPresence = null, reflexPresenceWork;
+
+function publishReflexPresence(presence, waiting) {
+  reflexPresenceWork = Promise.resolve(reflexPresenceWork).then(function(){
+    return window.HKOnlineWaiting?.reflexPresence(presence.code, presence.seat, waiting);
+  }).catch(function(){});
+}
+
+function stopReflexPresence() {
+  if(!reflexPresence) return;
+  clearInterval(reflexPresence.timer);
+  publishReflexPresence(reflexPresence, false);
+  reflexPresence = null;
+}
+
+function syncReflexPresence() {
+  if(!reflexConnected || currentGame!=='reflex' || !gel('s-lobby-wait').classList.contains('on')) return stopReflexPresence();
+  if(reflexPresence) return;
+  var presence = {code:roomCode, seat:myRole};
+  reflexPresence = presence;
+  publishReflexPresence(presence, true);
+  presence.timer = setInterval(function(){ publishReflexPresence(presence, true); }, 15000);
+}
+
+window.addEventListener('pagehide', stopReflexPresence);
+window.addEventListener('pageshow', syncReflexPresence);
 
 function gel(id){ return document.getElementById(id); }
 function showScreen(id){
   var ss = document.querySelectorAll('.screen');
   for(var i=0;i<ss.length;i++) ss[i].classList.remove('on');
   gel(id).classList.add('on');
+  syncReflexPresence();
 }
 
 // ═══════════════════════════════

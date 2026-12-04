@@ -1,6 +1,7 @@
 import {arcadeRequest} from "./arcade-sockets.mjs";
 export {ArcadeHomeChat,BushoPvp} from "./arcade-sockets.mjs";
 import {fieldRequest} from "./sengoku-field.mjs";
+import {onlineWaitingRequest} from "./online-waiting.mjs";
 export {SengokuField} from "./sengoku-field.mjs";
 import {rankingRequest} from '../figure-api/ranking.mjs';
 import {snakeRequest,SNAKE_VERSION} from './neon-snake.mjs';
@@ -17,6 +18,7 @@ export default {async fetch(request,env){
  if(incoming&&incoming!==origin)return reply({error:'origin-not-allowed'},403,'');
  if(url.pathname==='/health'&&request.method==='GET')return reply({release:'simple-alliance-20261101-r1',snakeOnlineVersion:SNAKE_VERSION,snakeReady:!!env.SNAKE_ARENA,ready:!!env.LEADERBOARD&&!!env.RANK_READ_LIMITER&&!!env.RANK_WRITE_LIMITER&&!!env.RANK_GLOBAL_LIMITER});
  if(!incoming)return reply({error:'origin-required'},403,'');
+ if(url.pathname==='/play/waiting'||url.pathname==='/play/reflex/presence')return onlineWaitingRequest(request,env,reply);
  if(url.pathname.startsWith('/snake/'))return snakeRequest(request,env,reply);
  if(url.pathname.startsWith('/play/field/'))return fieldRequest(request,env,reply);
  if(url.pathname.startsWith('/play/'))return arcadeRequest(request,env,reply);

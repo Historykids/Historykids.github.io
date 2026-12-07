@@ -1,5 +1,7 @@
 const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
 const { test } = require('node:test');
+const { JSDOM } = require('jsdom');
 const { harness, M } = require('./holdem-harness.cjs');
 const R = require('../assets/ui/horse-rules.js');
 
@@ -40,7 +42,7 @@ test('payoff board is readable as a guest and publishes only the signed-in accou
   const h = await harness();
   try {
     const board = await request(h, path);
-    assert.deepEqual(board.body, { protocol: 'horse-payouts-v1', entries: [], own: null });
+    assert.deepEqual(board.body, { protocol: 'horse-payouts-v1', roundRegistration: true, entries: [], own: null });
     assert.equal((await request(h, path + '/register', {}, h.tokens[0])).status, 401);
     const round = horseRound('50000000000000000', 'derby', amount);
     const lower = horseRound(10, 'arima');
@@ -111,4 +113,66 @@ test('the board accepts payouts from an expanded field using the saved gate numb
     assert.equal(result.body.own.amount, M.full(payout));
     assert.equal(result.body.own.race, '日本ダービー');
   } finally { h.close(); }
+});
+
+test('a full-field record registers from the ranking dialog during an account save conflict', { timeout: 8000 }, async () => {
+  const h = await harness();
+  const { window } = new JSDOM(readFileSync('horse-racing.html', 'utf8'), {
+    url: 'https://historykids.github.io/horse-racing.html', runScripts: 'outside-only'
+  });
+  try {
+    const field = 18, seed = 42, event = 'derby';
+    const tickets = R.offers(seed, 'trifecta', event, field).map(({ horses }) => ({ kind: 'trifecta', horses, stake: 1 }));
+    const stake = tickets.length;
+    const data = R.drawFullEvent(event, seed, field, tickets, max => max - 1);
+    const basePayout = R.payout(stake, data), payout = M.rebirth.casinoBoost(basePayout, 2, 'standard', 2);
+    const best = { ...horseRound(stake), data, basePayout, payout, creditedPayout: payout };
+    const local = progress([best], best), cloud = progress([horseRound(1, 'arima')]);
+    cloud.values.hk_wrong_v2 = '{"edo":true}';
+    assert(JSON.stringify({ round: best }).length > 8000);
+
+    const player = await create(h, 'conflict_runner', 0);
+    const saved = await request(h, '/wealth/account/save', { revision: player.revision, progress: cloud }, player.token);
+    assert.equal(saved.status, 200);
+    const before = await request(h, '/wealth/account/load', undefined, player.token);
+    const oldRevision = await request(h, '/wealth/account/save', { revision: player.revision, progress: local }, player.token);
+    assert.deepEqual(oldRevision, { status: 409, body: { error: 'account-conflict' } });
+    assert.equal((await request(h, path + '/register', { round: { ...best, payout: M.add(payout, 1) } }, player.token)).status, 422);
+
+    window.fetch = (url, options) => h.fetch(String(url), options);
+    window.HKRankingConfig = { endpoint: 'https://api.example' };
+    for (const [key, value] of Object.entries({
+      hk_account_session_v1: JSON.stringify(player), hk_account_profile_v1: 'local-profile',
+      hk_wealth_identity_v1: player.token, ...local.values
+    })) window.localStorage.setItem(key, value);
+    const dialog = window.document.getElementById('horse-ranking');
+    dialog.showModal = () => { dialog.open = true; };
+    for (const script of ['amounts', 'horse-rules', 'wallet', 'account-data', 'account-sync', 'horse-ranking']) {
+      window.eval(readFileSync('assets/ui/' + script + '.js', 'utf8'));
+    }
+    await assert.rejects(window.HKAccountSync.sync(), /account-conflict/);
+    assert.equal(window.HKAccountSync.state, 'conflict');
+    const start = h.calls.length;
+    const $ = id => window.document.getElementById(id);
+    async function waitFor(check) {
+      for (let i = 0; i < 100 && !check(); i++) await new Promise(resolve => setTimeout(resolve, 10));
+      assert(check(), $('rank-message').textContent || $('rank-loading').textContent);
+    }
+    $('open-horse-ranking').click();
+    await waitFor(() => !$('rank-refresh').disabled);
+    assert.equal($('rank-submit').disabled, false);
+    $('rank-submit').click();
+    await waitFor(() => !$('rank-refresh').disabled);
+    assert.match($('rank-message').textContent, /登録したよ/);
+    assert.match($('rank-entries').textContent, /conflict_runner.*日本ダービー/);
+    assert.deepEqual(h.calls.slice(start).map(call => call.path), [path, path + '/register']);
+    assert.equal(window.localStorage.getItem('hk_wallet_v2'), local.values.hk_wallet_v2);
+    assert.deepEqual(await request(h, '/wealth/account/load', undefined, player.token), before);
+    const retry = await request(h, path + '/register', { round: best }, player.token);
+    assert.equal(retry.body.updated, false);
+    assert.equal(retry.body.own.amount, M.full(payout));
+  } finally {
+    window.close();
+    h.close();
+  }
 });

@@ -43,7 +43,7 @@ export class HorsePayouts {
     const own = row ? { ...row, rank: this.sql.exec(
       `SELECT COUNT(*)+1 AS rank ${visible} AND r.amountKey>?`, ...terms, M.key(row.amount)
     ).toArray()[0].rank } : null;
-    return { protocol: 'horse-payouts-v1', entries, own };
+    return { protocol: 'horse-payouts-v1', roundRegistration: true, entries, own };
   }
 
   fetch(path, data) {
@@ -52,13 +52,19 @@ export class HorsePayouts {
       const account = owner ? this.accounts.authenticated(owner).account : null;
       if (path === horsePayoutBoard) return Response.json(this.board(account));
       if (!account) return Response.json({ error: 'identity-required' }, { status: 401 });
-      if (Object.keys(data).some(key => key !== 'owner')) return Response.json({ error: 'horse-payout-input' }, { status: 400 });
+      if (Object.keys(data).some(key => key !== 'owner' && key !== 'round')) return Response.json({ error: 'horse-payout-input' }, { status: 400 });
       const banned = this.sql.exec('SELECT banned FROM wealth_moderation WHERE id=?', account.owner).toArray()[0]?.banned;
       if (banned || W.blockedName(account.name, this.words())) return Response.json({ error: 'horse-payout-blocked' }, { status: 403 });
-      // The account save supplies the full race and tickets. Recompute its payout before publishing.
       const progress = JSON.parse(account.progress);
       const wallet = JSON.parse(progress.values.hk_wallet_v2);
-      const round = R.bestPayout(wallet);
+      // Validate the settled race with the same rules used for records in the account save.
+      // The board owns the ranking entry; the account save has an independent revision.
+      let round = R.bestPayout(wallet);
+      if (Object.hasOwn(data, 'round')) {
+        const candidate = R.bestPayout({ horseBest: data.round });
+        if (!candidate) return Response.json({ error: 'horse-round-invalid' }, { status: 422 });
+        if (!round || M.cmp(candidate.creditedPayout, round.creditedPayout) > 0) round = candidate;
+      }
       if (!round) return Response.json({ error: 'horse-no-payout' }, { status: 409 });
       const amount = M.full(round.creditedPayout), amountKey = M.key(amount);
       const existing = this.sql.exec('SELECT amountKey FROM horse_payouts WHERE owner=?', account.owner).toArray()[0];

@@ -7,7 +7,7 @@ import {WealthAdmin,adminRoutes} from './admin.mjs';
 import {WealthPoker,pokerRoutes} from './poker.mjs';
 import {WealthNotices,noticeRoutes} from './notices.mjs';
 import {Accounts,accountRoutes} from './accounts.mjs';
-import {HorsePayouts,horsePayoutBoard,horsePayoutRoutes} from './horse-payouts.mjs';
+import {HorsePayouts,horsePayoutBoard,horsePayoutRegister,horsePayoutRoutes} from './horse-payouts.mjs';
 import {SengokuCampaign,sengokuRoutes} from './sengoku.mjs';
 import {SengokuWorlds,worldRoutes} from './sengoku-worlds.mjs';
 import {TenkaSeason1,tenkaRoutes} from './tenka-season1.mjs';
@@ -135,8 +135,9 @@ export async function wealthRequest(request, env, reply) {
   if(path==='/wealth/admin/notice-history')data.offset=Number(new URL(request.url).searchParams.get('offset')||0);
   if (request.method === 'POST') {
     if (!request.headers.get('Content-Type')?.startsWith('application/json')) return reply({error: 'json-required'}, 415);
-    if (Number(request.headers.get('Content-Length')) > (['/wealth/account/save','/wealth/account/register'].includes(path)?1100000:8000)) return reply({error: 'too-large'}, 413);
-    try { const text = await request.text(); if (new TextEncoder().encode(text).length > (['/wealth/account/save','/wealth/account/register'].includes(path)?1100000:8000)) return reply({error: 'too-large'}, 413); data = JSON.parse(text); if (!data || typeof data !== 'object' || Array.isArray(data)) throw Error(); }
+    const limit = ['/wealth/account/save','/wealth/account/register',horsePayoutRegister].includes(path)?1100000:8000;
+    if (Number(request.headers.get('Content-Length')) > limit) return reply({error: 'too-large'}, 413);
+    try { const text = await request.text(); if (new TextEncoder().encode(text).length > limit) return reply({error: 'too-large'}, 413); data = JSON.parse(text); if (!data || typeof data !== 'object' || Array.isArray(data)) throw Error(); }
     catch { return reply({error: 'invalid-json'}, 400); }
   }
   try {

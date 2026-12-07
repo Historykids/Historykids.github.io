@@ -42,7 +42,13 @@
   function validPachinko(round){return !!window.HKPachinkoRules?.valid(round.data)&&M.cmp(round.basePayout??round.payout,window.HKPachinkoRules.payout(round.stake,round.data))===0;}
   function validHorse(round) {
     const rules = window.HKHorseRules;
-    return !!rules?.valid(round.data) && M.cmp(round.basePayout ?? round.payout, rules.payout(round.stake, round.data)) === 0;
+    try {
+      return !!rules?.valid(round.data) && M.cmp(round.basePayout ?? round.payout, rules.payout(round.stake, round.data)) === 0;
+    } catch { return false; }
+  }
+  function payoutLimit(game) {
+    if (game === 'horse') return window.HKHorseRules?.maxMultiplier ?? 250;
+    return game === 'slots' ? 4800 : game === 'pachinko' ? 2000 : 250;
   }
   function read() {
     const raw = localStorage.getItem(KEY);
@@ -57,7 +63,7 @@
       if(value.slotBonus?.remaining>0&&!value.slotBonus.variant){const source=value.history.find(r=>r.game==='slots'&&!r.freeSpin&&r.data?.bonusTriggered);const variant=source?.variant||'standard';value.slotBonus.variant=P.unlocked('slots',variant,value.rebirths)?variant:'standard';}
       if (value.pending) {
         const r=value.pending, times=r.rebirths??0, free=r.game==='slots'&&r.freeSpin===true, basis=free?r.slotStake:r.stake;
-        if (!P.valid(times) || times>value.rebirths || ![1,2].includes(r.boostVersion??1) || !P.unlocked(r.game,r.variant||'standard',times) || !games.includes(r.game) || !within(r.stake) || (free?r.stake!==0:r.stake<1) || !within(basis) || basis<1 || !integer(r.payout) || !integer(r.basePayout??r.payout) || M.cmp(r.basePayout??r.payout,M.mul(basis,r.game==='slots'?4800:r.game==='pachinko'?2000:250))>0 || typeof r.id!=='string') throw Error('wallet-invalid');
+        if (!P.valid(times) || times>value.rebirths || ![1,2].includes(r.boostVersion??1) || !P.unlocked(r.game,r.variant||'standard',times) || !games.includes(r.game) || !within(r.stake) || (free?r.stake!==0:r.stake<1) || !within(basis) || basis<1 || !integer(r.payout) || !integer(r.basePayout??r.payout) || M.cmp(r.basePayout??r.payout,M.mul(basis,payoutLimit(r.game)))>0 || typeof r.id!=='string') throw Error('wallet-invalid');
         if(r.game!=='bitcoin' && M.cmp(r.payout,refund(r.game,r.data)?r.basePayout??r.payout:P.casinoBoost(r.basePayout??r.payout,times,r.variant,r.boostVersion??1))!==0)throw Error('wallet-invalid');
         if (r.game === 'bitcoin' && (!window.HKBitcoinRules?.validRound(r.data) || r.payout !== 0)) throw Error('wallet-invalid');
         if(r.game==='poker'&&(!(validPokerDeal(r.data)||r.data?.version===2&&r.data.phase==='online'&&r.data.ticket===r.id&&/^[A-Za-z0-9_-]{16,64}$/.test(r.id))||r.variant!=='king'||r.payout!==0))throw Error('wallet-invalid');
@@ -144,7 +150,7 @@
       const freeSpin=game==='slots'&&w.slotBonus?.remaining>0, slotStake=freeSpin?w.slotBonus.stake:stake, cost=freeSpin?0:stake;
       if (M.cmp(w.balance,cost)<0) throw Error('insufficient');
       const outcome = draw({freeSpin, stake:slotStake});
-      if (!integer(outcome.payout) || M.cmp(outcome.payout,M.mul(slotStake,game==='slots'?4800:game==='pachinko'?2000:250))>0) throw Error('invalid-payout');
+      if (!integer(outcome.payout) || M.cmp(outcome.payout,M.mul(slotStake,payoutLimit(game)))>0) throw Error('invalid-payout');
       if(freeSpin&&w.slotBonus.variant&&w.slotBonus.variant!==variant)throw Error('bonus-variant');
       const round = { id: uid(), game, variant, rebirths:w.rebirths, boostVersion:P.boostVersion, basePayout:outcome.payout, stake:cost, payout:refund(game,outcome.data)?outcome.payout:P.casinoBoost(outcome.payout,w.rebirths,variant), data: outcome.data, at: Date.now(), ...(game==='slots'?{freeSpin,slotStake}:{}) };
       if(game==='sicbo' && !validSicbo(round))throw Error('invalid-payout');

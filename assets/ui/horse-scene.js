@@ -1,10 +1,8 @@
 import * as T from '../vendor/three.module.js';
 
 const tau = Math.PI * 2;
-const straight = 31;
-const radius = 25;
-const lap = 4 * straight + tau * radius;
-const start = 12;
+const R = window.HKHorseRules;
+const { straight, radius, lap, metres, start, goal } = R.course;
 const sphere = new T.SphereGeometry(1, 20, 14);
 const lowSphere = new T.SphereGeometry(1, 9, 6);
 const box = new T.BoxGeometry(1, 1, 1);
@@ -20,17 +18,8 @@ const colorPart = (color, factor) => new T.Color(color).multiplyScalar(factor);
 const smooth = n => n * n * (3 - 2 * n);
 
 function point(distance, r = radius) {
-  let d = ((distance % lap) + lap) % lap;
-  if (d < 2 * straight) return v(straight - d, 0, r);
-  d -= 2 * straight;
-  if (d < Math.PI * radius) {
-    const angle = Math.PI / 2 + d / radius;
-    return v(-straight + r * Math.cos(angle), 0, r * Math.sin(angle));
-  }
-  d -= Math.PI * radius;
-  if (d < 2 * straight) return v(-straight + d, 0, -r);
-  const angle = -Math.PI / 2 + (d - 2 * straight) / radius;
-  return v(straight + r * Math.cos(angle), 0, r * Math.sin(angle));
+  const p = R.point(distance, r - radius);
+  return v(p.x, 0, p.z);
 }
 
 function mesh(parent, geometry, material, position, size, casts = true) {
@@ -151,12 +140,14 @@ function fence(parent, curve, r, material = rail, count = 78) {
   }
   instances(parent, box, material, posts.concat(beams));
 }
-function landscape(parent) {
+function landscape(parent, stadium = false) {
   const treeTrunks = [], treeCrowns = [], distant = [];
   const colors = ['#577342', '#597946', '#77914e', '#45683f', '#9ba15d'].map(c => new T.Color(c));
-  for (let i = 0; i < 112; i++) {
+  for (let i = 0; i < (stadium ? 210 : 112); i++) {
     const angle = i * 2.39996, r = 67 + i % 14 * 2.3, h = 3.5 + i % 9 * .33;
-    const x = Math.cos(angle) * r, z = Math.sin(angle) * r;
+    const location = stadium ? point(i / 210 * lap, radius + 20 + i % 17 * 2.6) :
+      v(Math.cos(angle) * r, 0, Math.sin(angle) * r);
+    const { x, z } = location;
     treeTrunks.push({ p: v(x, h * .27, z), s: [.18, h * .54, .18] });
     for (let j = 0; j < 4; j++) {
       const branch = angle + j * 2.4, offset = j * .4;
@@ -165,15 +156,16 @@ function landscape(parent) {
   }
   for (let i = 0; i < 30; i++) {
     const a = i / 30 * tau;
-    distant.push({ p: v(170 * Math.cos(a), -.8, 170 * Math.sin(a)), s: [38, 10 + 15 * Math.sin(i * 2.8) ** 2, 35], c: colors[i % 5] });
+    distant.push({ p: v((stadium ? 560 : 170) * Math.cos(a), -.8, (stadium ? 420 : 170) * Math.sin(a)),
+      s: [stadium ? 100 : 38, 10 + (stadium ? 38 : 15) * Math.sin(i * 2.8) ** 2, stadium ? 110 : 35], c: colors[i % 5] });
   }
   instances(parent, cylinder, matte('#655741'), treeTrunks);
   instances(parent, lowSphere, matte('#ffffff'), treeCrowns);
   instances(parent, sphere, matte('#9eaaa0'), distant);
 }
-function grandstand(parent) {
+function grandstand(parent, x) {
   const stand = new T.Group();
-  stand.position.set(-2, 0, 47);
+  stand.position.set(x, 0, radius + 21);
   parent.add(stand);
   mesh(stand, box, concrete, [0, .55, 2], [66, 1.1, 11]);
   const seats = [], people = [];
@@ -237,24 +229,31 @@ function paddock(parent, lawn, gravelTexture) {
 }
 
 function stadium(parent, lawn, grit) {
-  ground(parent, lawn, 400, 400, -.04);
+  ground(parent, lawn, 1330, 1040, -.04);
   const curve = (f, r) => point(f * lap, r);
-  strip(parent, curve, radius - 9, radius - 7.5, grit, .001);
-  strip(parent, curve, radius - 7.5, radius + 7.5, matte('#789b51'), .004);
+  strip(parent, curve, radius - 9, radius - 7.5, grit, .001, 310);
+  strip(parent, curve, radius - 7.5, radius + 7.5, matte('#789b51'), .004, 310);
   const bands = ['#89a761', '#7b9852'].map(color => {
     const band = lawn.clone();
     band.color.set(color).multiplyScalar(1.28);
     return band;
   });
   for (let i = -7; i <= 7; i++) {
-    strip(parent, curve, radius + i - .5, radius + i + .5, bands[Math.abs(i % 2)], .008);
+    strip(parent, curve, radius + i - .5, radius + i + .5, bands[Math.abs(i % 2)], .008, 310);
   }
-  strip(parent, curve, radius + 7.5, radius + 11, grit, .005);
-  fence(parent, curve, radius - 7.25);
-  fence(parent, curve, radius + 7.62);
-  landscape(parent);
-  grandstand(parent);
-  const end = point(start);
+  strip(parent, curve, radius + 7.5, radius + 11, grit, .005, 310);
+  fence(parent, curve, radius - 7.25, rail, 305);
+  fence(parent, curve, radius + 7.62, rail, 305);
+  landscape(parent, true);
+  const end = point(goal);
+  for (const offset of [-58, 11, 80]) grandstand(parent, end.x + offset);
+  for (let remaining = 200; remaining < metres; remaining += 200) {
+    const d = start + metres - remaining, p = point(d, radius - 8.45);
+    const post = mesh(parent, box, white, [p.x, 1.62, p.z], [.20, 3.24, .20]);
+    const mark = sign(parent, String(remaining) + ' m', post.position.clone().setY(2.86).toArray(), 2.3, .77, '#263c59');
+    const direction = point(d + 1).sub(point(d)).normalize();
+    mark.rotation.y = Math.atan2(direction.x, direction.z) + .35;
+  }
   const tiles = [];
   for (let row = 0; row < 3; row++) {
     for (let col = 0; col < 30; col++) {
@@ -271,7 +270,7 @@ function stadium(parent, lawn, grit) {
   const finishSign = sign(parent, '青 葉 競 馬 場  /  GOAL', [finish + .24, 5.42, radius], 8.2, 1.23);
   finishSign.rotation.y = Math.PI / 2;
   const gate = new T.Group();
-  gate.position.set(end.x + 1.35, 0, radius);
+  gate.position.set(point(start).x + 1.48, 0, radius);
   parent.add(gate);
   mesh(gate, box, iron, [0, 3.10, 0], [1.4, .27, 11.6]);
   const doors = [];
@@ -440,14 +439,15 @@ export function createScene(canvas, roster) {
   scene.add(walking, track, actors);
 
   const horses = roster.map(entry => horse(actors, entry));
-  const camera = new T.PerspectiveCamera(43, 1, .15, 450);
+  const camera = new T.PerspectiveCamera(43, 1, .15, 1000);
   const cameraLook = v(0, 0, 0);
   let lastMode = '', lastFrame = 0;
   function draw(frame) {
     const { mode, time, progress, selected, follow, reduced } = frame;
     const isPaddock = mode === 'paddock';
     const running = mode === 'race' && time > 0;
-    const goal = mode === 'result';
+    const finished = mode === 'result';
+    scene.fog.density = isPaddock ? .0062 : .0027;
     walking.visible = isPaddock;
     track.visible = !isPaddock;
     startingGate.gate.visible = mode === 'race' && time < 3;
@@ -455,14 +455,17 @@ export function createScene(canvas, roster) {
     const center = v(0, 0, 0);
     const heading = [];
     horses.forEach((actor, i) => {
-      const step = isPaddock ? i / horses.length + time / 54 : start + progress[i] * lap;
-      const p = isPaddock ? walk(step, 12.22) : point(step, radius + lane(i));
-      const next = isPaddock ? walk(step + .002, 12.22) : point(step + .5, radius + lane(i));
+      const step = isPaddock ? i / horses.length + time / 54 : start + progress[i] * metres - 1.65;
+      const gather = isPaddock ? 1 : 1 - .18 * Math.min(1, progress[i] * 12);
+      const laneRadius = radius + lane(i) * gather;
+      const p = isPaddock ? walk(step, 12.22) : point(step, laneRadius);
+      const next = isPaddock ? walk(step + .002, 12.22) : point(step + .5, laneRadius);
       const direction = next.sub(p).normalize();
       actor.root.position.copy(p);
       actor.root.rotation.y = Math.atan2(direction.x, direction.z);
       heading.push(direction);
-      pose(actor, goal || reduced ? 0 : time, running && !reduced, 1 + i % 3 * .034, i * 1.03);
+      const gallop = running && progress[i] < 1.007;
+      pose(actor, finished || reduced ? 0 : time, gallop && !reduced, 1 + i % 3 * .034, i * 1.03);
       center.addScaledVector(p, 1 / horses.length);
     });
     let eye, look, fov = 43;
@@ -476,17 +479,17 @@ export function createScene(canvas, roster) {
       eye.y = isPaddock ? 2.95 : 4.25;
       look = p.clone().addScaledVector(dir, 1.2).setY(1.45);
       fov = isPaddock ? 40 : 47;
-    } else if (goal || time < .6) {
+    } else if (finished || time < .6) {
       eye = center.clone().add(v(-12, 6.1, 18));
       look = center.clone().setY(1.15);
     } else {
       const order = progress.map((distance, i) => ({ distance, i })).sort((a, b) => b.distance - a.distance);
       const dir = heading[order[0].i], side = v(-dir.z, 0, dir.x);
-      const late = smooth(Math.max(0, Math.min(1, (time - 8.8) / 2.4)));
+      const late = smooth(Math.max(0, Math.min(1, (order[0].distance - .89) / .10)));
       const spread = Math.max(...horses.map(actor => actor.root.position.distanceTo(center)));
       const zoomOut = Math.max(0, spread - 7);
-      eye = center.clone().addScaledVector(side, 20 + late * 4 + zoomOut * 1.35).addScaledVector(dir, 8 + late * 7);
-      eye.y = 9 + late * 2.8 + zoomOut * .32;
+      eye = center.clone().addScaledVector(side, 18 + late * 4 + zoomOut * 1.4).addScaledVector(dir, 7 + late * 8);
+      eye.y = 8 + late * 3 + zoomOut * .32;
       look = center.clone().addScaledVector(dir, 2).setY(1);
       fov = 46 + late * 5;
     }

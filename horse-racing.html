@@ -4,23 +4,23 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>両競馬｜歴史キッズ</title>
-  <meta name="description" content="3Dパドックで8頭の調子を見比べて、両で単勝・複勝に挑戦。歴史キッズの両で遊べる競馬ゲーム。">
+  <meta name="description" content="3Dパドックで8頭の調子を見比べて、両で単勝から3連単まで投票。歴史キッズの両で遊べる競馬ゲーム。">
   <link rel="canonical" href="https://historykids.github.io/horse-racing.html">
   <link rel="icon" href="./favicon.ico">
-  <link rel="stylesheet" href="./assets/ui/horse-racing.css?v=ryo-race-1">
+  <link rel="stylesheet" href="./assets/ui/horse-racing.css?v=ryo-mile-1">
   <script defer src="./assets/ui/amounts.js?v=expansion-20261020"></script>
   <script defer src="./assets/ui/bitcoin-rules.js?v=royal-20261016"></script>
   <script defer src="./assets/ui/pachinko-rules.js?v=expansion-20261020"></script>
-  <script defer src="./assets/ui/horse-rules.js?v=ryo-race-1"></script>
-  <script defer src="./assets/ui/wallet.js?v=ryo-race-1"></script>
+  <script defer src="./assets/ui/horse-rules.js?v=ryo-mile-1"></script>
+  <script defer src="./assets/ui/wallet.js?v=ryo-mile-1"></script>
   <link rel="stylesheet" href="./assets/ui/account.css?v=account-20261021">
   <script defer src="./assets/ui/account-data.js?v=neon-snake-20261103-r1"></script>
   <script defer src="./assets/ui/ranking-config.js?v=wealth-20261008"></script>
   <script defer src="./assets/ui/account-sync.js?v=account-session-20261021"></script>
-  <script defer src="./assets/ui/horse-racing.js?v=ryo-race-2"></script>
+  <script defer src="./assets/ui/horse-racing.js?v=ryo-mile-1"></script>
 </head>
 <body>
-  <a class="skip" href="#field">出走表へ</a>
+  <a class="skip" href="#ticket">投票へ</a>
   <header class="site-bar">
     <a class="site-brand" href="./#games"><span aria-hidden="true">歴</span>歴史キッズ</a>
     <nav aria-label="サイトメニュー">
@@ -32,9 +32,10 @@
   </header>
   <main class="race-page">
     <div class="page-heading">
-      <div><a class="back" href="./casino.html">‹ 両カジノ</a><h1>両競馬</h1></div>
-      <div class="course-details"><b>青葉競馬場</b><span>芝 1600m <i></i> 8頭</span></div>
+      <div><a class="back" href="./casino.html">‹ 両カジノ / 両競馬</a><h1>青葉マイルカップ</h1></div>
+      <div class="course-details"><b>青葉競馬場</b><span>芝 1,600m <i></i> 右回り <i></i> 8頭</span></div>
     </div>
+    <nav class="race-nav" aria-label="このレース"><a href="#broadcast">中継・パドック</a><a href="#ticket">馬券投票</a><a href="#field">全馬の出走表</a></nav>
     <div class="race-layout">
       <section class="broadcast" id="broadcast" aria-label="パドックとレース中継">
         <div class="broadcast-bar">
@@ -52,9 +53,12 @@
           <div id="view-horse" class="view-horse" hidden></div>
         </div>
         <div class="broadcast-footer">
-          <div id="ticker" class="ticker"><span>出走表で馬を選ぶと、カメラで追えるよ。</span></div>
-          <button id="skip" class="skip-race" type="button" hidden>結果を見る</button>
-          <progress id="distance" max="1600" value="0" aria-label="先頭馬の走行距離" hidden></progress>
+          <div id="ticker" class="ticker"><span>投票台か出走表で馬を選ぶと、パドックで追えるよ。</span></div>
+          <div id="race-meter" class="race-meter" hidden>
+            <div class="race-readouts"><b id="sector">発走</b><span id="remaining">残り 1,600 m</span><time id="race-clock">0:00.0</time></div>
+            <progress id="distance" max="1600" value="0" aria-label="先頭馬の走行距離"></progress>
+            <div class="race-readouts"><span id="split">200mごとのラップ</span><div class="race-actions"><button id="pace" type="button" aria-pressed="false">2倍速</button><button id="skip" type="button">結果へ</button></div></div>
+          </div>
         </div>
         <section id="result" class="result" aria-labelledby="result-heading" hidden>
           <div class="result-header">
@@ -62,40 +66,62 @@
             <div class="result-total"><span>払い戻し</span><strong id="payout">0両</strong><small id="net"></small></div>
           </div>
           <ol id="order" class="order" aria-label="確定着順"></ol>
+          <section class="winning-board" aria-labelledby="winning-title">
+            <h3 id="winning-title">的中馬番とオッズ</h3><div id="winning-tickets"></div>
+          </section>
+          <details class="ticket-results" id="ticket-results"><summary>買った馬券の明細</summary><ol id="ticket-outcomes"></ol></details>
           <button id="next" class="primary next-race" type="button">次のレースへ</button>
         </section>
       </section>
-      <div class="controls">
-        <section class="field" id="field" aria-labelledby="field-title">
-          <div class="panel-heading"><h2 id="field-title">出走表</h2><span>単勝 / 複勝オッズ</span></div>
-          <div id="runners" class="runners" role="group" aria-label="馬券を買う馬"></div>
-          <div id="field-actions" class="field-actions" hidden><a href="#broadcast">選んだ馬を見る ↑</a><a href="#ticket">馬券へ ↓</a></div>
-        </section>
-        <form id="ticket" class="ticket" novalidate aria-labelledby="ticket-title">
-          <div class="panel-heading"><h2 id="ticket-title">馬券</h2><span id="boost"></span></div>
-          <div class="bet-types" role="group" aria-label="馬券の種類">
-            <button type="button" data-kind="win" aria-pressed="true"><b>単勝</b><small>1着を当てる</small></button>
-            <button type="button" data-kind="place" aria-pressed="false"><b>複勝</b><small>3着以内を当てる</small></button>
-          </div>
-          <p id="pick">出走表から馬を選んでね。</p>
-          <label for="stake">掛け金</label>
+      <form id="ticket" class="ticket" novalidate aria-labelledby="ticket-title">
+        <div class="panel-heading"><h2 id="ticket-title">馬券投票</h2><span id="poll-state">発売中</span><span id="boost"></span></div>
+        <div class="bet-types" id="bet-types" role="group" aria-label="馬券の種類"></div>
+        <p id="type-hint" class="type-hint"></p>
+        <div class="bet-modes" id="bet-modes" role="group" aria-label="馬券の買い方" hidden>
+          <button type="button" data-mode="normal" aria-pressed="true">通常</button>
+          <button type="button" data-mode="box" aria-pressed="false">ボックス</button>
+          <button type="button" data-mode="wheel" aria-pressed="false">流し</button>
+        </div>
+        <div id="runner-picks" class="runner-picks" role="group" aria-label="馬番を選ぶ"></div>
+        <p id="pick" class="pick">馬番を選んでね。</p>
+        <details id="market-panel" class="market-panel" open>
+          <summary>オッズボード <small id="market-count"></small></summary>
+          <div id="market" class="market" aria-label="馬券のオッズ"></div>
+        </details>
+        <div class="stake-controls">
+          <label for="stake">1点につき</label>
           <div class="stake"><input id="stake" type="text" value="10" maxlength="72" inputmode="numeric" autocomplete="off"><span>両</span></div>
           <div class="chips" role="group" aria-label="掛け金の候補">
-            <button type="button" data-stake="10">10</button><button type="button" data-stake="50">50</button><button type="button" data-stake="100">100</button><button type="button" data-stake="all">全額</button>
+            <button type="button" data-stake="1">1</button>
+            <button type="button" data-stake="10">10</button>
+            <button type="button" data-stake="50">50</button>
+            <button type="button" data-stake="100">100</button>
           </div>
-          <div class="estimate"><span>的中時の払い戻し</span><b id="estimate">—</b></div>
-          <button id="start" class="primary" type="submit" disabled>馬券を買って出走</button>
-          <button id="retry" class="primary" type="button" hidden>途中のレースを復元</button>
-          <p id="status" class="status" role="status"></p>
-          <a id="blocked-link" href="./casino.html" hidden>両カジノで途中の勝負に戻る →</a>
-          <a id="collect-link" href="./#learn" hidden>クイズで両を集める →</a>
-        </form>
-      </div>
+          <button id="rollover" class="rollover" type="button" hidden>前回の払戻を使う</button>
+        </div>
+        <button id="add-ticket" class="add-ticket" type="button" disabled>投票かごに入れる</button>
+        <section class="slip" aria-labelledby="slip-title">
+          <div class="slip-heading"><h3 id="slip-title">投票かご <span id="ticket-count">0点</span></h3><button id="clear-slip" type="button" hidden>全消去</button></div>
+          <p id="empty-slip">買いたい馬券をここに追加。</p>
+          <ol id="slip-list" aria-label="購入予定の馬券" hidden></ol>
+          <div class="slip-total"><span>合計</span><b id="total">0両</b></div>
+        </section>
+        <button id="start" class="primary" type="submit" disabled>投票を確定して発走</button>
+        <button id="watch" class="skip-race" type="button">観戦だけする</button>
+        <button id="retry" class="primary" type="button" hidden>途中のレースを復元</button>
+        <p id="status" class="status" role="status"></p>
+        <a id="blocked-link" href="./casino.html" hidden>両カジノで途中の勝負に戻る →</a>
+        <a id="collect-link" href="./#learn" hidden>クイズで両を集める →</a>
+      </form>
+      <section class="field" id="field" aria-labelledby="field-title">
+        <div class="panel-heading"><h2 id="field-title">出走表</h2><span>単勝 / 複勝</span></div>
+        <div id="runners" class="runners" role="group" aria-label="パドックで見る馬"></div>
+      </section>
     </div>
     <details class="rules">
       <summary>競馬の遊び方</summary>
-      <p>パドックと出走表で8頭の調子と脚質を見て、1頭を選んでね。単勝は1着、複勝は3着以内で的中。オッズは馬の力と調子をもとに、レースごとに決まります。</p>
-      <p>払い戻しには掛け金を含みます。基本配当の1両未満を切り捨てたあと、リボーン倍率を適用します。賭けるのはスロットや町づくりと共通のゲーム内通貨「両」です。</p>
+      <p>馬券の種類と馬番を選び、1点あたりの両を決めて投票かごに追加。ボックスは選んだ馬の全組み合わせ、流しは最初に選んだ馬を軸に相手を組み合わせます。馬単・3連単の流しでは軸が1着です。</p>
+      <p>確定時にまとめて引き落とします。両競馬は表示された固定オッズで払い戻します。的中券ごとに1両未満を切り捨て、合計にリボーン倍率を適用します。前回の競馬で50両以上を受け取ると、その払い戻しを次の投票の掛け金に設定できます。</p>
     </details>
   </main>
 </body>

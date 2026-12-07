@@ -1,18 +1,18 @@
 :root {
   color-scheme: dark;
-  --bg: #101c18;
-  --panel: #1a2b25;
-  --border: #40564a;
-  --text: #f2f0e5;
-  --muted: #adc1b5;
-  --gold: #f2d184;
-  --accent: #99dbab;
+  --bg: #0a1320;
+  --panel: #152536;
+  --border: #344f66;
+  --text: #f4f5f4;
+  --muted: #a9c3d2;
+  --gold: #ffd486;
+  --accent: #77e6ce;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body {
   margin: 0;
-  background: radial-gradient(ellipse at 50% 0, #244437, var(--bg) 68%);
+  background: radial-gradient(ellipse at 50% 0, #253e52, var(--bg) 68%);
   color: var(--text);
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic UI", sans-serif;
   line-height: 1.55;
@@ -20,7 +20,7 @@ body {
 a { color: inherit; text-underline-offset: .22em; }
 button, input { font: inherit; }
 button {
-  background: #263c32;
+  background: #20384a;
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 7px;
@@ -37,7 +37,7 @@ button:hover:not(:disabled), button[aria-pressed="true"] { border-color: var(--g
   display: flex;
   align-items: center;
   gap: clamp(14px, 3vw, 43px);
-  background: #121f1b;
+  background: #0e1a28;
   border-bottom: 1px solid var(--border);
 }
 .site-brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 800; white-space: nowrap; }
@@ -67,13 +67,13 @@ button:hover:not(:disabled), button[aria-pressed="true"] { border-color: var(--g
 .page-heading { display: flex; align-items: end; justify-content: space-between; gap: 14px; margin-bottom: 20px; }
 .back { color: var(--accent); font-size: .83rem; }
 h1, h2, p { margin: 0; }
-.page-heading h1 { font-size: clamp(2.35rem, 5vw, 4.15rem); line-height: 1.15; letter-spacing: .08em; margin-top: 5px; }
+.page-heading h1 { font-size: clamp(1.65rem, 3.6vw, 3.13rem); line-height: 1.15; letter-spacing: .035em; margin-top: 5px; }
 .course-details { display: grid; text-align: right; padding-bottom: 4px; }
-.course-details b { font-size: 1.05rem; white-space: nowrap; }
+.course-details b { font-size: .95rem; white-space: nowrap; }
 .course-details span, .panel-heading span { color: var(--muted); font-size: .75rem; font-variant-numeric: tabular-nums; }
 .course-details i { display: inline-block; width: 4px; height: 4px; border-radius: 50%; background: var(--gold); vertical-align: middle; margin: 0 5px; }
 
-.race-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(305px, 27%); gap: 16px; align-items: start; }
+.race-layout { display: grid; gap: 16px; }
 .broadcast, .field, .ticket, .rules { border: 1px solid var(--border); border-radius: 13px; background: var(--panel); }
 .broadcast { overflow: hidden; }
 .broadcast-bar, .panel-heading {
@@ -84,14 +84,13 @@ h1, h2, p { margin: 0; }
   gap: 12px;
   padding: 8px 13px;
 }
-.broadcast-bar { background: #1c2c25; }
 .broadcast-bar h2, .panel-heading h2 { font-size: 1rem; }
 .broadcast-bar h2 { display: flex; align-items: center; gap: 8px; }
-.phase-light { background: var(--accent); width: 8px; height: 8px; border-radius: 50%; box-shadow: 0 0 10px #99dbabb0; }
+.phase-light { background: var(--accent); width: 8px; height: 8px; border-radius: 50%; box-shadow: 0 0 10px #77e6ceb0; }
 .camera-switch { display: flex; gap: 5px; }
 .camera-switch button { min-height: 33px; padding: 3px 10px; font-size: .75rem; }
 .camera-switch button[aria-pressed="true"] { background: #365447; }
-.viewport { position: relative; aspect-ratio: 16/10; background: #92ae8a; border-block: 1px solid var(--border); }
+.viewport { position: relative; aspect-ratio: 16/9; background: #92ae8a; border-block: 1px solid var(--border); }
 .viewport canvas { display: block; width: 100%; height: 100%; }
 .view-message, .view-horse, .race-call {
   position: absolute;
@@ -129,10 +128,9 @@ progress { width: 100%; display: block; height: 6px; margin-top: 7px; accent-col
   border-left: 3px solid transparent;
   border-radius: 0;
 }
-.runner + .runner { border-top: 1px solid #40564a80; }
+.runner + .runner { border-top: 1px solid #344f6680; }
 .runner:focus-visible { outline-offset: -3px; }
 .runner:hover:not(:disabled), .runner[aria-pressed="true"] { background: #304b3c; border-left-color: var(--gold); }
-.runner[aria-disabled="true"] { cursor: default; }
 .runner-main, .runner-odds { min-width: 0; }
 .runner-main b { display: block; font-size: .89rem; overflow-wrap: anywhere; }
 .runner-main small { display: block; color: var(--muted); font-size: .70rem; }
@@ -150,22 +148,14 @@ progress { width: 100%; display: block; height: 6px; margin-top: 7px; accent-col
   font-variant-numeric: tabular-nums;
 }
 .rank-chip .horse-number { width: 21px; height: 21px; font-size: .69rem; }
-.controls { display: grid; gap: 13px; }
 .ticket { padding: 0 12px 11px; }
 .ticket .panel-heading { margin: 0 -12px 11px; }
-.bet-types { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
-.bet-types button { min-height: 47px; padding: 3px 7px; }
-.bet-types button[aria-pressed="true"] { color: var(--gold); background: #35483a; }
-.bet-types small { display: block; color: var(--muted); font-size: .68rem; }
-#pick { min-height: 1.5em; margin: 8px 0; font-size: .82rem; color: var(--accent); }
 .ticket label { display: block; font-size: .78rem; color: var(--muted); margin-bottom: 3px; }
 .stake { position: relative; }
 .stake input { width: 100%; min-height: 42px; border-radius: 7px; border: 1px solid var(--border); padding: 6px 34px 6px 11px; background: #13231d; color: var(--text); }
 .stake span { position: absolute; inset: 8px 11px auto auto; color: var(--muted); pointer-events: none; }
 .chips { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 7px; }
 .chips button { min-height: 35px; padding: 2px; font-size: .78rem; }
-.estimate { margin: 10px 0; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: .8rem; }
-.estimate b { color: var(--gold); text-align: right; overflow-wrap: anywhere; min-width: 0; }
 .primary {
   width: 100%;
   min-height: 45px;
@@ -199,14 +189,11 @@ progress { width: 100%; display: block; height: 6px; margin-top: 7px; accent-col
   .site-bar { padding-inline: 13px; }
   .race-page { padding: 14px 13px 32px; }
   .race-layout { grid-template-columns: minmax(0, 1fr); }
-  .viewport { aspect-ratio: 16/9; }
-  .controls { grid-template-columns: minmax(0, 1fr) minmax(230px, .8fr); align-items: start; }
 }
 @media (max-width: 530px) {
   .site-bar { display: grid; grid-template-columns: 1fr minmax(70px, auto); row-gap: 5px; }
   .site-bar nav { grid-column: 1/-1; grid-row: 2; justify-content: space-between; }
   .wallet { grid-column: 2; grid-row: 1; }
-  .controls { grid-template-columns: minmax(0, 1fr); }
   .order { grid-template-columns: minmax(0, 1fr); }
   .page-heading { margin-bottom: 13px; }
   .runner { min-height: 48px; }
@@ -216,7 +203,96 @@ progress { width: 100%; display: block; height: 6px; margin-top: 7px; accent-col
 .next-race { width: auto; min-width: 160px; margin-top: 14px; }
 .runner:disabled { opacity: 1; }
 
-.field-actions { display: none; }
-@media (max-width: 530px) {
-  .field-actions { display: flex; justify-content: space-between; gap: 10px; padding: 9px 10px; border-top: 1px solid var(--border); color: var(--accent); font-size: .79rem; }
+.race-nav { display: none; }
+.race-layout {
+  grid-template-columns: minmax(0, 1fr) minmax(350px, 33%);
+  grid-template-areas: "broadcast ticket" "field ticket";
+  align-items: start;
+}
+.broadcast { grid-area: broadcast; }
+.field { grid-area: field; }
+.ticket { grid-area: ticket; }
+.race-meter { display: grid; gap: 5px; }
+.race-meter progress { margin: 0; }
+.race-readouts { display: flex; justify-content: space-between; gap: 7px; align-items: center; color: var(--muted); font-size: .74rem; }
+.race-readouts b { color: var(--accent); }
+#race-clock { font-family: ui-monospace, monospace; color: var(--text); font-size: 1rem; }
+.race-actions { display: flex; gap: 5px; }
+.race-actions button, .slip-heading button { font-size: .75rem; padding: 3px 7px; min-height: 29px; }
+#poll-state { color: var(--accent); margin-left: auto; }
+#poll-state[data-closed] { color: var(--gold); }
+.race-call { background: #122437ec; }
+.ticket { padding: 0 12px 12px; background: linear-gradient(165deg, #1f394c, #142839 45%, #142637); }
+.ticket > .panel-heading { background: #0f2333; border-radius: 12px 12px 0 0; }
+button[aria-pressed="true"], .camera-switch button[aria-pressed="true"] { color: var(--gold); background: #334c54; border-color: var(--gold); }
+.bet-types { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.bet-types button { min-height: 37px; padding: 3px 0; font-size: .77rem; font-weight: 800; line-height: 1.15; border-radius: 5px; }
+.bet-types button[aria-pressed="true"] { background: var(--accent); color: #102c33; border-color: var(--accent); }
+.type-hint { padding: 6px 0; color: var(--muted); min-height: 29px; font-size: .75rem; }
+.bet-modes { display: flex; gap: 5px; margin-bottom: 7px; }
+.bet-modes button { flex: 1 1 0; min-height: 30px; font-size: .72rem; }
+.runner-picks { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; }
+.runner-picks button { position: relative; min-height: 35px; padding: 0; color: #18232d; background: var(--horse-color); font-weight: 900; font-size: .92rem; border: 2px solid transparent; }
+.runner-picks button[aria-pressed="true"] { color: #18232d; background: var(--horse-color); box-shadow: inset 0 0 0 2px #162b3e, 0 0 0 1px #ffdc9e; border-color: #ffdc9e; }
+.runner-picks small { position: absolute; inset: 1px 2px auto auto; background: #18232d; color: #fff; padding: 0 2px; border-radius: 3px; font-size: .53rem; }
+.pick { color: var(--accent); font-size: .78rem; min-height: 19px; margin: 6px 0 8px; }
+.market-panel { background: #102133; border: 1px solid var(--border); border-radius: 7px; }
+.market-panel summary { color: var(--text); cursor: pointer; font-size: .79rem; padding: 5px 8px; }
+.market-panel summary small { float: right; color: var(--muted); font-size: .72rem; }
+.market { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; max-height: 142px; overflow-y: auto; padding: 0 6px 6px; scrollbar-color: #53748c transparent; }
+.market button { display: flex; justify-content: space-between; align-items: center; gap: 4px; padding: 2px 5px; min-height: 25px; color: var(--accent); font-size: .73rem; font-variant-numeric: tabular-nums; background: #1b3246; }
+.market button[aria-pressed="true"] { background: #334a58; color: var(--gold); }
+.market p { color: var(--muted); font-size: .76rem; padding: 2px; grid-column: 1/-1; }
+.stake-controls { display: grid; grid-template-columns: auto minmax(90px, 1fr); align-items: center; gap: 5px 9px; margin: 9px 0 7px; }
+.stake-controls label { margin: 0; }
+.stake input { background: #0e2131; min-height: 35px; }
+.stake span { top: 5px; }
+.chips { grid-column: 1/-1; margin: 0; }
+.chips button, .rollover { min-height: 30px; }
+.rollover { grid-column: 1/-1; color: var(--gold); font-size: .75rem; }
+.add-ticket { width: 100%; min-height: 40px; background: #285361; color: #eafdf7; border-color: #43828c; font-size: .83rem; font-weight: 800; }
+.slip { margin: 9px 0; border: 1px solid var(--border); border-radius: 7px; background: #122337; }
+.slip-heading, .slip-total, .slip li, .winning-ticket, .ticket-results li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.slip-heading, .slip-total, #empty-slip { padding: 5px 8px; }
+.slip-heading h3, .winning-board h3 { font-size: .84rem; margin: 0; }
+.slip-heading h3 span { color: var(--accent); font-size: .73rem; margin-left: 5px; }
+.slip-total { border-top: 1px solid var(--border); color: var(--muted); font-size: .8rem; }
+.slip-total b { color: var(--gold); font-size: 1.08rem; overflow-wrap: anywhere; text-align: right; }
+#empty-slip { color: var(--muted); font-size: .72rem; }
+.slip ol, .ticket-results ol { list-style: none; padding: 0; margin: 0; max-height: 158px; overflow: auto; scrollbar-color: #53748c transparent; }
+.slip li, .ticket-results li { border-top: 1px solid #344f6677; padding: 4px 8px; min-width: 0; font-size: .73rem; }
+.slip li button { min-width: 29px; min-height: 29px; padding: 1px 4px; }
+.slip li span:last-of-type, .ticket-results li span:last-of-type { text-align: right; overflow-wrap: anywhere; }
+#watch { width: 100%; margin-top: 6px; }
+.result { background: #182f41; }
+.order li { background: #112437; grid-template-columns: 26px 28px minmax(0, 1fr) auto; }
+.order li small { text-align: right; }
+.order li small b { display: block; color: var(--text); font-variant-numeric: tabular-nums; }
+.winning-board { padding: 9px; margin-top: 12px; background: #122539; border-radius: 7px; }
+#winning-tickets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 13px; padding-top: 6px; }
+.winning-ticket { border-top: 1px solid var(--border); padding-top: 4px; font-size: .73rem; }
+.winning-ticket span { color: var(--accent); }
+.ticket-results { margin-top: 10px; font-size: .8rem; }
+.ticket-results summary { cursor: pointer; }
+.ticket-results li[data-hit] { color: var(--accent); }
+.field .runners { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.field .runner { grid-template-columns: 28px minmax(0, 1fr) auto; min-height: 44px; background: #172c3f; }
+.field .runner[aria-pressed="true"], .field .runner:hover { background: #285166; }
+.field .runner:nth-child(even) { border-inline-start: 1px solid var(--border); }
+
+@media (max-width: 850px) {
+  .race-nav { display: flex; gap: 6px; margin: -8px 0 10px; }
+  .race-nav a { flex: 1; text-align: center; padding: 5px 2px; border: 1px solid var(--border); background: var(--panel); border-radius: 5px; color: var(--accent); font-size: .74rem; text-decoration: none; }
+  .race-layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "broadcast" "ticket" "field"; }
+}
+@media (max-width: 460px) {
+  .page-heading { align-items: start; gap: 4px; }
+  .course-details { padding-top: 2px; }
+  .course-details b, .course-details span { font-size: .69rem; }
+  .course-details span { max-width: 118px; }
+  .course-details i { margin: 0 1px; }
+  .field .runners { grid-template-columns: minmax(0, 1fr); }
+  .field .runner:nth-child(even) { border-inline-start: 3px solid transparent; }
+  .field .runner[aria-pressed="true"] { border-inline-start-color: var(--gold); }
+  #winning-tickets { grid-template-columns: minmax(0, 1fr); }
 }

@@ -13,6 +13,7 @@
   $('rebirthCost').textContent=limited?'—':money(cost);$('rebirthCost').title=limited?'上限10,000回':M.full(cost)+'両';
   $('rebirthBalance').textContent=money(w.balance);$('rebirthBalance').title=M.full(w.balance)+'両';
   $('rebirthProgress').value=limited||enough?10000:Number(BigInt(M.full(w.balance))*10000n/BigInt(M.full(cost)));
+  $('rebirthResume').href=w.pending?.game==='horse'?'./horse-racing.html':'./casino.html';
   $('rebirthResume').hidden=!blocked;$('rebirthResume').textContent=w.pending?'途中の勝負を復元する →':'残り'+w.slotBonus?.remaining+'回の無料スピンを再開 →';
   $('rebirthRemaining').textContent=w.unavailable?'両の記録を読み込めません。保存設定を確認してからページを開き直してください。':limited?'リボーンは現在10,000回までです。':blocked?'カジノの勝負・無料スピンを終えるとリボーンできます。':enough?'準備が整いました。次の境地へ進めます。':'あと '+money(M.sub(cost,w.balance));
   $('rebirthStart').textContent=limited?'上限に到達':'リボーンする';

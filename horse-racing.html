@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>両競馬｜歴史キッズ</title>
+  <meta name="description" content="3Dパドックで8頭の調子を見比べて、両で単勝・複勝に挑戦。歴史キッズの両で遊べる競馬ゲーム。">
+  <link rel="canonical" href="https://historykids.github.io/horse-racing.html">
+  <link rel="icon" href="./favicon.ico">
+  <link rel="stylesheet" href="./assets/ui/horse-racing.css?v=ryo-race-1">
+  <script defer src="./assets/ui/amounts.js?v=expansion-20261020"></script>
+  <script defer src="./assets/ui/bitcoin-rules.js?v=royal-20261016"></script>
+  <script defer src="./assets/ui/pachinko-rules.js?v=expansion-20261020"></script>
+  <script defer src="./assets/ui/horse-rules.js?v=ryo-race-1"></script>
+  <script defer src="./assets/ui/wallet.js?v=ryo-race-1"></script>
+  <link rel="stylesheet" href="./assets/ui/account.css?v=account-20261021">
+  <script defer src="./assets/ui/account-data.js?v=neon-snake-20261103-r1"></script>
+  <script defer src="./assets/ui/ranking-config.js?v=wealth-20261008"></script>
+  <script defer src="./assets/ui/account-sync.js?v=account-session-20261021"></script>
+  <script defer src="./assets/ui/horse-racing.js?v=ryo-race-1"></script>
+</head>
+<body>
+  <a class="skip" href="#field">出走表へ</a>
+  <header class="site-bar">
+    <a class="site-brand" href="./#games"><span aria-hidden="true">歴</span>歴史キッズ</a>
+    <nav aria-label="サイトメニュー">
+      <a href="./casino.html">両カジノ</a>
+      <a href="./#learn">両を集める</a>
+      <a data-account-link href="./account.html?next=horse-racing.html">ログイン</a>
+    </nav>
+    <div class="wallet"><small>所持金</small><b id="balance">—</b></div>
+  </header>
+  <main class="race-page">
+    <div class="page-heading">
+      <div><a class="back" href="./casino.html">‹ 両カジノ</a><h1>両競馬</h1></div>
+      <div class="course-details"><b>青葉競馬場</b><span>芝 1600m <i></i> 8頭</span></div>
+    </div>
+    <div class="race-layout">
+      <section class="broadcast" id="broadcast" aria-label="パドックとレース中継">
+        <div class="broadcast-bar">
+          <h2><span class="phase-light" aria-hidden="true"></span><span id="phase">パドック</span></h2>
+          <div class="camera-switch" role="group" aria-label="カメラ">
+            <button type="button" id="camera-wide" aria-pressed="true">全体</button>
+            <button type="button" id="camera-horse" aria-pressed="false" disabled>選択馬を追う</button>
+          </div>
+        </div>
+        <div id="viewport" class="viewport">
+          <canvas id="scene" role="img" aria-label="青葉競馬場の3Dパドックとレース。出走馬と着順は画面下の文字でも確認できます"></canvas>
+          <canvas id="map" role="img" aria-label="競馬場を上から見た馬の位置" hidden></canvas>
+          <span id="view-message" class="view-message">パドックを準備中…</span>
+          <div id="race-call" class="race-call" hidden></div>
+          <div id="view-horse" class="view-horse" hidden></div>
+        </div>
+        <div class="broadcast-footer">
+          <div id="ticker" class="ticker"><span>出走表で馬を選ぶと、カメラで追えるよ。</span></div>
+          <button id="skip" class="skip-race" type="button" hidden>結果を見る</button>
+          <progress id="distance" max="1600" value="0" aria-label="先頭馬の走行距離" hidden></progress>
+        </div>
+        <section id="result" class="result" aria-labelledby="result-heading" hidden>
+          <div class="result-header">
+            <div><h2 id="result-heading" tabindex="-1">レース結果</h2><p id="result-ticket"></p></div>
+            <div class="result-total"><span>払い戻し</span><strong id="payout">0両</strong><small id="net"></small></div>
+          </div>
+          <ol id="order" class="order" aria-label="確定着順"></ol>
+          <button id="next" class="primary next-race" type="button">次のレースへ</button>
+        </section>
+      </section>
+      <div class="controls">
+        <section class="field" id="field" aria-labelledby="field-title">
+          <div class="panel-heading"><h2 id="field-title">出走表</h2><span>単勝 / 複勝オッズ</span></div>
+          <div id="runners" class="runners" role="group" aria-label="馬券を買う馬"></div>
+          <div id="field-actions" class="field-actions" hidden><a href="#broadcast">選んだ馬を見る ↑</a><a href="#ticket">馬券へ ↓</a></div>
+        </section>
+        <form id="ticket" class="ticket" novalidate aria-labelledby="ticket-title">
+          <div class="panel-heading"><h2 id="ticket-title">馬券</h2><span id="boost"></span></div>
+          <div class="bet-types" role="group" aria-label="馬券の種類">
+            <button type="button" data-kind="win" aria-pressed="true"><b>単勝</b><small>1着を当てる</small></button>
+            <button type="button" data-kind="place" aria-pressed="false"><b>複勝</b><small>3着以内を当てる</small></button>
+          </div>
+          <p id="pick">出走表から馬を選んでね。</p>
+          <label for="stake">掛け金</label>
+          <div class="stake"><input id="stake" type="text" value="10" maxlength="72" inputmode="numeric" autocomplete="off"><span>両</span></div>
+          <div class="chips" role="group" aria-label="掛け金の候補">
+            <button type="button" data-stake="10">10</button><button type="button" data-stake="50">50</button><button type="button" data-stake="100">100</button><button type="button" data-stake="all">全額</button>
+          </div>
+          <div class="estimate"><span>的中時の払い戻し</span><b id="estimate">—</b></div>
+          <button id="start" class="primary" type="submit" disabled>馬券を買って出走</button>
+          <button id="retry" class="primary" type="button" hidden>途中のレースを復元</button>
+          <p id="status" class="status" role="status"></p>
+          <a id="blocked-link" href="./casino.html" hidden>両カジノで途中の勝負に戻る →</a>
+          <a id="collect-link" href="./#learn" hidden>クイズで両を集める →</a>
+        </form>
+      </div>
+    </div>
+    <details class="rules">
+      <summary>競馬の遊び方</summary>
+      <p>パドックと出走表で8頭の調子と脚質を見て、1頭を選んでね。単勝は1着、複勝は3着以内で的中。オッズは馬の力と調子をもとに、レースごとに決まります。</p>
+      <p>払い戻しには掛け金を含みます。基本配当の1両未満を切り捨てたあと、リボーン倍率を適用します。賭けるのはスロットや町づくりと共通のゲーム内通貨「両」です。</p>
+    </details>
+  </main>
+</body>
+</html>

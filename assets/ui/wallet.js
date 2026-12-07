@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const KEY = 'hk_wallet_v2', M = window.HKAmounts, P=M.rebirth;
-  const games = ['janken', 'roulette', 'slots', 'bitcoin', 'sicbo', 'poker','pachinko'];
+  const games = ['janken', 'roulette', 'slots', 'bitcoin', 'sicbo', 'poker','pachinko','horse'];
   const integer = M.integer, within = M.valid;
   const amountKeys = new Set(['balance','stake','slotStake','payout','creditedPayout','basePayout']);
   const validCodes = codes => Array.isArray(codes) && codes.length <= 100 && new Set(codes).size === codes.length && codes.every(code => typeof code === 'string' && /^\d{1,16}$/.test(code));
@@ -40,6 +40,10 @@
     const cards=[...data.hand,...data.deck];return new Set(cards).size===52&&cards.every(card=>typeof card==='string'&&/^[2-9TJQKA][SHDC]$/.test(card));
   }
   function validPachinko(round){return !!window.HKPachinkoRules?.valid(round.data)&&M.cmp(round.basePayout??round.payout,window.HKPachinkoRules.payout(round.stake,round.data))===0;}
+  function validHorse(round) {
+    const rules = window.HKHorseRules;
+    return !!rules?.valid(round.data) && M.cmp(round.basePayout ?? round.payout, rules.payout(round.stake, round.data)) === 0;
+  }
   function read() {
     const raw = localStorage.getItem(KEY);
     if (raw) {
@@ -59,6 +63,7 @@
         if(r.game==='poker'&&(!(validPokerDeal(r.data)||r.data?.version===2&&r.data.phase==='online'&&r.data.ticket===r.id&&/^[A-Za-z0-9_-]{16,64}$/.test(r.id))||r.variant!=='king'||r.payout!==0))throw Error('wallet-invalid');
         if (r.game === 'sicbo' && !validSicbo(r)) throw Error('wallet-invalid');
         if(r.game==='pachinko'&&!validPachinko(r))throw Error('wallet-invalid');
+        if(r.game==='horse'&&!validHorse(r))throw Error('wallet-invalid');
       }
       return value;
     }
@@ -144,6 +149,7 @@
       const round = { id: uid(), game, variant, rebirths:w.rebirths, boostVersion:P.boostVersion, basePayout:outcome.payout, stake:cost, payout:refund(game,outcome.data)?outcome.payout:P.casinoBoost(outcome.payout,w.rebirths,variant), data: outcome.data, at: Date.now(), ...(game==='slots'?{freeSpin,slotStake}:{}) };
       if(game==='sicbo' && !validSicbo(round))throw Error('invalid-payout');
       if(game==='pachinko'&&!validPachinko(round))throw Error('invalid-payout');
+      if(game==='horse'&&!validHorse(round))throw Error('invalid-payout');
       if(freeSpin)w.slotBonus.remaining--;
       w.balance=M.sub(w.balance,cost); w.pending = round;
       return round;

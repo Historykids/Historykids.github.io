@@ -15,7 +15,7 @@
   const rate=n=>P.casinoFactor(count(),n,variant);
   const locked=()=>!P.unlocked(game,variant,count());
   const symbolName=id=>vipSlots()?{cherry:'チェリー',lemon:'金剛石（レモン）',bell:'王冠（ベル）',bar:'金塊（BAR）',seven:'7',bonus:'鳳（ボーナス）'}[id]:R.symbols.find(s=>s.id===id).name;
-  const displayName=r=>r.variant==='sovereign'?'王者のスロット':r.variant==='silver'?'銀のルーレット':r.variant==='gold'?'金のスロット':names[r.game];
+  const displayName=r=>r.game==='horse'?'両競馬':r.variant==='sovereign'?'王者のスロット':r.variant==='silver'?'銀のルーレット':r.variant==='gold'?'金のスロット':names[r.game];
   const B = window.HKBitcoinRules;
   let btcRange = 60;
   let direction = 'up', btcFeed = null, btcState = {quote:null,points:[],live:false}, btcTimer = null;
@@ -55,7 +55,7 @@
     return '<p class="payout-boost">リボーン '+count()+'回 · 本来の配当 ×'+P.casinoFactor(count(),1,variant)+(variant==='sovereign'?'（通常台の1.2倍）':'')+'。倍率表は適用後です。1両未満は切り捨て、あいこ・返金は掛け金のみ戻ります。</p>'+box.innerHTML;
   }
   function renderHistory(wallet) {
-    const history=wallet.history.filter(r=>r&&names[r.game]&&M.valid(r.stake)&&M.integer(r.payout)).slice(0,8);
+    const history=wallet.history.filter(r=>r&&(names[r.game]||r.game==='horse')&&M.valid(r.stake)&&M.integer(r.payout)).slice(0,8);
     $('roundHistory').innerHTML=history.length?history.map(r=>{const net=M.sub(r.creditedPayout??r.payout,r.stake);return '<li class="'+(net>0?'history-win':'')+'"><small>'+displayName(r)+'</small><strong>'+(net>0?'＋':'')+money(net)+'</strong><span>掛け金 '+money(r.stake)+'<br>払い戻し '+money(r.creditedPayout??r.payout)+'</span></li>';}).join(''):'<li class="history-empty">まだ記録はありません。最初の一勝負へ。</li>';
     $('rouletteRecent').innerHTML=history.filter(r=>r.game==='roulette'&&Number.isInteger(r.data?.number)).slice(0,5).map(r=>'<span class="'+R.color(r.data.number)+'">'+r.data.number+'</span>').join('');
   }
@@ -116,10 +116,11 @@
     $('slotBonus').classList.toggle('active',!!wallet.slotBonus?.remaining||lastFree);
     $('slotBonusTitle').textContent=blockedBonus?displayName({game:'slots',variant:bonus().variant||'standard'})+'の無料スピンが残っています':lastFree?'ボーナス中！最後の無料スピン':wallet.slotBonus?.remaining?'ボーナス中！残り '+wallet.slotBonus.remaining+' 回':'ボーナスチャンス';
     $('slotBonusDetail').textContent=blockedBonus?'残り'+bonus().remaining+'回。無料スピンを再開すると、掛け金0両で続けられます。':wallet.slotBonus?.remaining||lastFree?'掛け金0両 · '+money(wallet.slotBonus.stake)+'を基準に配当2倍 × リボーン'+P.factor(count())+'倍'+(variant==='sovereign'?' × VIP1.2倍':''):'「'+(vipSlots()?'鳳':'両')+'」が画面内に3つ以上で、無料スピン5回＋配当2倍';
-    $('casinoResume').hidden=!(wallet.unavailable||wallet.pending&&!active&&!starting||bonus()&&(game!=='slots'||blockedBonus));$('casinoResume').disabled=starting||settling||!!active;$('casinoResume').textContent=wallet.unavailable?'保存状態を再確認':wallet.pending?'途中の勝負を復元する':'無料スピンを再開する';
+    $('casinoResume').hidden=!(wallet.unavailable||wallet.pending&&!active&&!starting||bonus()&&(game!=='slots'||blockedBonus));$('casinoResume').disabled=starting||settling||!!active;$('casinoResume').textContent=wallet.unavailable?'保存状態を再確認':wallet.pending?.game==='horse'?'途中の競馬に戻る':wallet.pending?'途中の勝負を復元する':'無料スピンを再開する';
     V?.render({variant,rebirths:count(),locked:isLocked,busy,factor:P.casinoFactor(count(),1,variant)});
     if(isLocked)status('🔒 リボーン'+required()+'回で解放されます。ほかのカジノは上の選択バーから遊べます。');
     else if(wallet.unavailable)status('両の記録を読み込めません。ブラウザの保存設定を確認してね。',true);
+    else if(wallet.pending?.game==='horse')status('両競馬のレースが途中です。「途中の競馬に戻る」から結果を確認できます。');
     else if(wallet.pending&&!active&&!starting&&wallet.pending.data?.version!==2)status(wallet.pending.game==='poker'?'別の画面でポーカーが始まっています。ページを読み直すと手札を復元できます。':'前の勝負を確認しています…');
     else if(blockedBonus)status('無料スピンが別の台に残っています。「無料スピンを再開する」から続けられます。');
     else if(!busy&&!free&&validStake(amount)&&M.cmp(amount,wallet.balance)>0)status('両が足りません。掛け金を小さくするか、クイズで両を集めよう。',true);
@@ -329,6 +330,7 @@
     if(wallet.unavailable){refresh();status('両の保存記録を読み込めません。記録を削除せず、ブラウザの保存設定を確認してから再試行してください。',true);return;}
     reconcileActive(wallet);const round=wallet.pending;
     if(!round){const b=bonus();if(b){const tab=$((b.variant==='gold'||b.variant==='sovereign')?'tab-'+b.variant:'tab-slots');tab.click();tab.focus();status('無料スピンを復元しました。残り'+b.remaining+'回、掛け金0両で続けられます。');}else refresh();return;}
+    if(round.game==='horse'){location.assign('./horse-racing.html');return;}
     active=null;stopAnimation();selectGame(round.game,false,round.variant||'standard');active=round;
     if(round.game==='poker'&&round.data?.version===2){active=null;window.HKOnlinePoker?.open();status('対戦部屋に再接続しています。');}
     else if(round.game==='poker'){renderRoyal(wallet);refresh();status('途中の手札を復元しました。残すカードを選んで交換しよう。');}
@@ -417,10 +419,10 @@
   $('mobilePlayRound').onclick=play;
   $('casinoResume').onclick=resumeSaved;
   window.addEventListener('hk-wallet-change',()=>{reconcileActive(W.snapshot());refresh();});
-  window.addEventListener('focus',()=>{const wallet=W.snapshot();reconcileActive(wallet);if(wallet.pending&&!starting&&!settling&&(!active||Date.now()-(wallet.pending.at||0)>15000))resumeSaved();else refresh();});
+  window.addEventListener('focus',()=>{const wallet=W.snapshot();reconcileActive(wallet);if(wallet.pending&&wallet.pending.game!=='horse'&&!starting&&!settling&&(!active||Date.now()-(wallet.pending.at||0)>15000))resumeSaved();else refresh();});
   makeWheel();makeBoard();idleReels();makeDice();makeSicboBoard();
   const wallet=W.snapshot();if(wallet.pending?.game==='bitcoin')direction=wallet.pending.data.direction;$('stake').value=wallet.pending?.game==='poker'?M.full(wallet.pending.stake):M.cmp(wallet.balance,0)>0?(M.cmp(wallet.balance,10)<0?M.full(wallet.balance):10):10;
   selectGame(wallet.pending?.game||(wallet.slotBonus?.remaining>0?'slots':new URLSearchParams(location.search).get('game')),false,wallet.pending?.variant||(wallet.slotBonus?.remaining>0?wallet.slotBonus.variant:'standard')||'standard');
   if(new URLSearchParams(location.search).has('variant')){const url=new URL(location.href);url.searchParams.delete('variant');url.searchParams.set('game',['poker','pachinko'].includes(game)?'janken':game);history.replaceState(null,'',url);}renderBets();renderSicboBets();
-  if(wallet.pending)resumeSaved();
+  if(wallet.pending&&wallet.pending.game!=='horse')resumeSaved();
 })();

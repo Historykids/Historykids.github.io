@@ -161,3 +161,10 @@ body[data-casino-variant=gold] .table-area{background:radial-gradient(ellipse at
 .casino-tabs #tab-sovereign.room-locked>span,.casino-tabs #tab-sovereign.room-locked>b,.casino-tabs #tab-sovereign.room-locked>small{opacity:.72}
 
 .casino-recover{width:100%;padding:12px;margin-top:12px;border:1px solid var(--gold-dark);border-radius:8px;background:var(--panel);color:var(--gold);font:inherit;font-size:.72rem;font-weight:700;line-height:1.6}.casino-recover:disabled{opacity:.5}
+
+.casino-race-link{display:flex;align-items:center;gap:14px;margin:0 0 16px;padding:12px 16px;border:1px solid #829c76;border-radius:10px;background:#203b30;color:#f7efd7;text-decoration:none}
+.casino-race-link:hover,.casino-race-link:focus-visible{border-color:#f0cf81;background:#2a4b3c}
+.casino-race-link>span{font-size:1.55rem}
+.casino-race-link b,.casino-race-link small{display:block}
+.casino-race-link small{margin-top:3px;color:#cbdccc}
+.casino-race-link i{margin-left:auto;font-style:normal;color:#f0cf81}

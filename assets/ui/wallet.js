@@ -176,7 +176,7 @@
       if(result.game==='slots'&&!result.freeSpin&&result.data?.bonusTriggered===true)w.slotBonus={remaining:5,stake:result.slotStake||result.stake,variant:result.variant};
       if (result.game === 'horse') {
         const rules = window.HKHorseRules;
-        if (result.data.version === 3) w.horseForm = rules.formAfter(w.horseForm, result.data);
+        if (result.data.version >= 3) w.horseForm = rules.formAfter(w.horseForm, result.data);
         // Keep the best result even after it leaves the eight-round history.
         const best = rules.bestPayout({ horseBest: w.horseBest, history: [result, ...w.history] });
         if (best) w.horseBest = best;

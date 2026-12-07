@@ -4,22 +4,22 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>両競馬｜歴史キッズ</title>
-  <meta name="description" content="実在の競馬場をモデルにした3D重賞。出走表で8頭の戦績を見比べて、両で単勝から3連単まで投票。歴史キッズの両で遊べる競馬ゲーム。">
+  <meta name="description" content="実在の競馬場をモデルにした3D重賞。出走表で14〜18頭の戦績を見比べて、両で単勝から3連単まで投票。歴史キッズの両で遊べる競馬ゲーム。">
   <link rel="canonical" href="https://historykids.github.io/horse-racing.html">
   <link rel="icon" href="./favicon.ico">
-  <link rel="stylesheet" href="./assets/ui/horse-racing.css?v=horse-rank-1">
+  <link rel="stylesheet" href="./assets/ui/horse-racing.css?v=horse-field-1">
   <script type="importmap">{"imports":{"three":"./assets/vendor/three.module.js"}}</script>
   <script defer src="./assets/ui/amounts.js?v=expansion-20261020"></script>
   <script defer src="./assets/ui/bitcoin-rules.js?v=royal-20261016"></script>
   <script defer src="./assets/ui/pachinko-rules.js?v=expansion-20261020"></script>
-  <script defer src="./assets/ui/horse-rules.js?v=horse-rank-1"></script>
-  <script defer src="./assets/ui/wallet.js?v=horse-rank-1"></script>
+  <script defer src="./assets/ui/horse-rules.js?v=horse-field-1"></script>
+  <script defer src="./assets/ui/wallet.js?v=horse-field-1"></script>
   <link rel="stylesheet" href="./assets/ui/account.css?v=account-20261021">
   <script defer src="./assets/ui/account-data.js?v=neon-snake-20261103-r1"></script>
   <script defer src="./assets/ui/ranking-config.js?v=wealth-20261008"></script>
   <script defer src="./assets/ui/account-sync.js?v=account-session-20261021"></script>
   <script defer src="./assets/ui/horse-ranking.js?v=horse-rank-1"></script>
-  <script defer src="./assets/ui/horse-racing.js?v=horse-rank-1"></script>
+  <script defer src="./assets/ui/horse-racing.js?v=horse-field-1"></script>
 </head>
 <body>
   <a class="skip" href="#ticket">投票へ</a>
@@ -79,7 +79,7 @@
           <section class="winning-board" aria-labelledby="winning-title">
             <h3 id="winning-title">的中馬番とオッズ</h3><div id="winning-tickets"></div>
           </section>
-          <details class="ticket-results" id="ticket-results"><summary>買った馬券の明細</summary><ol id="ticket-outcomes"></ol></details>
+          <details class="ticket-results" id="ticket-results"><summary>買った馬券の明細</summary><ol id="ticket-outcomes"></ol><div id="ticket-outcomes-pages" class="list-pages" role="group" aria-label="買った馬券の明細のページ" hidden><button type="button" data-page="-1">前へ</button><span aria-live="polite"></span><button type="button" data-page="1">次へ</button></div></details>
           <button id="next" class="primary next-race" type="button">次のレースを抽選</button>
         </section>
       </section>
@@ -97,6 +97,7 @@
         <details id="market-panel" class="market-panel" open>
           <summary>オッズボード <small id="market-count"></small></summary>
           <div id="market" class="market" aria-label="馬券のオッズ"></div>
+          <div id="market-pages" class="list-pages" role="group" aria-label="オッズボードのページ" hidden><button type="button" data-page="-1">前へ</button><span aria-live="polite"></span><button type="button" data-page="1">次へ</button></div>
         </details>
         <div class="stake-controls">
           <label for="stake">1点につき</label>
@@ -114,6 +115,7 @@
           <div class="slip-heading"><h3 id="slip-title">投票かご <span id="ticket-count">0点</span></h3><button id="clear-slip" type="button" hidden>全消去</button></div>
           <p id="empty-slip">買いたい馬券をここに追加。</p>
           <ol id="slip-list" aria-label="購入予定の馬券" hidden></ol>
+          <div id="slip-list-pages" class="list-pages" role="group" aria-label="投票かごのページ" hidden><button type="button" data-page="-1">前へ</button><span aria-live="polite"></span><button type="button" data-page="1">次へ</button></div>
           <div class="slip-total"><span>合計</span><b id="total">0両</b></div>
         </section>
         <button id="start" class="primary" type="submit" disabled>投票を確定して発走</button>
@@ -130,7 +132,7 @@
     </div>
     <details class="rules">
       <summary>競馬の遊び方</summary>
-      <p>出走馬と競走成績はゲーム内の架空データです。競馬場は実在のコースの距離、回り方、直線や坂をもとにした3Dモデルです。</p>
+      <p>出走頭数はJRAの直近の開催結果をもとにしています。出走馬と競走成績はゲーム内の架空データです。競馬場は実在のコースの距離、回り方、直線や坂をもとにした3Dモデルです。</p>
       <p>馬券の種類と馬番を選び、1点あたりの両を決めて投票かごに追加。ボックスは選んだ馬の全組み合わせ、流しは最初に選んだ馬を軸に相手を組み合わせます。馬単・3連単の流しでは軸が1着です。</p>
       <p>確定時にまとめて引き落とします。両競馬は表示された固定オッズで払い戻します。的中券ごとに1両未満を切り捨て、合計にリボーン倍率を適用します。前回の競馬で50両以上を受け取ると、その払い戻しを次の投票の掛け金に設定できます。</p>
     </details>

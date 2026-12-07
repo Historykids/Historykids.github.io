@@ -96,3 +96,19 @@ test('recomputes saved ticket outcomes and sorts exact amounts with shared ranks
     assert.equal((await request(h, path)).body.entries.length, 2);
   } finally { h.close(); }
 });
+
+test('the board accepts payouts from an expanded field using the saved gate numbers', async () => {
+  const h = await harness();
+  try {
+    const stake = 30;
+    const data = R.drawFullEvent('derby', 42, 18, [{ kind: 'trifecta', horses: [18, 17, 16], stake }], max => max - 1);
+    const basePayout = R.payout(stake, data);
+    const payout = M.rebirth.casinoBoost(basePayout, 2, 'standard', 2);
+    const round = { ...horseRound(stake), data, basePayout, payout, creditedPayout: payout };
+    const player = await create(h, 'full_field', 0, progress([], round));
+    const result = await request(h, path + '/register', {}, player.token);
+    assert.equal(result.status, 200);
+    assert.equal(result.body.own.amount, M.full(payout));
+    assert.equal(result.body.own.race, '日本ダービー');
+  } finally { h.close(); }
+});

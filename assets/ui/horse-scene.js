@@ -195,14 +195,14 @@ function grandstand(parent, x, route) {
     title.rotation.y = Math.PI;
   }
 }
-function paddock(parent, lawn, gravelTexture, route) {
-  const curve = (f, r) => v(Math.cos(f * tau) * r, 0, Math.sin(f * tau) * r);
+function paddock(parent, lawn, gravelTexture, route, scale) {
+  const curve = (f, r) => v(Math.cos(f * tau) * r * scale, 0, Math.sin(f * tau) * r * scale);
   ground(parent, lawn, 370, 370, -.045);
   for (const [a, b, material] of [[10.1, 14.0, gravelTexture], [14.0, 16.8, gravel]]) strip(parent, curve, a, b, material, .006);
-  fence(parent, curve, 9.8, rail, 56);
-  fence(parent, curve, 14.1, iron, 64);
+  fence(parent, curve, 9.8, rail, Math.round(56 * scale));
+  fence(parent, curve, 14.1, iron, Math.round(64 * scale));
   for (let i = 0; i < 8; i++) {
-    const a = i / 8 * tau, x = Math.cos(a) * 18.5, z = Math.sin(a) * 18.5;
+    const a = i / 8 * tau, x = Math.cos(a) * 18.5 * scale, z = Math.sin(a) * 18.5 * scale;
     mesh(parent, cylinder, concrete, [x, .23, z], [.78, .46, .78]);
     for (let j = 0; j < 4; j++) {
       const c = v(x + Math.cos(j * 1.57) * .35, .69 + j % 2 * .18, z + Math.sin(j * 1.57) * .35);
@@ -219,9 +219,10 @@ function paddock(parent, lawn, gravelTexture, route) {
   mesh(parent, cylinder, matte('#649d9c'), [0, .311, 0], [1.17, .028, 1.17], false);
   mesh(parent, cylinder, concrete, [0, .49, 0], [.29, .39, .29]);
   mesh(parent, sphere, concrete, [0, .73, 0], [.45, .115, .45]);
-  for (const x of [-5.7, 5.7]) mesh(parent, box, iron, [x, 2.45, -16.5], [.24, 4.9, .30]);
-  mesh(parent, box, iron, [0, 4.7, -16.55], [12, 1.78, .4]);
-  sign(parent, route.venue + '  パドック', [0, 4.7, -16.33], 11.7, 1.54, route.color);
+  const signZ = -16.5 * scale;
+  for (const x of [-5.7, 5.7]) mesh(parent, box, iron, [x, 2.45, signZ], [.24, 4.9, .30]);
+  mesh(parent, box, iron, [0, 4.7, signZ - .05], [12, 1.78, .4]);
+  sign(parent, route.venue + '  パドック', [0, 4.7, signZ + .17], 11.7, 1.54, route.color);
   for (const x of [-28, 30]) {
     mesh(parent, box, concrete, [x, 1.5, -29], [16, 3, 7]);
     mesh(parent, box, roof, [x, 3.1, -29], [17, .36, 8]);
@@ -231,41 +232,42 @@ function paddock(parent, lawn, gravelTexture, route) {
   return curve;
 }
 
-function stadium(parent, lawn, grit, route) {
+function stadium(parent, lawn, grit, route, field) {
   const { radius, lap, goal, metres, direction, branch } = route;
+  const half = Math.max(7.5, Math.ceil(field * laneWidth / 2 + .7) + .5);
   ground(parent, lawn, 1600, 1040, -.04);
   const curve = (f, r) => fromPoint(R.point(f * lap, r - radius, route));
   const embankment = (f, r) => {
     const p = curve(f, r);
-    p.y *= 1 - clamp((Math.abs(r - radius) - 9) / 12);
+    p.y *= 1 - clamp((Math.abs(r - radius) - half - 1.5) / 12);
     return p;
   };
-  strip(parent, embankment, radius - 23, radius - 7.5, lawn, -.012, 390);
-  strip(parent, embankment, radius + 7.5, radius + 23, lawn, -.012, 390);
-  strip(parent, embankment, radius - 9.1, radius - 7.5, grit, .001, 390);
-  strip(parent, embankment, radius + 7.5, radius + 11, grit, .005, 390);
-  strip(parent, curve, radius - 7.5, radius + 7.5, matte('#789b51'), .004, 390);
+  strip(parent, embankment, radius - 23, radius - half, lawn, -.012, 390);
+  strip(parent, embankment, radius + half, radius + 23, lawn, -.012, 390);
+  strip(parent, embankment, radius - half - 1.6, radius - half, grit, .001, 390);
+  strip(parent, embankment, radius + half, radius + half + 3.5, grit, .005, 390);
+  strip(parent, curve, radius - half, radius + half, matte('#789b51'), .004, 390);
   const bands = ['#89a761', '#7b9852'].map(color => {
     const band = lawn.clone();
     band.color.set(color).multiplyScalar(1.28);
     return band;
   });
-  for (let i = -7; i <= 7; i++) {
+  for (let i = -Math.floor(half); i <= Math.floor(half); i++) {
     strip(parent, curve, radius + i - .5, radius + i + .5, bands[Math.abs(i % 2)], .008, 390);
   }
-  fence(parent, curve, radius - 7.25, rail, 310);
+  fence(parent, curve, radius - half + .25, rail, 310);
   const junction = branch === 'outer' ? f => {
     const fromStart = (f * lap - route.start + lap) % lap;
-    return fromStart > 62 && fromStart < 190;
+    return field > 8 ? fromStart > lap - 12 || fromStart < 190 : fromStart > 62 && fromStart < 190;
   } : null;
-  fence(parent, curve, radius + 7.62, rail, 310, junction);
+  fence(parent, curve, radius + half + .12, rail, 310, junction);
 
   if (branch) {
     const length = branch === 'chute' ? 2 * route.straight + Math.PI * radius - route.start : 183;
     const leadIn = (f, r) => fromPoint(R.racePoint(route, -12 + f * (length + 12), r));
-    strip(parent, leadIn, -7.5, 7.5, bands[0], .011);
-    fence(parent, (f, r) => leadIn(f * (branch === 'outer' ? .38 : .91), r), -7.45, rail, 35);
-    fence(parent, (f, r) => leadIn(f * .98, r), 7.60, rail, 36);
+    strip(parent, leadIn, -half, half, bands[0], .011);
+    fence(parent, (f, r) => leadIn(f * (branch === 'outer' ? .38 : .91), r), -half + .05, rail, 35);
+    fence(parent, (f, r) => leadIn(f * .98, r), half + .10, rail, 36);
   }
   landscape(parent, route);
   const end = fromPoint(R.point(goal, 0, route));
@@ -287,23 +289,23 @@ function stadium(parent, lawn, grit, route) {
   for (let remaining = 200; remaining < metres; remaining += 200) {
     if (remaining > lap) continue;
     const d = metres - remaining;
-    const p = fromPoint(R.racePoint(route, d, -8.7));
+    const p = fromPoint(R.racePoint(route, d, -half - 1.2));
     mesh(parent, box, white, p.clone().add(v(0, 1.62, 0)).toArray(), [.20, 3.24, .20]);
     const mark = sign(parent, String(remaining) + ' m', p.clone().add(v(0, 2.86, 0)).toArray(), 2.3, .77, route.color);
-    const tangent = fromPoint(R.racePoint(route, d + 1, -8.7)).sub(p).normalize();
+    const tangent = fromPoint(R.racePoint(route, d + 1, -half - 1.2)).sub(p).normalize();
     mark.rotation.y = Math.atan2(tangent.x, tangent.z) + .35;
   }
 
-  const tiles = [];
+  const tiles = [], columns = Math.floor(half * 2 / .49);
   for (let row = 0; row < 3; row++) {
-    for (let col = 0; col < 30; col++) {
-      tiles.push({ p: end.clone().add(v((row - 1) * .22, .026, (col - 14.5) * .49)),
+    for (let col = 0; col < columns; col++) {
+      tiles.push({ p: end.clone().add(v((row - 1) * .22, .026, (col - (columns - 1) / 2) * .49)),
         s: [.22, .033, .49], c: new T.Color((row + col) % 2 ? '#eceddf' : '#39463e') });
     }
   }
   instances(parent, box, matte('#ffffff'), tiles);
-  for (const z of [-8.1, 8.1]) mesh(parent, box, white, end.clone().add(v(0, 2.72, z)).toArray(), [.30, 5.44, .28]);
-  mesh(parent, box, iron, end.clone().add(v(0, 5.4, 0)).toArray(), [.39, .39, 16.5]);
+  for (const z of [-half - .6, half + .6]) mesh(parent, box, white, end.clone().add(v(0, 2.72, z)).toArray(), [.30, 5.44, .28]);
+  mesh(parent, box, iron, end.clone().add(v(0, 5.4, 0)).toArray(), [.39, .39, half * 2 + 1.5]);
   const finishSign = sign(parent, route.venue + ' / GOAL', end.clone().add(v(direction * .24, 5.42, 0)).toArray(), 8.8, 1.23, route.color);
   finishSign.rotation.y = direction * Math.PI / 2;
 
@@ -317,12 +319,12 @@ function stadium(parent, lawn, grit, route) {
   const axis = v(0, 0, 1).applyAxisAngle(up, gate.rotation.y);
   gate.scale.z = Math.sign(axis.dot(offset)) || 1;
   parent.add(gate);
-  mesh(gate, box, iron, [0, 3.10, 0], [1.4, .27, 11.6]);
+  mesh(gate, box, iron, [0, 3.10, 0], [1.4, .27, field * laneWidth + .8]);
   const doors = [];
-  for (let i = 0; i <= 8; i++) {
-    const z = lane(i) - .675;
+  for (let i = 0; i <= field; i++) {
+    const z = lane(i, field) - laneWidth / 2;
     mesh(gate, box, iron, [0, 1.55, z], [.16, 3.1, .10]);
-    if (i === 8) break;
+    if (i === field) break;
     const hinge = new T.Group();
     hinge.position.set(-.7, 0, z);
     gate.add(hinge);
@@ -394,7 +396,7 @@ function horse(parent, entry) {
   link(tail, sphere, maneMat, v(0, -.25, -.34), v(.02, -.58, -.53), .12);
   const saddle = mesh(body, sphere, leather, [0, 2.11, -.19], [.36, .16, .40]);
   saddle.rotation.x = .06;
-  const silks = label(String(entry.number), entry.color, '#20241a');
+  const silks = label(String(entry.number), entry.color, entry.ink || '#20241a');
   const number = new T.MeshBasicMaterial({ map: silks, side: T.DoubleSide });
   const rider = new T.Group();
   rider.position.set(0, 2.19, -.11);
@@ -483,7 +485,8 @@ function sky(scene) {
   scene.fog = new T.FogExp2('#c1cdba', .0062);
 }
 
-function lane(i) { return (i - 3.5) * 1.35; }
+const laneWidth = 1.35;
+function lane(i, field) { return (i - (field - 1) / 2) * laneWidth; }
 
 const sharedGeometry = new Set([sphere, lowSphere, box, cylinder, cone, plane]);
 const sharedMaterial = new Set([white, rail, iron, roof, concrete, dark, sock, leather, gravel, horsePaint]);
@@ -541,17 +544,18 @@ export function createScene(canvas, roster, initialRoute) {
   const camera = new T.PerspectiveCamera(43, 1, .15, 1000);
   const cameraLook = v(0, 0, 0), previousAnchor = v(0, 0, 0);
   let route, walk, startingGate, horses, lastFrame = 0, previousStage = '', previousFollow = '';
-  let manualPaddockAngle;
+  let manualPaddockAngle, paddockScale, field;
 
   function setCard(entries, nextRoute) {
     const keep = [lawn, grit, shadow];
-    if (route?.venue !== nextRoute.venue) {
+    if (route?.venue !== nextRoute.venue || field !== entries.length) {
       disposeGroup(walking, keep);
-      walk = paddock(walking, lawn, grit, nextRoute);
+      paddockScale = Math.sqrt(entries.length / 8);
+      walk = paddock(walking, lawn, grit, nextRoute, paddockScale);
     }
-    if (route?.id !== nextRoute.id) {
+    if (route?.id !== nextRoute.id || field !== entries.length) {
       disposeGroup(track, keep);
-      startingGate = stadium(track, lawn, grit, nextRoute);
+      startingGate = stadium(track, lawn, grit, nextRoute, entries.length);
     }
     disposeGroup(actors, keep);
     horses = entries.map(entry => {
@@ -561,6 +565,7 @@ export function createScene(canvas, roster, initialRoute) {
       return { ...actor, contact };
     });
     route = nextRoute;
+    field = entries.length;
     manualPaddockAngle = undefined;
     lastFrame = 0;
   }
@@ -579,7 +584,7 @@ export function createScene(canvas, roster, initialRoute) {
     for (const [i, actor] of horses.entries()) {
       const covered = progress[i] * route.metres;
       const step = paddockMode ? i / horses.length + time / 54 : covered - 1.65;
-      const laneOffset = lane(i) * (1 - .18 * smooth(clamp(progress[i] * 10)));
+      const laneOffset = lane(i, field) * (1 - .18 * smooth(clamp(progress[i] * 10)));
       const jitter = .18 * Math.sin((covered + i * 8) / 55) * smooth(clamp(covered / 50));
       const p = paddockMode ? walk(step, 12.22) : fromPoint(R.racePoint(route, step, laneOffset + jitter));
       const before = paddockMode ? walk(step - .004, 12.22) : fromPoint(R.racePoint(route, step - 1.7, laneOffset + jitter));
@@ -610,7 +615,7 @@ export function createScene(canvas, roster, initialRoute) {
       if (orbit.manual) manualPaddockAngle ??= autoAngle;
       else manualPaddockAngle = undefined;
       const angle = manualPaddockAngle ?? autoAngle;
-      eye = v(Math.sin(angle) * 25, 10.5, Math.cos(angle) * 24);
+      eye = v(Math.sin(angle) * 25, 10.5, Math.cos(angle) * 24).multiplyScalar(paddockScale);
       look = v(0, .8, 0);
     } else {
       const dir = follow && selected !== null ? heading[selected] : averageHeading;

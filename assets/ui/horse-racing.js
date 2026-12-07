@@ -34,7 +34,10 @@
   }
 
   let [edition, seed] = initialCard();
-  let roster = R.card(seed, edition.id), kind = 'win', pickMode = 'normal';
+  let field = edition.field, roster = R.card(seed, edition.id, field), kind = 'win', pickMode = 'normal';
+  const pageSize = 48;
+  const pages = { market: 0, 'slip-list': 0, 'ticket-outcomes': 0 };
+  let outcomes = [];
   const orbit = { yaw: 0, pitch: 0, scale: 1, manual: false };
   const viewport = $('viewport');
   const pointers = new Map();
@@ -61,8 +64,13 @@
 
   function badge(horse) {
     const el = span('horse-number', horse.number);
-    el.style.setProperty('--horse-color', horse.color);
+    paintNumber(el, horse);
     return el;
+  }
+
+  function paintNumber(element, horse) {
+    element.style.setProperty('--horse-color', horse.color);
+    if (horse.ink) element.style.setProperty('--horse-ink', horse.ink);
   }
 
   function combination(kind, horses) {
@@ -96,7 +104,7 @@
     const recorded = R.formOf(wallet.horseForm, horse.id);
     const played = recorded.recent.map(r => {
       const meet = R.event(r.event);
-      return { name: meet.name, venue: meet.course.venue.replace('競馬場', ''), metres: meet.course.metres, field: 8, finish: r.finish };
+      return { name: meet.name, venue: meet.course.venue.replace('競馬場', ''), metres: meet.course.metres, field: r.field ?? R.fieldFor(), finish: r.finish };
     });
     const wins = horse.wins + recorded.wins, placed = horse.placed + recorded.placed, runs = horse.runs + recorded.runs;
     section.append(span('form-summary', horse.sex + horse.age + '歳 · 通算 ' + runs + '戦' + wins + '勝 · 3着内 ' + placed + '回'),
@@ -128,39 +136,55 @@
       card.append(row, formGuide(horse, wallet));
       return card;
     }));
+    $('runner-picks').style.setProperty('--runner-columns', field > 8 ? Math.ceil(field / 2) : field);
     $('runner-picks').replaceChildren(...roster.map(horse => {
       const button = makeButton(String(horse.number), 'pickHorse', horse.number);
       const marker = document.createElement('small');
       marker.setAttribute('aria-hidden', 'true');
       marker.hidden = true;
       button.append(marker);
-      button.style.setProperty('--horse-color', horse.color);
+      paintNumber(button, horse);
       button.setAttribute('aria-label', horse.number + '番 ' + horse.name);
       return button;
     }));
+  }
+
+  function pageStart(id, count) {
+    const last = Math.max(0, Math.ceil(count / pageSize) - 1);
+    const page = pages[id] = Math.min(last, Math.max(0, pages[id]));
+    const controls = $(id + '-pages');
+    controls.hidden = last === 0;
+    controls.querySelector('[data-page="-1"]').disabled = page === 0;
+    controls.querySelector('[data-page="1"]').disabled = page === last;
+    controls.querySelector('span').textContent = numbers(page + 1) + ' / ' + numbers(last + 1);
+    return page * pageSize;
   }
 
   function market(boardChanged = false) {
     const type = R.betTypes[kind];
     // Keep alternatives visible for the final horse in a normal ticket.
     const filter = pickMode === 'normal' ? picks.slice(0, type.size - 1) : [];
-    const offers = R.offers(seed, kind, officialId()).filter(({ horses }) => filter.every((number, i) =>
+    const offers = R.offers(seed, kind, officialId(), field).filter(({ horses }) => filter.every((number, i) =>
       type.ordered ? horses[i] === number : horses.includes(number)
     ));
     const marketList = $('market');
     const focused = document.activeElement?.dataset.offer;
-    const signature = edition.id + '/' + seed + '/' + kind + '/' + filter.join(',');
+    const base = edition.id + '/' + seed + '/' + field + '/' + kind + '/' + filter.join(',');
+    if (boardChanged || base !== marketList.dataset.base) pages.market = 0;
+    marketList.dataset.base = base;
+    const start = pageStart('market', offers.length);
+    const signature = base + '/' + start;
     if (marketList.dataset.signature !== signature) {
       marketList.dataset.signature = signature;
-      marketList.replaceChildren(...offers.map(({ horses, units }) => {
+      marketList.scrollTop = 0;
+      marketList.replaceChildren(...offers.slice(start, start + pageSize).map(({ horses, units }) => {
         const button = makeButton('', 'offer', horses.join(','));
         button.append(span('', combination(kind, horses)), span('', oddsText(units)));
         return button;
       }));
       if (focused) Array.from(marketList.children).find(button => button.dataset.offer === focused)?.focus({ preventScroll: true });
     }
-    if (boardChanged) marketList.scrollTop = 0;
-    $('market-count').textContent = offers.length + '通り';
+    $('market-count').textContent = numbers(offers.length) + '通り';
     const open = canDraft(W.snapshot());
     const active = pickMode === 'normal' && pickSets()[0]?.join(',');
     for (const button of marketList.children) {
@@ -171,7 +195,9 @@
 
   function showSlip() {
     const list = $('slip-list'), key = document.activeElement?.dataset.remove;
-    list.replaceChildren(...Array.from(slip, ([id, ticket]) => {
+    const start = pageStart('slip-list', slip.size);
+    list.scrollTop = 0;
+    list.replaceChildren(...Array.from(slip).slice(start, start + pageSize).map(([id, ticket]) => {
       const row = document.createElement('li');
       const title = R.betTypes[ticket.kind].label + ' ' + combination(ticket.kind, ticket.horses);
       const remove = makeButton('×', 'remove', id);
@@ -183,7 +209,7 @@
       list.querySelector('button') || $('add-ticket')).focus({ preventScroll: true });
     $('empty-slip').hidden = !!slip.size;
     list.hidden = !slip.size;
-    $('ticket-count').textContent = slip.size + '点';
+    $('ticket-count').textContent = numbers(slip.size) + '点';
     $('total').textContent = money(totalStake());
   }
 
@@ -234,9 +260,9 @@
       }
     }
     if (sets.length === 1) {
-      $('pick').textContent = combination(kind, sets[0]) + ' · ' + oddsText(R.odds(seed, kind, sets[0], officialId()));
+      $('pick').textContent = combination(kind, sets[0]) + ' · ' + oddsText(R.odds(seed, kind, sets[0], officialId(), field));
     } else if (sets.length > 1) {
-      $('pick').textContent = (pickMode === 'wheel' ? picks[0] + '番を軸に ' : '') + sets.length + '通り';
+      $('pick').textContent = (pickMode === 'wheel' ? picks[0] + '番を軸に ' : '') + numbers(sets.length) + '通り';
     } else {
       $('pick').textContent = pickMode === 'wheel' ? picks.length ? '相手の馬番を選んでね。' : '最初に軸の馬番を選んでね。' :
         picks.length ? '残り ' + (type.size - picks.length) + ' 頭の馬番を選んでね。' : '馬番かオッズを選んでね。';
@@ -246,7 +272,7 @@
     const affordable = M.cmp(M.add(total, amount), wallet.balance) <= 0;
     $('add-ticket').disabled = !open || !sets.length || !validStake(value) || !affordable;
     $('add-ticket').textContent = sets.length && M.cmp(amount, 0) > 0 ?
-      sets.length + '点 · ' + money(amount) + 'を追加' : '投票かごに入れる';
+      numbers(sets.length) + '点 · ' + money(amount) + 'を追加' : '投票かごに入れる';
     $('rollover').hidden = !open || M.cmp(budget, 0) <= 0;
     $('rollover').textContent = '転がし · 前回の払戻から最大' + money(budget) + 'を使う';
     $('clear-slip').hidden = !slip.size || !open;
@@ -272,7 +298,7 @@
     $('race-title').textContent = edition.name;
     $('course-venue').textContent = route.venue;
     $('course-facts').textContent = '芝 ' + numbers(route.metres) + 'm · ' +
-      (route.direction === -1 ? '左回り' : '右回り') + (route.circuit ? '・' + route.circuit : '') + ' · 8頭';
+      (route.direction === -1 ? '左回り' : '右回り') + (route.circuit ? '・' + route.circuit : '') + ' · ' + field + '頭';
     $('distance').max = route.metres;
   }
 
@@ -283,11 +309,13 @@
     } catch { /* A drawn race can still be played without session storage. */ }
   }
 
-  function switchCard(nextSeed, nextEdition) {
-    if (nextSeed === seed && nextEdition.id === edition.id) return;
+  function switchCard(nextSeed, nextEdition, nextField = nextEdition.field) {
+    if (nextSeed === seed && nextEdition.id === edition.id && nextField === field) return;
     seed = nextSeed;
     edition = nextEdition;
-    roster = R.card(seed, officialId());
+    field = nextField;
+    if (selected > field) selected = null;
+    roster = R.card(seed, officialId(), field);
     renderMeeting();
     fillField();
     try { scene?.setCard(roster, edition.course); }
@@ -305,7 +333,7 @@
   }
 
   function enter(round, recovered) {
-    switchCard(round.data.seed, R.meeting(round.data));
+    switchCard(round.data.seed, R.meeting(round.data), R.fieldFor(round.data));
     const entries = R.tickets(round.stake, round.data);
     slip = new Map(entries.map(ticket => [R.key(ticket.kind, ticket.horses), ticket]));
     if (entries.length) {
@@ -346,25 +374,26 @@
       const horses = R.selections(kind, entry)[0];
       const row = document.createElement('div');
       row.className = 'winning-ticket';
-      row.append(span('', R.betLabels[kind]), span('', combination(kind, horses)), span('', oddsText(R.odds(data.seed, kind, horses, officialId()))));
+      row.append(span('', R.betLabels[kind]), span('', combination(kind, horses)), span('', oddsText(R.odds(data.seed, kind, horses, officialId(), field))));
       return row;
     })));
   }
 
   function present(round) {
     const wasWatching = !!race;
-    switchCard(round.data.seed, R.meeting(round.data));
+    switchCard(round.data.seed, R.meeting(round.data), R.fieldFor(round.data));
     saveCard(true);
     result = round;
     race = null;
     retry = false;
     times = R.finishTimes(round.data);
     settleAt = Math.max(...times) + 1;
-    const tickets = R.tickets(round.stake, round.data).map(ticket => R.ticketResult(seed, ticket, round.data.order, officialId()));
-    const hits = tickets.filter(ticket => ticket.hit).length;
+    outcomes = R.tickets(round.stake, round.data).map(ticket => R.ticketResult(seed, ticket, round.data.order, officialId(), field));
+    outcomes.sort((a, b) => Number(b.hit) - Number(a.hit));
+    const hits = outcomes.filter(ticket => ticket.hit).length;
     const earned = round.creditedPayout ?? round.payout, net = M.sub(earned, round.stake);
     $('result-heading').textContent = hits ? '的中！' : 'レース結果';
-    $('result-ticket').textContent = round.local ? '観戦結果' : tickets.length + '点中 ' + hits + '点的中';
+    $('result-ticket').textContent = round.local ? '観戦結果' : numbers(outcomes.length) + '点中 ' + hits + '点的中';
     $('payout').textContent = money(earned);
     $('net').textContent = round.local ? '観戦のみ' : '収支 ' + (M.cmp(net, 0) > 0 ? '＋' : '') + money(net);
     $('order').replaceChildren(...round.data.order.map((number, i) => {
@@ -379,21 +408,28 @@
     }));
     makeWinningBoard(round.data);
     fillField();
-    $('ticket-results').hidden = !tickets.length;
+    $('ticket-results').hidden = !outcomes.length;
     $('ticket-results').open = !!hits;
-    $('ticket-outcomes').replaceChildren(...tickets.map(ticket => {
-      const row = document.createElement('li');
-      row.toggleAttribute('data-hit', ticket.hit);
-      row.append(span('', R.betLabels[ticket.kind] + ' ' + combination(ticket.kind, ticket.horses)),
-        span('', ticket.hit ? money(ticket.payout) + ' · 基本配当' : 'はずれ'));
-      return row;
-    }));
+    pages['ticket-outcomes'] = 0;
+    showOutcomes();
     status(round.local ? '観戦終了。' : M.cmp(earned, round.payout) < 0 ? '所持金の上限まで払い戻したよ。' :
       hits ? '払い戻しを所持金に反映したよ。' : '今回の払い戻しは0両。');
     renderControls();
     dirty = true;
     kick();
     if (wasWatching) $('result-heading').focus({ preventScroll: true });
+  }
+
+  function showOutcomes() {
+    const start = pageStart('ticket-outcomes', outcomes.length);
+    $('ticket-outcomes').scrollTop = 0;
+    $('ticket-outcomes').replaceChildren(...outcomes.slice(start, start + pageSize).map(ticket => {
+      const row = document.createElement('li');
+      row.toggleAttribute('data-hit', ticket.hit);
+      row.append(span('', R.betLabels[ticket.kind] + ' ' + combination(ticket.kind, ticket.horses)),
+        span('', ticket.hit ? money(ticket.payout) + ' · 基本配当' : 'はずれ'));
+      return row;
+    }));
   }
 
   function settle() {
@@ -563,16 +599,16 @@
         for (const [i, horse] of roster.entries()) {
           const angle = (i / roster.length + time / 54) * tau;
           const [x, y] = paddock ? [w / 2 + Math.cos(angle) * a, h / 2 + Math.sin(angle) * b] :
-            onRace(route.metres * progress[i], (i - 3.5) * 3.1);
+            onRace(route.metres * progress[i], (i - (field - 1) / 2) * (field > 8 ? 2.2 : 3.1));
           ctx.beginPath();
-          ctx.arc(x, y, follow && i === selected ? 12 : 8.5, 0, tau);
+          ctx.arc(x, y, follow && i === selected ? 12 : field > 8 ? 7.5 : 8.5, 0, tau);
           ctx.fillStyle = horse.color;
           ctx.fill();
           ctx.lineWidth = 1.5;
           ctx.strokeStyle = '#203021';
           ctx.stroke();
           ctx.font = 'bold 11px sans-serif';
-          ctx.fillStyle = '#162118';
+          ctx.fillStyle = horse.ink || '#162118';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.fillText(horse.number, x, y + .5);
@@ -640,6 +676,16 @@
     status();
     renderControls();
   });
+  for (const [id, render] of [['market', market], ['slip-list', showSlip], ['ticket-outcomes', showOutcomes]]) {
+    $(id + '-pages').addEventListener('click', event => {
+      const button = event.target.closest('[data-page]');
+      if (!button || button.disabled) return;
+      pages[id] += Number(button.dataset.page);
+      render();
+      if (id === 'slip-list') renderControls();
+      if (button.disabled) $(id + '-pages').querySelector('button:not(:disabled)')?.focus();
+    });
+  }
   $('market').addEventListener('click', event => {
     const button = event.target.closest('[data-offer]');
     if (!button || button.disabled) return;
@@ -673,7 +719,7 @@
       const id = R.key(kind, horses);
       slip.set(id, { kind, horses, stake: M.add(slip.get(id)?.stake ?? 0, value) });
     }
-    status(sets.length + '点を投票かごに入れたよ。');
+    status(numbers(sets.length) + '点を投票かごに入れたよ。');
     showSlip();
     renderControls(wallet);
   });
@@ -762,11 +808,12 @@
   $('ticket').addEventListener('submit', event => {
     event.preventDefault();
     if ($('start').disabled || currentMode() !== 'paddock') return;
-    const amount = totalStake(), entries = Array.from(slip.values()), cardSeed = seed, eventId = edition.id;
+    const amount = totalStake(), entries = Array.from(slip.values());
+    const cardSeed = seed, eventId = edition.id, cardField = field;
     busy = true;
     renderControls();
     W.begin('horse', amount, () => {
-      const data = R.drawEvent(eventId, cardSeed, entries);
+      const data = R.drawFullEvent(eventId, cardSeed, cardField, entries);
       return { data, payout: R.payout(amount, data) };
     }, round => {
       busy = false;
@@ -782,7 +829,7 @@
   $('watch').addEventListener('click', () => {
     if ($('watch').disabled) return;
     follow = false;
-    enter({ data: R.drawEvent(edition.id, seed, []), stake: 0, payout: 0, local: true }, false);
+    enter({ data: R.drawFullEvent(edition.id, seed, field, []), stake: 0, payout: 0, local: true }, false);
     $('broadcast').scrollIntoView({ block: 'start', behavior: reduced.matches ? 'instant' : 'smooth' });
   });
   $('pace').addEventListener('click', () => {
@@ -847,7 +894,7 @@
   if (M.cmp(initialBalance, 0) > 0 && M.cmp(initialBalance, defaultStake) < 0) $('stake').value = M.full(initialBalance);
   sync();
   kick();
-  import('./horse-scene.js?v=ryo-draw-1').then(module => {
+  import('./horse-scene.js?v=horse-field-1').then(module => {
     scene = module.createScene($('scene'), roster, edition.course);
     $('view-message').hidden = true;
     $('camera-gestures').hidden = false;

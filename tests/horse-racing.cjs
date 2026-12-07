@@ -245,3 +245,56 @@ test('expanding the calendar preserves the exact card and odds of the original f
     assert.equal(rules.odds(8, 'trifecta', [1, 2, 3], id), odds);
   }
 });
+
+test('expanded fields fill every gate with a distinct eligible runner', () => {
+  const expected = [18, 18, 18, 18, 16, 18, 15, 18, 18, 15, 18, 18, 18, 17, 16, 17, 18, 17, 18, 18, 14, 16];
+  assert.deepEqual(rules.events.map(event => event.field), expected);
+  for (const event of rules.events) {
+    const roster = rules.card(21, event.id, event.field);
+    const next = rules.card(rules.nextSeed(21), event.id, event.field);
+    assert.deepEqual(roster.map(horse => horse.number), Array.from({ length: event.field }, (_, i) => i + 1));
+    assert.equal(new Set(roster.map(horse => horse.name)).size, event.field);
+    assert(next.every(horse => !roster.some(previous => previous.name === horse.name)));
+    const age = Number(event.eligibility[0]);
+    assert(roster.every(horse => (event.eligibility.includes('以上') ? horse.age >= age : horse.age === age) &&
+      (!event.eligibility.endsWith('牝') || horse.sex === '牝')));
+    assert.deepEqual([...new Set(roster.map(horse => horse.frame))], [1, 2, 3, 4, 5, 6, 7, 8]);
+  }
+});
+
+test('an 18-horse trifecta box survives wallet recovery and pays the winning combination once', async () => {
+  const a = wallet(), b = wallet();
+  try {
+    const field = 18, seed = 42, event = 'derby';
+    const runners = rules.card(seed, event, field);
+    const offered = rules.offers(seed, 'trifecta', event, field);
+    const entries = rules.selections('trifecta', runners.map(horse => horse.number), 'box')
+      .map(horses => ({ kind: 'trifecta', horses, stake: 1 }));
+    assert.equal(entries.length, 4896);
+    assert.equal(offered.length, entries.length);
+    const data = rules.drawFullEvent(event, seed, field, entries, max => max - 1);
+    assert.deepEqual(data.order.slice(0, 3), [18, 17, 16]);
+    assert(JSON.stringify(data).length < 15000);
+    assert.deepEqual(rules.tickets(entries.length, data), entries);
+    const winning = offered.at(-1);
+    assert.deepEqual(winning.horses, data.order.slice(0, 3));
+    assert.equal(rules.payout(entries.length, data), rules.quote(1, winning.units));
+    assert.equal(rules.valid({ ...data, field: 17 }), false);
+    assert.equal(rules.valid({ ...data, groups: [{ kind: 'trifecta', stake: 1, codes: '112' }] }), false);
+    assert.throws(() => rules.drawFullEvent('asahi-fs', seed, 14, [{ kind: 'win', horses: [18], stake: 1 }]), /invalid-bet/);
+    const payout = rules.payout(entries.length, data);
+    a.window.localStorage.setItem('money_v1', '5000');
+    const round = await a.call('begin', 'horse', entries.length, () => ({ data, payout }));
+    b.window.localStorage.setItem('hk_wallet_v2', a.window.localStorage.getItem('hk_wallet_v2'));
+    assert.equal(rules.fieldFor(b.window.HKWallet.snapshot().pending.data), field);
+    assert.equal((await b.call('finish', round.id)).creditedPayout, payout);
+    assert.equal((await b.call('finish', round.id)).already, true);
+    const saved = b.window.HKWallet.snapshot();
+    assert.equal(saved.balance, 5000 - entries.length + payout);
+    assert.equal(saved.horseBest.id, round.id);
+    assert.deepEqual(JSON.parse(JSON.stringify(saved.horseForm[runners[0].id].recent[0])), { event, finish: 18, field });
+  } finally {
+    a.window.close();
+    b.window.close();
+  }
+});

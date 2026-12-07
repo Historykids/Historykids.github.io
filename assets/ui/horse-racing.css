@@ -142,7 +142,7 @@ progress { width: 100%; display: block; height: 6px; margin-top: 7px; accent-col
   place-items: center;
   border-radius: 5px;
   background: var(--horse-color);
-  color: #111b17;
+  color: var(--horse-ink, #111b17);
   font-weight: 900;
   font-size: .8rem;
   font-variant-numeric: tabular-nums;
@@ -231,9 +231,9 @@ button[aria-pressed="true"], .camera-switch button[aria-pressed="true"] { color:
 .type-hint { padding: 6px 0; color: var(--muted); min-height: 29px; font-size: .75rem; }
 .bet-modes { display: flex; gap: 5px; margin-bottom: 7px; }
 .bet-modes button { flex: 1 1 0; min-height: 30px; font-size: .72rem; }
-.runner-picks { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; }
-.runner-picks button { position: relative; min-height: 35px; padding: 0; color: #18232d; background: var(--horse-color); font-weight: 900; font-size: .92rem; border: 2px solid transparent; }
-.runner-picks button[aria-pressed="true"] { color: #18232d; background: var(--horse-color); box-shadow: inset 0 0 0 2px #162b3e, 0 0 0 1px #ffdc9e; border-color: #ffdc9e; }
+.runner-picks { display: grid; grid-template-columns: repeat(var(--runner-columns, 8), minmax(0, 1fr)); gap: 4px; }
+.runner-picks button { position: relative; min-height: 35px; padding: 0; color: var(--horse-ink, #18232d); background: var(--horse-color); font-weight: 900; font-size: .92rem; border: 2px solid transparent; }
+.runner-picks button[aria-pressed="true"] { color: var(--horse-ink, #18232d); background: var(--horse-color); box-shadow: inset 0 0 0 2px #162b3e, 0 0 0 1px #ffdc9e; border-color: #ffdc9e; }
 .runner-picks small { position: absolute; inset: 1px 2px auto auto; background: #18232d; color: #fff; padding: 0 2px; border-radius: 3px; font-size: .53rem; }
 .pick { color: var(--accent); font-size: .78rem; min-height: 19px; margin: 6px 0 8px; }
 .market-panel { background: #102133; border: 1px solid var(--border); border-radius: 7px; }
@@ -242,6 +242,8 @@ button[aria-pressed="true"], .camera-switch button[aria-pressed="true"] { color:
 .market { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; max-height: 142px; overflow-y: auto; padding: 0 6px 6px; scrollbar-color: #53748c transparent; }
 .market button { display: flex; justify-content: space-between; align-items: center; gap: 4px; padding: 2px 5px; min-height: 25px; color: var(--accent); font-size: .73rem; font-variant-numeric: tabular-nums; background: #1b3246; }
 .market button[aria-pressed="true"] { background: #334a58; color: var(--gold); }
+.list-pages { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 4px 6px 6px; color: var(--muted); font-size: .72rem; font-variant-numeric: tabular-nums; }
+.list-pages button { min-width: 50px; min-height: 30px; padding: 3px 6px; background: #1b3246; }
 .market p { color: var(--muted); font-size: .76rem; padding: 2px; grid-column: 1/-1; }
 .stake-controls { display: grid; grid-template-columns: auto minmax(90px, 1fr); align-items: center; gap: 5px 9px; margin: 9px 0 7px; }
 .stake-controls label { margin: 0; }

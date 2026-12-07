@@ -7,18 +7,19 @@
   <meta name="description" content="実在の競馬場をモデルにした3D重賞。出走表で8頭の戦績を見比べて、両で単勝から3連単まで投票。歴史キッズの両で遊べる競馬ゲーム。">
   <link rel="canonical" href="https://historykids.github.io/horse-racing.html">
   <link rel="icon" href="./favicon.ico">
-  <link rel="stylesheet" href="./assets/ui/horse-racing.css?v=ryo-draw-1">
+  <link rel="stylesheet" href="./assets/ui/horse-racing.css?v=horse-rank-1">
   <script type="importmap">{"imports":{"three":"./assets/vendor/three.module.js"}}</script>
   <script defer src="./assets/ui/amounts.js?v=expansion-20261020"></script>
   <script defer src="./assets/ui/bitcoin-rules.js?v=royal-20261016"></script>
   <script defer src="./assets/ui/pachinko-rules.js?v=expansion-20261020"></script>
-  <script defer src="./assets/ui/horse-rules.js?v=ryo-draw-1"></script>
-  <script defer src="./assets/ui/wallet.js?v=ryo-draw-1"></script>
+  <script defer src="./assets/ui/horse-rules.js?v=horse-rank-1"></script>
+  <script defer src="./assets/ui/wallet.js?v=horse-rank-1"></script>
   <link rel="stylesheet" href="./assets/ui/account.css?v=account-20261021">
   <script defer src="./assets/ui/account-data.js?v=neon-snake-20261103-r1"></script>
   <script defer src="./assets/ui/ranking-config.js?v=wealth-20261008"></script>
   <script defer src="./assets/ui/account-sync.js?v=account-session-20261021"></script>
-  <script defer src="./assets/ui/horse-racing.js?v=ryo-draw-1"></script>
+  <script defer src="./assets/ui/horse-ranking.js?v=horse-rank-1"></script>
+  <script defer src="./assets/ui/horse-racing.js?v=horse-rank-1"></script>
 </head>
 <body>
   <a class="skip" href="#ticket">投票へ</a>
@@ -36,7 +37,10 @@
       <div><a class="back" href="./casino.html">‹ 両カジノ / 両競馬</a><h1 id="race-title">開催レースを抽選中</h1></div>
       <div class="course-details"><b id="course-venue"></b><span id="course-facts"></span></div>
     </div>
-    <p class="race-meeting" id="meeting-note">重賞は毎レース抽選</p>
+    <div class="race-home-actions">
+      <p class="race-meeting" id="meeting-note">重賞は毎レース抽選</p>
+      <button type="button" id="open-horse-ranking" aria-haspopup="dialog">競馬高配当ランキング</button>
+    </div>
     <nav class="race-nav" aria-label="このレース"><a href="#broadcast">中継・パドック</a><a href="#ticket">馬券投票</a><a href="#field">全馬の出走表</a></nav>
     <div class="race-layout">
       <section class="broadcast" id="broadcast" aria-label="パドックとレース中継">
@@ -131,5 +135,31 @@
       <p>確定時にまとめて引き落とします。両競馬は表示された固定オッズで払い戻します。的中券ごとに1両未満を切り捨て、合計にリボーン倍率を適用します。前回の競馬で50両以上を受け取ると、その払い戻しを次の投票の掛け金に設定できます。</p>
     </details>
   </main>
+  <dialog id="horse-ranking" class="horse-ranking" aria-labelledby="horse-ranking-title">
+    <header class="horse-ranking-head">
+      <div>
+        <h2 id="horse-ranking-title">競馬高配当ランキング</h2>
+        <p>1レースで受け取った最高の払戻額を競うオンラインランキング</p>
+      </div>
+      <form method="dialog"><button aria-label="ランキングを閉じる" autofocus>閉じる</button></form>
+    </header>
+    <section class="horse-ranking-entry" aria-label="自分の記録">
+      <div><p id="rank-best">自己ベストを確認中…</p><p id="rank-own" hidden></p></div>
+      <a id="rank-login" href="./account.html?next=horse-racing.html" hidden>ログインして登録</a>
+      <button type="button" id="rank-submit" hidden>自己ベストを登録</button>
+    </section>
+    <p class="horse-ranking-status" id="rank-message" role="status" hidden></p>
+    <div class="horse-ranking-toolbar">
+      <h3 id="rank-entries-title">上位100人</h3>
+      <button type="button" id="rank-refresh">更新</button>
+    </div>
+    <p id="rank-loading" class="horse-ranking-status" role="status"></p>
+    <div class="horse-ranking-table" id="rank-table" tabindex="0" role="region" aria-labelledby="rank-entries-title" hidden>
+      <table>
+        <thead><tr><th scope="col">順位</th><th scope="col">プレーヤー</th><th scope="col">払戻額</th><th scope="col">レース</th><th scope="col">掛け金</th></tr></thead>
+        <tbody id="rank-entries"></tbody>
+      </table>
+    </div>
+  </dialog>
 </body>
 </html>

@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/deploy-ranking-api.yml', 'server/ranking-api/**', 'server/figure-api/ranking*.mjs', 'assets/ui/core.js', 'assets/ui/amounts.js', 'assets/ui/wealth-rules.js', 'assets/ui/account-data.js', 'assets/ui/sengoku-rules.js', 'assets/ui/sengoku-world-rules.js', 'assets/ui/sengoku-tactics.js', 'assets/ui/sengoku-kuni-map.js', 'assets/ui/sengoku-ranking-rules.js', 'assets/ui/sengoku-chat-rules.js', 'assets/ui/tenka-season1-rules.js', 'assets/ui/neon-snake-engine.js', 'assets/ui/touge-racing-rules.mjs', 'assets/ui/touge-racing-tracks.mjs', 'assets/ui/touge-racing-terrain.mjs', 'assets/ui/busho-pvp-rules.mjs', 'assets/ui/busho-pvp-fighters.mjs', 'assets/ui/sengoku-field-rules.mjs', 'assets/ui/sengoku-field-stages.mjs', 'scripts/neon-snake-probe.cjs']
+    paths: ['.github/workflows/deploy-ranking-api.yml', 'server/ranking-api/**', 'server/figure-api/ranking*.mjs', 'assets/ui/core.js', 'assets/ui/amounts.js', 'assets/ui/wealth-rules.js', 'assets/ui/horse-rules.js', 'assets/ui/account-data.js', 'assets/ui/sengoku-rules.js', 'assets/ui/sengoku-world-rules.js', 'assets/ui/sengoku-tactics.js', 'assets/ui/sengoku-kuni-map.js', 'assets/ui/sengoku-ranking-rules.js', 'assets/ui/sengoku-chat-rules.js', 'assets/ui/tenka-season1-rules.js', 'assets/ui/neon-snake-engine.js', 'assets/ui/touge-racing-rules.mjs', 'assets/ui/touge-racing-tracks.mjs', 'assets/ui/touge-racing-terrain.mjs', 'assets/ui/busho-pvp-rules.mjs', 'assets/ui/busho-pvp-fighters.mjs', 'assets/ui/sengoku-field-rules.mjs', 'assets/ui/sengoku-field-stages.mjs', 'scripts/neon-snake-probe.cjs']
 permissions:
   contents: write
   pages: write
@@ -75,6 +75,7 @@ jobs:
           node tests/expansion-api.cjs
           node tests/ranking-api.cjs
           node tests/wealth-api.cjs
+          node --test tests/horse-payouts.cjs
       - name: Deploy ranking storage
         id: deploy
         uses: cloudflare/wrangler-action@v4

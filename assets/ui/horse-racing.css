@@ -323,3 +323,37 @@ button[aria-pressed="true"], .camera-switch button[aria-pressed="true"] { color:
   .race-meeting { margin: -5px 0 15px; }
   .course-details { flex-shrink: 0; }
 }
+
+.race-home-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 14px; margin: 0 0 17px; }
+.race-home-actions .race-meeting { margin: 0; }
+#open-horse-ranking { border: 1px solid #896e48; color: var(--gold); background: #312d28; padding: 6px 12px; font-size: .83rem; font-weight: 800; min-height: 36px; }
+.horse-ranking { color: var(--fg, #eef4fb); background: #122233; border: 1px solid var(--border); border-radius: 14px; width: min(760px, calc(100% - 22px)); max-height: min(86dvh, 800px); padding: clamp(12px, 3vw, 22px); overflow-y: auto; }
+.horse-ranking::backdrop { background: #090f18c9; }
+.horse-ranking-head, .horse-ranking-entry, .horse-ranking-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 9px; }
+.horse-ranking-head { align-items: start; }
+.horse-ranking-head h2 { color: var(--gold); font-size: clamp(1.24rem, 3.5vw, 1.7rem); margin: 0 0 4px; }
+.horse-ranking-head p, .horse-ranking-status, #rank-own { color: var(--muted); font-size: .81rem; }
+.horse-ranking-status:empty { display: none; }
+.horse-ranking-status.error { color: #ffabab; }
+.horse-ranking-entry { background: #182d41; border: 1px solid var(--border); border-radius: 8px; min-height: 65px; margin: 14px 0; padding: 9px 11px; }
+.horse-ranking-entry > div { min-width: 0; }
+#rank-best { color: var(--gold); font-size: .86rem; font-weight: 750; overflow-wrap: anywhere; }
+#rank-own { margin-top: 3px; overflow-wrap: anywhere; }
+.horse-ranking button, #rank-login { font-size: .77rem; min-height: 33px; white-space: nowrap; padding: 4px 8px; }
+#rank-login, #rank-submit { color: var(--accent); font-weight: 750; }
+.horse-ranking-toolbar { margin: 14px 0 6px; }
+.horse-ranking-toolbar h3 { font-size: .95rem; margin: 0; }
+.horse-ranking-table { width: 100%; overflow: auto; border: 1px solid var(--border); border-radius: 7px; }
+.horse-ranking table { width: 100%; border-collapse: collapse; text-align: left; font-size: .81rem; }
+.horse-ranking th, .horse-ranking td { padding: 8px 7px; border-bottom: 1px solid var(--border); }
+.horse-ranking th { background: #1b3449; color: var(--muted); white-space: nowrap; }
+.horse-ranking tbody tr:nth-child(odd) { background: #16293a; }
+.horse-ranking tbody tr[data-mine] { background: #215453; }
+.horse-ranking tbody tr:last-child td { border-bottom: 0; }
+.rank-place, .rank-amount, .rank-stake { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rank-amount { color: var(--gold); font-weight: 800; }
+.rank-player, .rank-race { min-width: 68px; overflow-wrap: anywhere; }
+@media (max-width: 490px) {
+  .horse-ranking-entry { align-items: start; flex-direction: column; }
+  .horse-ranking td, .horse-ranking th { padding: 7px 5px; }
+}

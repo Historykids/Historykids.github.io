@@ -205,6 +205,8 @@
     $('boost').textContent = 'リボーン ×' + P.factor(boost);
     $('poll-state').textContent = mode !== 'paddock' || busy ? '投票締切' : otherRound ? '前の勝負を精算中' : '発売中';
     $('poll-state').toggleAttribute('data-closed', !open);
+    $('open-horse-ranking').hidden = mode !== 'paddock';
+    if (mode !== 'paddock' && $('horse-ranking').open) $('horse-ranking').close();
     $('phase').textContent = labels[mode];
     $('camera-horse').disabled = !horse;
     $('camera-horse').setAttribute('aria-pressed', String(follow));

@@ -384,6 +384,30 @@
     return M.sum(entries.map(ticket => ticketResult(data.seed, ticket, data.order, data.version === 3 ? data.event : undefined).payout));
   }
 
+  function rankedPayout(round) {
+    if (round?.game !== 'horse' || round.variant !== 'standard' || typeof round.id !== 'string' ||
+      !/^[a-f0-9-]{32,36}$/.test(round.id) || !Number.isSafeInteger(round.at) ||
+      !Number.isSafeInteger(round.settledAt) || round.at < 1 || round.settledAt < round.at ||
+      !M.valid(round.stake) || M.cmp(round.stake, 1) < 0 || !M.valid(round.creditedPayout) ||
+      M.cmp(round.creditedPayout, 1) < 0 || !M.rebirth.valid(round.rebirths) ||
+      ![1, 2].includes(round.boostVersion) || !M.integer(round.basePayout) || !M.integer(round.payout)) return false;
+    try {
+      const base = payout(round.stake, round.data);
+      const credited = M.rebirth.casinoBoost(base, round.rebirths, 'standard', round.boostVersion);
+      return M.cmp(base, round.basePayout) === 0 && M.cmp(credited, round.payout) === 0 &&
+        M.cmp(round.creditedPayout, credited) <= 0;
+    } catch { return false; }
+  }
+
+  function bestPayout(wallet) {
+    let best = null;
+    for (const round of [wallet?.horseBest, ...(Array.isArray(wallet?.history) ? wallet.history.slice(0, 8) : [])]) {
+      if (round?.game !== 'horse' || !M.valid(round.creditedPayout)) continue;
+      if ((!best || M.cmp(round.creditedPayout, best.creditedPayout) > 0) && rankedPayout(round)) best = round;
+    }
+    return best;
+  }
+
   function quote(stake, odds) {
     return M.pack(BigInt(M.full(stake)) * BigInt(odds) / 10n);
   }
@@ -494,7 +518,7 @@
 
   const api = Object.freeze({
     betLabels, betTypes, maxMultiplier, course, events, event, randomEvent, meeting, card, newSeed: () => random(cardSize), nextSeed, draw, drawTickets, drawEvent, watch,
-    valid, payout, quote, key, selections, odds, offers, tickets, ticketResult, wins, finishTimes, distanceAt,
+    valid, payout, bestPayout, quote, key, selections, odds, offers, tickets, ticketResult, wins, finishTimes, distanceAt,
     progressAt, sector, point, racePoint, formOf, formAfter
   });
   root.HKHorseRules = api;

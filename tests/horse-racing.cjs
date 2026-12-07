@@ -195,6 +195,13 @@ test('venue-specific tickets restore their exact lineup and payout from the shar
     assert.equal(record().recent[0].event, 'mile');
     assert.equal((await b.call('finish', round.id)).already, true);
     assert.equal(record().runs, 1);
+    assert.equal(b.window.HKWallet.snapshot().horseBest.id, round.id);
+    for (let i = 0; i < 9; i++) {
+      const turn = await b.call('begin', 'janken', 1, () => ({ data: { player: 0, opponent: 0, multiplier: 1 }, payout: 1 }));
+      await b.call('finish', turn.id);
+    }
+    assert.equal(b.window.HKWallet.snapshot().history.some(r => r.id === round.id), false);
+    assert.equal(rules.bestPayout(b.window.HKWallet.snapshot()).id, round.id);
   } finally {
     a.window.close();
     b.window.close();

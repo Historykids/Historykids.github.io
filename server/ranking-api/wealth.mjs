@@ -7,6 +7,7 @@ import {WealthAdmin,adminRoutes} from './admin.mjs';
 import {WealthPoker,pokerRoutes} from './poker.mjs';
 import {WealthNotices,noticeRoutes} from './notices.mjs';
 import {Accounts,accountRoutes} from './accounts.mjs';
+import {HorsePayouts,horsePayoutBoard,horsePayoutRoutes} from './horse-payouts.mjs';
 import {SengokuCampaign,sengokuRoutes} from './sengoku.mjs';
 import {SengokuWorlds,worldRoutes} from './sengoku-worlds.mjs';
 import {TenkaSeason1,tenkaRoutes} from './tenka-season1.mjs';
@@ -43,11 +44,12 @@ export class HistoryLeaderboard extends QuizLeaderboard {
     this.poker=new WealthPoker(ctx.storage,this.admin);
     this.notices=new WealthNotices(ctx.storage,this.admin);
     this.accounts=new Accounts(ctx.storage);
+    this.horsePayouts=new HorsePayouts(this.sql,this.accounts,()=>this.admin.words());
     this.sengoku=new SengokuCampaign(ctx.storage,this.admin,this.accounts,owner=>this.isBanned(owner));
     this.sengokuWorlds=new SengokuWorlds(ctx.storage,this.accounts,this.admin,this.sengoku,owner=>this.isBanned(owner));
     this.tenkaSeason1=new TenkaSeason1(ctx.storage,this.sengokuWorlds);
     this.accounts.validateRename=(a,name)=>{if(this.isBanned(a.owner))throw Object.assign(Error('banned'),{status:403});if(W.blockedName(name,this.admin.words()))throw Object.assign(Error('account-name-blocked'),{status:400});};
-    this.accounts.onRename=(a,name)=>{this.sengokuWorlds.renameAccount(a,name);this.sql.exec('UPDATE wealth_scores_v2 SET name=? WHERE id=?',name,a.owner);this.sql.exec('UPDATE wealth_scores SET name=? WHERE id=?',name,a.owner);this.sql.exec('UPDATE wealth_moderation SET nameBlocked=0 WHERE id=? AND banned=0',a.owner);};
+    this.accounts.onRename=(a,name)=>{this.sengokuWorlds.renameAccount(a,name);this.horsePayouts.rename(a.owner,name);this.sql.exec('UPDATE wealth_scores_v2 SET name=? WHERE id=?',name,a.owner);this.sql.exec('UPDATE wealth_scores SET name=? WHERE id=?',name,a.owner);this.sql.exec('UPDATE wealth_moderation SET nameBlocked=0 WHERE id=? AND banned=0',a.owner);};
     this.dataTransferComplete=transferAccountData(this);
     this.admin.dataTransferComplete=this.dataTransferComplete;
   }
@@ -67,6 +69,7 @@ export class HistoryLeaderboard extends QuizLeaderboard {
     if(path==='/internal/poker-waiting'&&request.method==='GET')return Response.json({rooms:this.poker.waitingCount()});
     const data = await request.json();
     if(accountRoutes.has(path))return this.accounts.fetch(path,data);
+    if(horsePayoutRoutes.has(path))return this.horsePayouts.fetch(path,data);
     try{data.owner=this.accounts.resolve(data.owner||'',path.startsWith('/ranking'));}catch(error){if(error.status)return fail(error.message,error.status);throw error;}
     if (!path.startsWith('/wealth')) return super.fetch(new Request(request.url,{method:'POST',body:JSON.stringify(data)}));
     const owner=data.owner;
@@ -98,9 +101,9 @@ export class HistoryLeaderboard extends QuizLeaderboard {
 }
 export async function wealthRequest(request, env, reply) {
   const path = new URL(request.url).pathname;
-  if (!['/wealth', '/wealth/register'].includes(path)&&!adminRoutes.has(path)&&!pokerRoutes.has(path)&&!noticeRoutes.has(path)&&!accountRoutes.has(path)&&!sengokuRoutes.has(path)&&!worldRoutes.has(path)&&!tenkaRoutes.has(path)) return reply({error: 'not-found'}, 404);
+  if (!['/wealth', '/wealth/register'].includes(path)&&!adminRoutes.has(path)&&!pokerRoutes.has(path)&&!noticeRoutes.has(path)&&!accountRoutes.has(path)&&!sengokuRoutes.has(path)&&!worldRoutes.has(path)&&!tenkaRoutes.has(path)&&!horsePayoutRoutes.has(path)) return reply({error: 'not-found'}, 404);
   if (request.method === 'OPTIONS') return reply({ok: true});
-  const read=tenkaRoutes.has(path)&&!path.endsWith('/action')&&!path.endsWith('/send')||['/wealth/account/session','/wealth/account/load','/wealth/account/capabilities'].includes(path)||path==='/wealth'||path==='/wealth/admin/session'||path==='/wealth/admin/board'||path==='/wealth/poker'||path==='/wealth/notices'||path==='/wealth/admin/recipients'||path==='/wealth/admin/notice-history'||path==='/wealth/sengoku'||path==='/wealth/sengoku/board'||path==='/wealth/sengoku/world'||path==='/wealth/sengoku/worlds'||path==='/wealth/sengoku/world/ranking'||path==='/wealth/sengoku/world/alliances'||path==='/wealth/sengoku/chat'||path==='/wealth/sengoku/world/timeline'||path==='/wealth/sengoku/world/admin/pin/status'||path==='/wealth/sengoku/world/weekly';
+  const read=path===horsePayoutBoard||tenkaRoutes.has(path)&&!path.endsWith('/action')&&!path.endsWith('/send')||['/wealth/account/session','/wealth/account/load','/wealth/account/capabilities'].includes(path)||path==='/wealth'||path==='/wealth/admin/session'||path==='/wealth/admin/board'||path==='/wealth/poker'||path==='/wealth/notices'||path==='/wealth/admin/recipients'||path==='/wealth/admin/notice-history'||path==='/wealth/sengoku'||path==='/wealth/sengoku/board'||path==='/wealth/sengoku/world'||path==='/wealth/sengoku/worlds'||path==='/wealth/sengoku/world/ranking'||path==='/wealth/sengoku/world/alliances'||path==='/wealth/sengoku/chat'||path==='/wealth/sengoku/world/timeline'||path==='/wealth/sengoku/world/admin/pin/status'||path==='/wealth/sengoku/world/weekly';
   if (request.method !== (read ? 'GET' : 'POST')) return reply({error: 'method-not-allowed'}, 405);
   if (!env.LEADERBOARD || !env.RANK_READ_LIMITER || !env.RANK_WRITE_LIMITER || !env.RANK_GLOBAL_LIMITER) return reply({error: 'not-configured'}, 503);
   if(pokerRoutes.has(path)&&!env.POKER_ROOM_LIMITER)return reply({error:'not-configured'},503);

@@ -394,7 +394,7 @@
   if (M.cmp(initialBalance, 0) > 0 && M.cmp(initialBalance, seedStake) < 0) $('stake').value = M.full(initialBalance);
   sync();
   kick();
-  import('./horse-scene.js?v=ryo-race-1').then(module => {
+  import('./horse-scene.js?v=ryo-race-2').then(module => {
     scene = module.createScene($('scene'), roster);
     $('view-message').hidden = true;
     dirty = true;

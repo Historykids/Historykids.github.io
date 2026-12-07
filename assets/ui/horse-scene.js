@@ -442,7 +442,7 @@ export function createScene(canvas, roster) {
   const horses = roster.map(entry => horse(actors, entry));
   const camera = new T.PerspectiveCamera(43, 1, .15, 450);
   const cameraLook = v(0, 0, 0);
-  let lastMode = '';
+  let lastMode = '', lastFrame = 0;
   function draw(frame) {
     const { mode, time, progress, selected, follow, reduced } = frame;
     const isPaddock = mode === 'paddock';
@@ -491,7 +491,9 @@ export function createScene(canvas, roster) {
       fov = 46 + late * 5;
     }
     const cameraMode = mode + '/' + follow + '/' + selected;
-    const blend = lastMode === cameraMode && !reduced ? .115 : 1;
+    const now = performance.now();
+    const blend = lastMode === cameraMode && !reduced ? 1 - Math.exp(-(now - lastFrame) * .013) : 1;
+    lastFrame = now;
     camera.position.lerp(eye, blend);
     cameraLook.lerp(look, blend);
     camera.lookAt(cameraLook);

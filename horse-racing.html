@@ -7,18 +7,18 @@
   <meta name="description" content="実在の競馬場をモデルにした3D重賞。出走表で8頭の戦績を見比べて、両で単勝から3連単まで投票。歴史キッズの両で遊べる競馬ゲーム。">
   <link rel="canonical" href="https://historykids.github.io/horse-racing.html">
   <link rel="icon" href="./favicon.ico">
-  <link rel="stylesheet" href="./assets/ui/horse-racing.css?v=ryo-meet-1">
+  <link rel="stylesheet" href="./assets/ui/horse-racing.css?v=ryo-draw-1">
   <script type="importmap">{"imports":{"three":"./assets/vendor/three.module.js"}}</script>
   <script defer src="./assets/ui/amounts.js?v=expansion-20261020"></script>
   <script defer src="./assets/ui/bitcoin-rules.js?v=royal-20261016"></script>
   <script defer src="./assets/ui/pachinko-rules.js?v=expansion-20261020"></script>
-  <script defer src="./assets/ui/horse-rules.js?v=ryo-meet-1"></script>
-  <script defer src="./assets/ui/wallet.js?v=ryo-meet-1"></script>
+  <script defer src="./assets/ui/horse-rules.js?v=ryo-draw-1"></script>
+  <script defer src="./assets/ui/wallet.js?v=ryo-draw-1"></script>
   <link rel="stylesheet" href="./assets/ui/account.css?v=account-20261021">
   <script defer src="./assets/ui/account-data.js?v=neon-snake-20261103-r1"></script>
   <script defer src="./assets/ui/ranking-config.js?v=wealth-20261008"></script>
   <script defer src="./assets/ui/account-sync.js?v=account-session-20261021"></script>
-  <script defer src="./assets/ui/horse-racing.js?v=ryo-meet-1"></script>
+  <script defer src="./assets/ui/horse-racing.js?v=ryo-draw-1"></script>
 </head>
 <body>
   <a class="skip" href="#ticket">投票へ</a>
@@ -33,12 +33,10 @@
   </header>
   <main class="race-page">
     <div class="page-heading">
-      <div><a class="back" href="./casino.html">‹ 両カジノ / 両競馬</a><h1 id="race-title">日本ダービー</h1></div>
-      <div class="course-details"><b id="course-venue">東京競馬場</b><span id="course-facts">芝 2,400m · 左回り · 8頭</span></div>
+      <div><a class="back" href="./casino.html">‹ 両カジノ / 両競馬</a><h1 id="race-title">開催レースを抽選中</h1></div>
+      <div class="course-details"><b id="course-venue"></b><span id="course-facts"></span></div>
     </div>
-    <div class="race-meeting">
-      <label for="meeting">重賞を選ぶ</label><select id="meeting"></select><span id="meeting-note"></span>
-    </div>
+    <p class="race-meeting" id="meeting-note">重賞は毎レース抽選</p>
     <nav class="race-nav" aria-label="このレース"><a href="#broadcast">中継・パドック</a><a href="#ticket">馬券投票</a><a href="#field">全馬の出走表</a></nav>
     <div class="race-layout">
       <section class="broadcast" id="broadcast" aria-label="パドックとレース中継">
@@ -57,6 +55,10 @@
           <div id="view-horse" class="view-horse" hidden></div>
         </div>
         <div class="broadcast-footer">
+          <div id="camera-gestures" class="camera-gestures" role="group" aria-label="手動カメラ" hidden>
+            <p id="camera-help">ドラッグで回転・上下移動。ピンチやホイールでズーム。</p>
+            <div><button type="button" id="camera-closer" aria-label="カメラを拡大">＋</button><button type="button" id="camera-farther" aria-label="カメラを縮小">−</button><button type="button" id="camera-reset">視点リセット</button></div>
+          </div>
           <div id="ticker" class="ticker"><span>投票台か出走表で馬を選ぶと、パドックで追えるよ。</span></div>
           <div id="race-meter" class="race-meter" hidden>
             <div class="race-readouts"><b id="sector">発走</b><span id="remaining">残り 1,600 m</span><time id="race-clock">0:00.0</time></div>
@@ -74,7 +76,7 @@
             <h3 id="winning-title">的中馬番とオッズ</h3><div id="winning-tickets"></div>
           </section>
           <details class="ticket-results" id="ticket-results"><summary>買った馬券の明細</summary><ol id="ticket-outcomes"></ol></details>
-          <button id="next" class="primary next-race" type="button">次のレースへ</button>
+          <button id="next" class="primary next-race" type="button">次のレースを抽選</button>
         </section>
       </section>
       <form id="ticket" class="ticket" novalidate aria-labelledby="ticket-title">

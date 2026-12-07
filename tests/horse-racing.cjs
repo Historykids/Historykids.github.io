@@ -140,7 +140,7 @@ test('a multi-ticket race withdraws and pays all entries once, including long od
 });
 
 test('each graded race uses its own venue, distance, course geometry and steady finish speed', () => {
-  assert.deepEqual(rules.events.map(({ id, course }) => [id, course.venue, course.metres, course.direction]), [
+  assert.deepEqual(rules.events.slice(0, 5).map(({ id, course }) => [id, course.venue, course.metres, course.direction]), [
     ['derby', '東京競馬場', 2400, -1], ['takarazuka', '阪神競馬場', 2200, 1],
     ['mile', '京都競馬場', 1600, 1], ['japan-cup', '東京競馬場', 2400, -1], ['arima', '中山競馬場', 2500, 1]
   ]);
@@ -198,5 +198,43 @@ test('venue-specific tickets restore their exact lineup and payout from the shar
   } finally {
     a.window.close();
     b.window.close();
+  }
+});
+
+
+test('all 22 turf grades can be drawn, including repeated events, and have eligible fields', () => {
+  assert.equal(rules.events.length, 22);
+  assert.equal(new Set(rules.events.map(event => event.id)).size, 22);
+  assert.equal(new Set(rules.events.map(event => event.course.venue)).size, 5);
+  assert.equal(Math.min(...rules.events.map(event => event.course.metres)), 1200);
+  assert.equal(Math.max(...rules.events.map(event => event.course.metres)), 3200);
+  for (const [i, event] of rules.events.entries()) {
+    const pick = size => {
+      assert.equal(size, 22);
+      return i;
+    };
+    assert.equal(rules.randomEvent(pick), event);
+    assert.equal(rules.randomEvent(pick), event);
+    for (let group = 0; group < 8; group++) {
+      const field = rules.card(group + 320, event.id);
+      assert.equal(new Set(field.map(horse => horse.name)).size, 8);
+      const age = Number(event.eligibility[0]);
+      assert(field.every(horse => (event.eligibility.includes('以上') ? horse.age >= age : horse.age === age) &&
+        (!event.eligibility.endsWith('牝') || horse.sex === '牝')));
+    }
+  }
+});
+
+test('expanding the calendar preserves the exact card and odds of the original five releases', () => {
+  const expected = {
+    derby: [[76, 70, 99, 116, 87, 84, 40, 131], 4195],
+    takarazuka: [[54, 93, 107, 112, 61, 126, 105, 125], 6080],
+    mile: [[66, 97, 95, 102, 49, 114, 93, 137], 4516],
+    'japan-cup': [[50, 89, 103, 116, 57, 122, 109, 121], 6781],
+    arima: [[50, 87, 101, 118, 55, 120, 107, 121], 6856]
+  };
+  for (const [id, [weights, odds]] of Object.entries(expected)) {
+    assert.deepEqual(rules.card(8, id).map(horse => horse.weight), weights);
+    assert.equal(rules.odds(8, 'trifecta', [1, 2, 3], id), odds);
   }
 });

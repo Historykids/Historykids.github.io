@@ -541,6 +541,7 @@ export function createScene(canvas, roster, initialRoute) {
   const camera = new T.PerspectiveCamera(43, 1, .15, 1000);
   const cameraLook = v(0, 0, 0), previousAnchor = v(0, 0, 0);
   let route, walk, startingGate, horses, lastFrame = 0, previousStage = '', previousFollow = '';
+  let manualPaddockAngle;
 
   function setCard(entries, nextRoute) {
     const keep = [lawn, grit, shadow];
@@ -560,12 +561,13 @@ export function createScene(canvas, roster, initialRoute) {
       return { ...actor, contact };
     });
     route = nextRoute;
+    manualPaddockAngle = undefined;
     lastFrame = 0;
   }
   setCard(roster, initialRoute);
 
   function draw(frame) {
-    const { mode, time, progress, times, selected, follow, reduced } = frame;
+    const { mode, time, progress, times, selected, follow, reduced, orbit } = frame;
     const paddockMode = mode === 'paddock', racing = mode === 'race';
     scene.fog.density = paddockMode ? .0062 : .0027;
     walking.visible = paddockMode;
@@ -604,7 +606,10 @@ export function createScene(canvas, roster, initialRoute) {
     const target = follow && selected !== null ? horses[selected].root.position : center;
     let eye, look, fov = 43;
     if (paddockMode && !(follow && selected !== null)) {
-      const angle = (reduced ? 0 : time * .042) + .61;
+      const autoAngle = (reduced ? 0 : time * .042) + .61;
+      if (orbit.manual) manualPaddockAngle ??= autoAngle;
+      else manualPaddockAngle = undefined;
+      const angle = manualPaddockAngle ?? autoAngle;
       eye = v(Math.sin(angle) * 25, 10.5, Math.cos(angle) * 24);
       look = v(0, .8, 0);
     } else {
@@ -627,6 +632,15 @@ export function createScene(canvas, roster, initialRoute) {
         fov = 46 + late * 5;
       }
     }
+    if (!orbit.manual) manualPaddockAngle = undefined;
+    if (orbit.manual) {
+      const delta = eye.clone().sub(look);
+      const azimuth = Math.atan2(delta.x, delta.z) + orbit.yaw;
+      const elevation = T.MathUtils.clamp(Math.atan2(delta.y, Math.hypot(delta.x, delta.z)) + orbit.pitch, .08, 1.43);
+      const distance = delta.length() / orbit.scale;
+      const horizontal = distance * Math.cos(elevation);
+      eye.copy(look).add(v(Math.sin(azimuth) * horizontal, Math.sin(elevation) * distance, Math.cos(azimuth) * horizontal));
+    }
     const now = performance.now(), elapsed = now - lastFrame;
     const stage = paddockMode ? 'paddock' : 'race', view = follow + '/' + selected;
     const reset = !lastFrame || previousStage !== stage || elapsed > 420 || reduced;
@@ -635,7 +649,7 @@ export function createScene(canvas, roster, initialRoute) {
       camera.position.add(travel);
       cameraLook.add(travel);
     }
-    const blend = reset ? 1 : 1 - Math.exp(-elapsed * (view === previousFollow ? .012 : .007));
+    const blend = reset ? 1 : 1 - Math.exp(-elapsed * (view === previousFollow ? (orbit.manual ? .024 : .012) : .007));
     camera.position.lerp(eye, blend);
     cameraLook.lerp(look, blend);
     camera.lookAt(cameraLook);
@@ -648,11 +662,14 @@ export function createScene(canvas, roster, initialRoute) {
       renderer.setSize(width, height, false);
     }
     camera.aspect = width / height;
-    camera.fov += (fov + (camera.aspect < 1.5 ? 6 : 0) - camera.fov) * blend;
+    const targetFov = fov + (camera.aspect < 1.5 ? 6 : 0);
+    camera.fov += (targetFov - camera.fov) * blend;
     camera.updateProjectionMatrix();
     sun.target.position.copy(target);
     sun.position.copy(target).add(v(18, 31, -24));
     renderer.render(scene, camera);
+    return camera.position.distanceToSquared(eye) > .0025 || cameraLook.distanceToSquared(look) > .0025 ||
+      Math.abs(targetFov - camera.fov) > .03;
   }
   return { draw, setCard };
 }

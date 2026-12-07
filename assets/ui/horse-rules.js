@@ -54,7 +54,8 @@
   function makeCourse(venue, lap, length, goal, direction, features = {}) {
     return Object.freeze({
       venue, lap, straight: length / 2, radius: (lap - 2 * length) / (2 * Math.PI), goal, direction,
-      color: features.color || '#284838', hills: features.hills || [], landmarks: features.landmarks || 'trees'
+      color: features.color || '#284838', hills: features.hills || [], landmarks: features.landmarks || 'trees',
+      circuit: features.circuit || ''
     });
   }
 
@@ -62,27 +63,62 @@
     color: '#254668', hills: [[-470, -310, 2], [1070, 1210, 2.7]], landmarks: 'city'
   });
   const nakayama = makeCourse('中山競馬場', 1667.1, 425, 310, 1, {
-    color: '#4f3b62', hills: [[-180, -70, 2.2], [100, 415, 5.3]]
+    color: '#4f3b62', circuit: '内', hills: [[-180, -70, 2.2], [100, 415, 5.3]]
   });
   const kyoto = makeCourse('京都競馬場', 1894.3, 535, 403.7, 1, {
-    color: '#305940', hills: [[-1180, -820, 4.3]], landmarks: 'pond'
+    color: '#305940', circuit: '外', hills: [[-1180, -820, 4.3]], landmarks: 'pond'
   });
   const hanshin = makeCourse('阪神競馬場', 1689, 490, 356.5, 1, {
-    color: '#713937', hills: [[-190, -70, 1.8]], landmarks: 'trees'
+    color: '#713937', circuit: '内', hills: [[-190, -70, 1.8]], landmarks: 'trees'
   });
 
-  // Each event owns the illustrated route and its edition's timing and eligibility.
-  const events = Object.freeze([
+  const nakayamaOuter = makeCourse('中山競馬場', 1839.7, 460, 310, 1, {
+    color: nakayama.color, circuit: '外', hills: nakayama.hills
+  });
+  const kyotoInner = makeCourse('京都競馬場', 1782.8, 490, 328.4, 1, {
+    color: kyoto.color, circuit: '内', hills: [[-1000, -750, 3.1]], landmarks: 'pond'
+  });
+  const hanshinOuter = makeCourse('阪神競馬場', 2089, 620, 473.6, 1, {
+    color: hanshin.color, circuit: '外', hills: hanshin.hills
+  });
+  const chukyo = makeCourse('中京競馬場', 1705.9, 500, 412.5, -1, {
+    color: '#145e68', hills: [[-340, -240, 2], [-1190, -950, 3.5]]
+  });
+
+  function makeEvent([id, name, base, metres, seconds, eligibility, branch], original = false) {
+    const start = ((base.goal - metres) % base.lap + base.lap) % base.lap;
+    const route = Object.freeze({ ...base, id, start, metres, branch });
+    return Object.freeze({ id, name, course: route, seconds, eligibility, original });
+  }
+
+  // Keep the original form templates stable for tickets stored before additional events.
+  const originalEvents = Object.freeze([
     ['derby', '日本ダービー', tokyo, 2400, 141.4, '3歳', ''],
     ['takarazuka', '宝塚記念', hanshin, 2200, 130.9, '3歳以上', 'outer'],
     ['mile', 'マイルチャンピオンシップ', kyoto, 1600, 91.7, '3歳以上', 'chute'],
     ['japan-cup', 'ジャパンカップ', tokyo, 2400, 140.9, '3歳以上', ''],
     ['arima', '有馬記念', nakayama, 2500, 151.4, '3歳以上', 'outer']
-  ].map(([id, name, base, metres, seconds, eligibility, branch]) => {
-    const start = ((base.goal - metres) % base.lap + base.lap) % base.lap;
-    const route = Object.freeze({ ...base, id, start, metres, branch });
-    return Object.freeze({ id, name, course: route, seconds, eligibility });
-  }));
+  ].map(data => makeEvent(data, true)));
+  const events = Object.freeze([...originalEvents, ...[
+    ['takamatsu', '高松宮記念', chukyo, 1200, 67.0, '4歳以上', ''],
+    ['osaka', '大阪杯', hanshin, 2000, 117.3, '4歳以上', ''],
+    ['ouka', '桜花賞', hanshinOuter, 1600, 91.8, '3歳牝', 'chute'],
+    ['satsuki', '皐月賞', nakayama, 2000, 117.5, '3歳', ''],
+    ['tenno-spring', '天皇賞（春）', kyoto, 3200, 192.1, '4歳以上', ''],
+    ['nhk-mile', 'NHKマイルカップ', tokyo, 1600, 91.8, '3歳', 'chute'],
+    ['victoria', 'ヴィクトリアマイル', tokyo, 1600, 91.4, '4歳以上牝', 'chute'],
+    ['oaks', 'オークス', tokyo, 2400, 142.7, '3歳牝', ''],
+    ['yasuda', '安田記念', tokyo, 1600, 91.1, '3歳以上', 'chute'],
+    ['sprinters', 'スプリンターズステークス', nakayamaOuter, 1200, 66.9, '3歳以上', ''],
+    ['shuka', '秋華賞', kyotoInner, 2000, 117.9, '3歳牝', ''],
+    ['kikka', '菊花賞', kyoto, 3000, 182.7, '3歳', ''],
+    ['tenno-autumn', '天皇賞（秋）', tokyo, 2000, 115.7, '3歳以上', ''],
+    ['queen-elizabeth', 'エリザベス女王杯', kyoto, 2200, 130.7, '3歳以上牝', ''],
+    ['hanshin-jf', '阪神ジュベナイルフィリーズ', hanshinOuter, 1600, 93.0, '2歳牝', 'chute'],
+    ['asahi-fs', '朝日杯フューチュリティステークス', hanshinOuter, 1600, 92.8, '2歳', 'chute'],
+    ['hopeful', 'ホープフルステークス', nakayama, 2000, 119.8, '2歳', '']
+  ].map(data => makeEvent(data))]);
+  const randomEvent = (pick = random) => events[pick(events.length)];
 
   const legacyEvent = Object.freeze({
     id: 'aoba', name: '青葉マイルカップ',
@@ -94,6 +130,12 @@
     'アサギ', 'オウミ', 'ハヤセ', 'シラナミ', 'ユウナギ', 'クロガネ', 'カガリ', 'シノノメ',
     'ホシカゲ', 'アヤメ', 'サワラビ', 'ユキワリ', 'イカヅチ', 'ツキシロ', 'ヤマアオイ', 'ミナモ'
   ];
+  const newPrefix = [
+    'スミレ', 'ヤチヨ', 'トキワ', 'アケボノ', 'アオイ', 'セツゲツ', 'クチナシ', 'カスガ',
+    'ネムノキ', 'イワカガミ', 'フユツバキ', 'トキワギ', 'ユズリハ', 'シラユキ', 'ソヨギ', 'フウカ',
+    'カンゲツ', 'ナナツボシ', 'オトワ', 'キヌガサ', 'キキョウ', 'アキツ', 'ヒメユリ', 'スズラン',
+    'ホオズキ', 'ツキノワ', 'アオバ', 'シロカエデ', 'タツタ', 'ハルアラシ', 'ウスギヌ', 'ハクラン'
+  ];
   const suffix = ['カノープス', 'ハルカゼ', 'レイライン', 'カナタ', 'シラベ', 'エクリプス', 'ホタル', 'ルミナス'];
   const pastEvents = [
     ['新馬戦', '中山', 1600, 12], ['未勝利戦', '阪神', 1800, 12], ['1勝クラス', '京都', 2000, 14],
@@ -104,23 +146,27 @@
 
   function profile(id) {
     const pick = seeded((id + 1) * 771947 + 100007);
-    const age = id % 16 < 8 ? 3 : 4 + pick(4);
+    const extra = id < 128 ? -1 : (id - 128) % newPrefix.length;
+    const names = extra < 0 ? prefix : newPrefix;
+    const index = extra < 0 ? id : id - 128;
+    const age = extra < 0 ? id % 16 < 8 ? 3 : 4 + pick(4) : extra < 16 ? 2 : extra < 24 ? 3 : 4 + pick(4);
     const rating = 57 + pick(37);
     const preferred = [1600, 1800, 2000, 2200, 2400, 2500][pick(6)];
     const style = ['逃げ', '先行', '差し', '追込'][pick(4)];
     const coat = stable[pick(stable.length)].coat;
-    const sex = pick(5) < 2 ? '牝' : '牡';
+    const sex = extra < 0 || (extra >= 8 && extra < 16) ? pick(5) < 2 ? '牝' : '牡' : '牝';
     const record = [];
-    const count = age === 3 ? 4 + pick(4) : 7 + (age - 3) * 3 + pick(6);
+    const count = age === 2 ? 3 + pick(3) : age === 3 ? 4 + pick(4) : 7 + (age - 3) * 3 + pick(6);
     for (let i = 0; i < count; i++) {
       let contest;
       if (i === 0) contest = pastEvents[0];
       else if (age === 3 && i > 1) contest = pastEvents[5 + pick(5)];
       else if (age > 3 && i > 4 && pick(3) !== 0) {
-        const past = events[pick(events.length)];
+        const past = originalEvents[pick(originalEvents.length)];
         contest = [past.name, past.course.venue.replace('競馬場', ''), past.course.metres, 18];
       } else contest = pastEvents[1 + pick(4)];
-      const [name, venue, metres, field] = contest;
+      const [name, venue, distance, field] = contest;
+      const metres = age === 2 ? Math.min(distance, 1800) : distance;
       const form = Math.max(.1, Math.min(.94, (rating - 40) / 60 - Math.abs(metres - preferred) / 4200));
       const finish = 1 + Math.min(field - 1, Math.floor((pick(1000) / 1000) ** (1.1 + form * 2.8) * field));
       record.unshift({ name, venue, metres, field, finish });
@@ -128,16 +174,27 @@
     const wins = record.filter(r => r.finish === 1).length;
     const placed = record.filter(r => r.finish <= 3).length;
     return {
-      id, name: prefix[id % prefix.length] + suffix[(Math.floor(id / prefix.length) + id % prefix.length * 3) % suffix.length],
+      id, name: names[index % names.length] + suffix[(Math.floor(index / names.length) + index % names.length * 3) % suffix.length],
       age, sex, style, coat, rating, preferred, runs: count, wins, placed, recent: record.slice(0, 5)
     };
   }
 
+  function candidatesFor(group, edition) {
+    const initial = Array.from({ length: 16 }, (_, i) => group * 16 + i);
+    if (edition.original) return (edition.eligibility === '3歳' ? initial.slice(0, 8) : initial).map(profile);
+    const additional = Array.from({ length: newPrefix.length }, (_, i) => 128 + group * newPrefix.length + i);
+    const eligibility = edition.eligibility;
+    const age = Number(eligibility[0]);
+    return [...initial, ...additional].map(profile).filter(horse =>
+      (eligibility.includes('以上') ? horse.age >= age : horse.age === age) &&
+      (!eligibility.endsWith('牝') || horse.sex === '牝')
+    );
+  }
+
   function eventRunners(seed, edition, pick) {
-    const group = seed % 8;
-    const candidates = Array.from({ length: edition.eligibility === '3歳' ? 8 : 16 }, (_, i) => group * 16 + i);
+    const candidates = candidatesFor(seed % 8, edition);
     return stable.map((gate, i) => {
-      const form = profile(candidates.splice(pick(candidates.length), 1)[0]);
+      const form = candidates.splice(pick(candidates.length), 1)[0];
       const condition = pick(4);
       const speed = Math.max(52, form.rating + pick(7) - 3);
       const distanceFit = Math.max(0, 16 - Math.floor(Math.abs(edition.course.metres - form.preferred) / 50));
@@ -386,12 +443,11 @@
   }
 
   function elevation(route, distance) {
-    const offset = Math.min(0, ((distance - route.goal) % route.lap + route.lap) % route.lap - route.lap);
     return route.hills.reduce((height, [start, crest, peak]) => {
-      const at = start < 0 ? offset : offset + route.lap;
-      const width = crest - start;
-      const f = (at - start) / width;
-      if (f <= 0 || f >= 2) return height;
+      const fromStart = distance - route.goal - start;
+      const at = (fromStart % route.lap + route.lap) % route.lap;
+      const f = at / (crest - start);
+      if (f >= 2) return height;
       return height + peak * (.5 - .5 * Math.cos(f * Math.PI));
     }, 0);
   }
@@ -437,7 +493,7 @@
   }
 
   const api = Object.freeze({
-    betLabels, betTypes, maxMultiplier, course, events, event, meeting, card, newSeed: () => random(cardSize), nextSeed, draw, drawTickets, drawEvent, watch,
+    betLabels, betTypes, maxMultiplier, course, events, event, randomEvent, meeting, card, newSeed: () => random(cardSize), nextSeed, draw, drawTickets, drawEvent, watch,
     valid, payout, quote, key, selections, odds, offers, tickets, ticketResult, wins, finishTimes, distanceAt,
     progressAt, sector, point, racePoint, formOf, formAfter
   });

@@ -297,10 +297,14 @@ button[aria-pressed="true"], .camera-switch button[aria-pressed="true"] { color:
   #winning-tickets { grid-template-columns: minmax(0, 1fr); }
 }
 
-.race-meeting { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 11px; margin-bottom: 14px; }
-.race-meeting label { color: var(--accent); font-size: .82rem; font-weight: 700; }
-.race-meeting select { min-height: 35px; max-width: 100%; padding: 4px 28px 4px 10px; font: inherit; font-size: .84rem; color: var(--text); background: #172d40; border: 1px solid var(--border); border-radius: 6px; }
-#meeting-note { color: var(--muted); font-size: .75rem; }
+.race-meeting { margin: -9px 0 14px; color: var(--accent); font-size: .78rem; }
+.viewport[data-camera] { cursor: grab; touch-action: none; }
+.viewport[data-camera]:active { cursor: grabbing; }
+.viewport[data-camera]:focus-visible { outline: 2px solid var(--gold); outline-offset: -3px; }
+.camera-gestures { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; border-bottom: 1px solid var(--border); padding: 0 0 8px; margin-bottom: 5px; }
+.camera-gestures p { color: var(--muted); font-size: .72rem; }
+.camera-gestures > div { display: flex; gap: 5px; }
+.camera-gestures button { min-height: 30px; min-width: 32px; padding: 2px 7px; color: var(--text); font-size: .75rem; }
 .race-page h1 { overflow-wrap: anywhere; }
 .field .runners { align-items: start; }
 .runners details { min-width: 0; border-bottom: 1px solid var(--border); }
@@ -316,6 +320,6 @@ button[aria-pressed="true"], .camera-switch button[aria-pressed="true"] { color:
 .form-guide [data-placed] .form-place { color: var(--gold); }
 .form-dist { color: var(--muted); font-size: .67rem; }
 @media (max-width: 530px) {
-  .race-meeting { margin-bottom: 15px; }
+  .race-meeting { margin: -5px 0 15px; }
   .course-details { flex-shrink: 0; }
 }

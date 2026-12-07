@@ -296,3 +296,26 @@ button[aria-pressed="true"], .camera-switch button[aria-pressed="true"] { color:
   .field .runner[aria-pressed="true"] { border-inline-start-color: var(--gold); }
   #winning-tickets { grid-template-columns: minmax(0, 1fr); }
 }
+
+.race-meeting { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 11px; margin-bottom: 14px; }
+.race-meeting label { color: var(--accent); font-size: .82rem; font-weight: 700; }
+.race-meeting select { min-height: 35px; max-width: 100%; padding: 4px 28px 4px 10px; font: inherit; font-size: .84rem; color: var(--text); background: #172d40; border: 1px solid var(--border); border-radius: 6px; }
+#meeting-note { color: var(--muted); font-size: .75rem; }
+.race-page h1 { overflow-wrap: anywhere; }
+.field .runners { align-items: start; }
+.runners details { min-width: 0; border-bottom: 1px solid var(--border); }
+.runner { cursor: pointer; list-style: none; }
+.runner::-webkit-details-marker { display: none; }
+.runner[data-selected], .runners details[open] .runner { background: #25485c; border-left-color: var(--gold); }
+.form-label { border: 1px solid var(--border); border-radius: 5px; color: var(--accent); font-size: .69rem; padding: 2px 5px; white-space: nowrap; }
+.form-guide { padding: 7px 9px 9px; background: #102236; font-size: .75rem; }
+.form-summary { display: block; margin-bottom: 4px; color: var(--muted); }
+.form-guide ol { display: grid; margin: 0; padding: 0; list-style: none; }
+.form-guide li { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: baseline; gap: 4px; padding: 3px 0; border-top: 1px solid var(--border); }
+.form-place { color: var(--text); font-weight: 800; }
+.form-guide [data-placed] .form-place { color: var(--gold); }
+.form-dist { color: var(--muted); font-size: .67rem; }
+@media (max-width: 530px) {
+  .race-meeting { margin-bottom: 15px; }
+  .course-details { flex-shrink: 0; }
+}

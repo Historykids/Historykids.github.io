@@ -138,3 +138,65 @@ test('a multi-ticket race withdraws and pays all entries once, including long od
     b.window.close();
   }
 });
+
+test('each graded race uses its own venue, distance, course geometry and steady finish speed', () => {
+  assert.deepEqual(rules.events.map(({ id, course }) => [id, course.venue, course.metres, course.direction]), [
+    ['derby', '東京競馬場', 2400, -1], ['takarazuka', '阪神競馬場', 2200, 1],
+    ['mile', '京都競馬場', 1600, 1], ['japan-cup', '東京競馬場', 2400, -1], ['arima', '中山競馬場', 2500, 1]
+  ]);
+  for (const event of rules.events) {
+    const data = rules.drawEvent(event.id, 12, [], () => 0);
+    const route = rules.meeting(data).course;
+    const goal = rules.point(route.goal, 0, route), finish = rules.racePoint(route, route.metres);
+    assert(Math.hypot(goal.x - finish.x, goal.y - finish.y, goal.z - finish.z) < 1e-7);
+    const start = rules.racePoint(route, 0), next = rules.racePoint(route, .01);
+    assert(Math.hypot(start.x - next.x, start.y - next.y, start.z - next.z) < .02);
+    assert.equal(rules.sector(route.metres - 1, route), '最後の直線');
+    const time = rules.finishTimes(data)[0], horse = rules.card(12, event.id)[0];
+    assert(time >= event.seconds && time <= event.seconds + 3.8);
+    const p = t => rules.progressAt(t, time, horse.style, horse.number, data.seed);
+    const h = .0001;
+    assert(Math.abs((p(time) - p(time - h)) / h - (p(time + h) - p(time)) / h) < .00002);
+  }
+});
+
+test('a new card changes all horse names, and past form is coherent and reproducible', () => {
+  const derby = rules.card(671, 'derby');
+  assert.deepEqual(derby, rules.card(671, 'derby'));
+  assert(derby.every(horse => horse.age === 3));
+  const next = rules.card(rules.nextSeed(671), 'arima');
+  assert.equal(new Set(next.map(horse => horse.name)).size, 8);
+  assert(next.every(horse => !derby.some(old => old.name === horse.name)));
+  for (const horse of next) {
+    assert(horse.wins <= horse.placed && horse.placed <= horse.runs);
+    assert(horse.recent.length <= horse.runs);
+    assert(horse.recent.every(result => result.finish >= 1 && result.finish <= result.field));
+  }
+});
+
+test('venue-specific tickets restore their exact lineup and payout from the shared wallet', async () => {
+  const a = wallet(), b = wallet();
+  try {
+    a.window.localStorage.setItem('money_v1', '1000');
+    const entries = [{ kind: 'win', horses: [1], stake: 100 }, { kind: 'trifecta', horses: [1, 2, 3], stake: 10 }];
+    const data = rules.drawEvent('mile', 8, entries, () => 0);
+    const payout = rules.payout(110, data);
+    assert.equal(rules.valid({ ...data, event: 'unknown' }), false);
+    await assert.rejects(a.call('begin', 'horse', 109, () => ({ data, payout })), /invalid-payout/);
+    const round = await a.call('begin', 'horse', 110, () => ({ data, payout }));
+    b.window.localStorage.setItem('hk_wallet_v2', a.window.localStorage.getItem('hk_wallet_v2'));
+    assert.equal(b.window.HKWallet.snapshot().pending.data.event, 'mile');
+    assert.equal((await b.call('finish', round.id)).creditedPayout, payout);
+    assert.equal(b.window.HKWallet.snapshot().balance, 890 + payout);
+    const winner = rules.card(8, 'mile')[0];
+    const record = () => b.window.HKWallet.snapshot().horseForm[winner.id];
+    assert.equal(record().runs, 1);
+    assert.equal(record().wins, 1);
+    assert.equal(record().recent[0].event, 'mile');
+    assert.equal((await b.call('finish', round.id)).already, true);
+    assert.equal(record().runs, 1);
+  } finally {
+    a.window.close();
+    b.window.close();
+  }
+});

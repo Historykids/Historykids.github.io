@@ -4,20 +4,21 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>両競馬｜歴史キッズ</title>
-  <meta name="description" content="3Dパドックで8頭の調子を見比べて、両で単勝から3連単まで投票。歴史キッズの両で遊べる競馬ゲーム。">
+  <meta name="description" content="実在の競馬場をモデルにした3D重賞。出走表で8頭の戦績を見比べて、両で単勝から3連単まで投票。歴史キッズの両で遊べる競馬ゲーム。">
   <link rel="canonical" href="https://historykids.github.io/horse-racing.html">
   <link rel="icon" href="./favicon.ico">
-  <link rel="stylesheet" href="./assets/ui/horse-racing.css?v=ryo-mile-1">
+  <link rel="stylesheet" href="./assets/ui/horse-racing.css?v=ryo-meet-1">
+  <script type="importmap">{"imports":{"three":"./assets/vendor/three.module.js"}}</script>
   <script defer src="./assets/ui/amounts.js?v=expansion-20261020"></script>
   <script defer src="./assets/ui/bitcoin-rules.js?v=royal-20261016"></script>
   <script defer src="./assets/ui/pachinko-rules.js?v=expansion-20261020"></script>
-  <script defer src="./assets/ui/horse-rules.js?v=ryo-mile-1"></script>
-  <script defer src="./assets/ui/wallet.js?v=ryo-mile-1"></script>
+  <script defer src="./assets/ui/horse-rules.js?v=ryo-meet-1"></script>
+  <script defer src="./assets/ui/wallet.js?v=ryo-meet-1"></script>
   <link rel="stylesheet" href="./assets/ui/account.css?v=account-20261021">
   <script defer src="./assets/ui/account-data.js?v=neon-snake-20261103-r1"></script>
   <script defer src="./assets/ui/ranking-config.js?v=wealth-20261008"></script>
   <script defer src="./assets/ui/account-sync.js?v=account-session-20261021"></script>
-  <script defer src="./assets/ui/horse-racing.js?v=ryo-mile-1"></script>
+  <script defer src="./assets/ui/horse-racing.js?v=ryo-meet-1"></script>
 </head>
 <body>
   <a class="skip" href="#ticket">投票へ</a>
@@ -32,8 +33,11 @@
   </header>
   <main class="race-page">
     <div class="page-heading">
-      <div><a class="back" href="./casino.html">‹ 両カジノ / 両競馬</a><h1>青葉マイルカップ</h1></div>
-      <div class="course-details"><b>青葉競馬場</b><span>芝 1,600m <i></i> 右回り <i></i> 8頭</span></div>
+      <div><a class="back" href="./casino.html">‹ 両カジノ / 両競馬</a><h1 id="race-title">日本ダービー</h1></div>
+      <div class="course-details"><b id="course-venue">東京競馬場</b><span id="course-facts">芝 2,400m · 左回り · 8頭</span></div>
+    </div>
+    <div class="race-meeting">
+      <label for="meeting">重賞を選ぶ</label><select id="meeting"></select><span id="meeting-note"></span>
     </div>
     <nav class="race-nav" aria-label="このレース"><a href="#broadcast">中継・パドック</a><a href="#ticket">馬券投票</a><a href="#field">全馬の出走表</a></nav>
     <div class="race-layout">
@@ -46,7 +50,7 @@
           </div>
         </div>
         <div id="viewport" class="viewport">
-          <canvas id="scene" role="img" aria-label="青葉競馬場の3Dパドックとレース。出走馬と着順は画面下の文字でも確認できます"></canvas>
+          <canvas id="scene" role="img" aria-label="競馬場の3Dパドックとレース。出走馬と着順は画面下の文字でも確認できます"></canvas>
           <canvas id="map" role="img" aria-label="競馬場を上から見た馬の位置" hidden></canvas>
           <span id="view-message" class="view-message">パドックを準備中…</span>
           <div id="race-call" class="race-call" hidden></div>
@@ -114,12 +118,13 @@
         <a id="collect-link" href="./#learn" hidden>クイズで両を集める →</a>
       </form>
       <section class="field" id="field" aria-labelledby="field-title">
-        <div class="panel-heading"><h2 id="field-title">出走表</h2><span>単勝 / 複勝</span></div>
+        <div class="panel-heading"><h2 id="field-title">出走表</h2><span>馬名を押すと戦績を表示</span></div>
         <div id="runners" class="runners" role="group" aria-label="パドックで見る馬"></div>
       </section>
     </div>
     <details class="rules">
       <summary>競馬の遊び方</summary>
+      <p>出走馬と競走成績はゲーム内の架空データです。競馬場は実在のコースの距離、回り方、直線や坂をもとにした3Dモデルです。</p>
       <p>馬券の種類と馬番を選び、1点あたりの両を決めて投票かごに追加。ボックスは選んだ馬の全組み合わせ、流しは最初に選んだ馬を軸に相手を組み合わせます。馬単・3連単の流しでは軸が1着です。</p>
       <p>確定時にまとめて引き落とします。両競馬は表示された固定オッズで払い戻します。的中券ごとに1両未満を切り捨て、合計にリボーン倍率を適用します。前回の競馬で50両以上を受け取ると、その払い戻しを次の投票の掛け金に設定できます。</p>
     </details>

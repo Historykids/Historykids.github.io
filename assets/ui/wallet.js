@@ -100,7 +100,7 @@
     transact(w => { w.balance=M.clamp(M.add(w.balance,delta)); return w.balance; }, success, failure);
   }
   function replace(balance, success, failure, activities = null, redeemedCodes = []) {
-    transact(w => { if (!within(balance) || !validCodes(redeemedCodes)) throw Error('wallet-invalid'); const receipts=[...new Set([...(w.redeemedCodes||[]),...redeemedCodes])]; if (!validCodes(receipts)) throw Error('wallet-invalid'); w.redeemedCodes = receipts; w.balance = M.pack(balance); w.pending = null; w.history = []; w.slotBonus = null; w.rebirths = 0; w.activities = activities; return balance; }, success, failure);
+    transact(w => { if (!within(balance) || !validCodes(redeemedCodes)) throw Error('wallet-invalid'); const receipts=[...new Set([...(w.redeemedCodes||[]),...redeemedCodes])]; if (!validCodes(receipts)) throw Error('wallet-invalid'); w.redeemedCodes = receipts; w.balance = M.pack(balance); w.pending = null; w.history = []; delete w.horseForm; w.slotBonus = null; w.rebirths = 0; w.activities = activities; return balance; }, success, failure);
   }
   function redeem(code, success, failure) {
     transact(w => {
@@ -174,6 +174,9 @@
       result.creditedPayout=M.sub(M.clamp(M.add(w.balance,result.payout)),w.balance);
       w.balance=M.add(w.balance,result.creditedPayout); w.pending = null;
       if(result.game==='slots'&&!result.freeSpin&&result.data?.bonusTriggered===true)w.slotBonus={remaining:5,stake:result.slotStake||result.stake,variant:result.variant};
+      if (result.game === 'horse' && result.data.version === 3) {
+        w.horseForm = window.HKHorseRules.formAfter(w.horseForm, result.data);
+      }
       w.history = [result, ...w.history].slice(0, 8);
       return result;
     }, success, failure);

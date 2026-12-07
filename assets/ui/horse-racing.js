@@ -3,7 +3,7 @@
 
   const R = window.HKHorseRules, W = window.HKWallet, M = window.HKAmounts, P = M.rebirth;
   const $ = id => document.getElementById(id);
-  const kinds = Object.keys(R.betTypes), metres = R.course.metres;
+  const kinds = Object.keys(R.betTypes);
   const countdown = 2.8, defaultStake = 10, clockKey = 'hk_horse_clock_v2';
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const money = n => M.format(n) + '両';
@@ -22,7 +22,9 @@
     'account-changed': 'アカウントが切り替わりました。ページを開き直してね。'
   };
 
-  let seed = R.newSeed(), roster = R.card(seed), kind = 'win', pickMode = 'normal';
+  let edition = R.event(new URLSearchParams(location.search).get('race')) || R.events[0];
+  let seed = R.newSeed(), roster = R.card(seed, edition.id), kind = 'win', pickMode = 'normal';
+  const officialId = () => edition.id === 'aoba' ? undefined : edition.id;
   let picks = [], slip = new Map(), selected = null, follow = false;
   let race = null, result = null, times = [], splits = [], settleAt = 0;
   let timeOrigin = performance.now(), clockBase = 0, speed = 1;
@@ -70,18 +72,47 @@
     return button;
   }
 
+  function formGuide(horse, wallet) {
+    const section = document.createElement('div');
+    section.className = 'form-guide';
+    if (!horse.recent) {
+      section.textContent = 'この出走表には過去成績の記録がありません。';
+      return section;
+    }
+    const recorded = R.formOf(wallet.horseForm, horse.id);
+    const played = recorded.recent.map(r => {
+      const meet = R.event(r.event);
+      return { name: meet.name, venue: meet.course.venue.replace('競馬場', ''), metres: meet.course.metres, field: 8, finish: r.finish };
+    });
+    const wins = horse.wins + recorded.wins, placed = horse.placed + recorded.placed, runs = horse.runs + recorded.runs;
+    section.append(span('form-summary', horse.sex + horse.age + '歳 · 通算 ' + runs + '戦' + wins + '勝 · 3着内 ' + placed + '回'),
+      span('form-summary', '得意距離 芝 ' + numbers(horse.preferred) + 'm · 直近5走'));
+    const list = document.createElement('ol');
+    for (const mark of [...played, ...horse.recent].slice(0, 5)) {
+      const row = document.createElement('li');
+      row.append(span('form-place', mark.finish + '着'), span('', mark.name),
+        span('form-dist', mark.venue + ' ' + numbers(mark.metres) + 'm · ' + mark.field + '頭'));
+      row.toggleAttribute('data-placed', mark.finish <= 3);
+      list.append(row);
+    }
+    section.append(list);
+    return section;
+  }
+
   function fillField() {
+    const wallet = W.snapshot();
     $('runners').replaceChildren(...roster.map(horse => {
-      const row = makeButton('', 'number', horse.number);
+      const card = document.createElement('details'), row = document.createElement('summary');
       row.className = 'runner';
+      row.dataset.number = horse.number;
       const info = span('runner-main', ''), name = document.createElement('b'), stats = document.createElement('small');
+      info.className = 'runner-main';
       name.textContent = horse.name;
-      stats.textContent = horse.condition + ' · ' + horse.style + ' · 速さ ' + horse.speed;
+      stats.textContent = horse.condition + ' · ' + horse.style + ' · 単 ' + oddsText(horse.odds.win) + ' / 複 ' + oddsText(horse.odds.place);
       info.append(name, stats);
-      const odds = span('runner-odds', oddsText(horse.odds.win) + ' / ' + oddsText(horse.odds.place));
-      odds.setAttribute('aria-label', '単勝 ' + oddsText(horse.odds.win) + '、複勝 ' + oddsText(horse.odds.place));
-      row.append(badge(horse), info, odds);
-      return row;
+      row.append(badge(horse), info, span('form-label', '戦績'));
+      card.append(row, formGuide(horse, wallet));
+      return card;
     }));
     $('runner-picks').replaceChildren(...roster.map(horse => {
       const button = makeButton(String(horse.number), 'pickHorse', horse.number);
@@ -99,12 +130,12 @@
     const type = R.betTypes[kind];
     // Keep alternatives visible for the final horse in a normal ticket.
     const filter = pickMode === 'normal' ? picks.slice(0, type.size - 1) : [];
-    const offers = R.offers(seed, kind).filter(({ horses }) => filter.every((number, i) =>
+    const offers = R.offers(seed, kind, officialId()).filter(({ horses }) => filter.every((number, i) =>
       type.ordered ? horses[i] === number : horses.includes(number)
     ));
     const marketList = $('market');
     const focused = document.activeElement?.dataset.offer;
-    const signature = seed + '/' + kind + '/' + filter.join(',');
+    const signature = edition.id + '/' + seed + '/' + kind + '/' + filter.join(',');
     if (marketList.dataset.signature !== signature) {
       marketList.dataset.signature = signature;
       marketList.replaceChildren(...offers.map(({ horses, units }) => {
@@ -168,7 +199,10 @@
       $('view-horse').replaceChildren(badge(horse), document.createTextNode(horse.name + ' · ' + (race ? '追走中' : horse.condition)));
     }
     $('view-horse').hidden = !horse || !follow || !!result;
-    for (const row of $('runners').children) row.setAttribute('aria-pressed', String(Number(row.dataset.number) === selected));
+    for (const row of $('runners').querySelectorAll('[data-number]')) row.toggleAttribute('data-selected', Number(row.dataset.number) === selected);
+    $('meeting').disabled = busy || mode === 'race' || !!wallet.pending || (mode === 'paddock' && !!slip.size);
+    $('meeting-note').textContent = mode === 'paddock' && slip.size ? '投票かごを空にすると重賞を切り替えられます。' :
+      mode === 'race' ? 'レース開催中' : 'GⅠ · ' + (edition.eligibility ?? '8頭');
     const type = R.betTypes[kind];
     $('type-hint').textContent = type.hint;
     $('bet-modes').hidden = type.size === 1;
@@ -185,7 +219,7 @@
       }
     }
     if (sets.length === 1) {
-      $('pick').textContent = combination(kind, sets[0]) + ' · ' + oddsText(R.odds(seed, kind, sets[0]));
+      $('pick').textContent = combination(kind, sets[0]) + ' · ' + oddsText(R.odds(seed, kind, sets[0], officialId()));
     } else if (sets.length > 1) {
       $('pick').textContent = (pickMode === 'wheel' ? picks[0] + '番を軸に ' : '') + sets.length + '通り';
     } else {
@@ -218,11 +252,28 @@
     else if (open && !affordable && sets.length) status(errors.insufficient, true);
   }
 
-  function switchCard(nextSeed) {
-    if (nextSeed === seed) return;
+  function renderMeeting() {
+    const route = edition.course;
+    const menu = $('meeting');
+    if (edition.id === 'aoba' && !menu.querySelector('[value="aoba"]')) menu.append(new Option(edition.name, 'aoba'));
+    if (edition.id !== 'aoba') menu.querySelector('[value="aoba"]')?.remove();
+    menu.value = edition.id;
+    $('race-title').textContent = edition.name;
+    $('course-venue').textContent = route.venue;
+    $('course-facts').textContent = '芝 ' + numbers(route.metres) + 'm · ' +
+      (route.direction === -1 ? '左回り' : '右回り') + ' · 8頭';
+    $('distance').max = route.metres;
+  }
+
+  function switchCard(nextSeed, nextEdition) {
+    if (nextSeed === seed && nextEdition.id === edition.id) return;
     seed = nextSeed;
-    roster = R.card(seed);
+    edition = nextEdition;
+    roster = R.card(seed, officialId());
+    renderMeeting();
     fillField();
+    try { scene?.setCard(roster, edition.course); }
+    catch { useMap(); }
   }
 
   function readClock(round) {
@@ -236,7 +287,7 @@
   }
 
   function enter(round, recovered) {
-    switchCard(round.data.seed);
+    switchCard(round.data.seed, R.meeting(round.data));
     const entries = R.tickets(round.stake, round.data);
     slip = new Map(entries.map(ticket => [R.key(ticket.kind, ticket.horses), ticket]));
     if (entries.length) {
@@ -255,7 +306,7 @@
     $('split').textContent = '200mごとのラップ';
     $('distance').value = 0;
     $('sector').textContent = '発走';
-    $('remaining').textContent = '残り 1,600 m';
+    $('remaining').textContent = '残り ' + numbers(edition.course.metres) + ' m';
     $('race-clock').textContent = timeText(0);
     const oldClock = recovered ? readClock(round) : null;
     speed = oldClock?.speed ?? 1;
@@ -277,20 +328,20 @@
       const horses = R.selections(kind, entry)[0];
       const row = document.createElement('div');
       row.className = 'winning-ticket';
-      row.append(span('', R.betLabels[kind]), span('', combination(kind, horses)), span('', oddsText(R.odds(data.seed, kind, horses))));
+      row.append(span('', R.betLabels[kind]), span('', combination(kind, horses)), span('', oddsText(R.odds(data.seed, kind, horses, officialId()))));
       return row;
     })));
   }
 
   function present(round) {
     const wasWatching = !!race;
-    switchCard(round.data.seed);
+    switchCard(round.data.seed, R.meeting(round.data));
     result = round;
     race = null;
     retry = false;
     times = R.finishTimes(round.data);
     settleAt = Math.max(...times) + 1;
-    const tickets = R.tickets(round.stake, round.data).map(ticket => R.ticketResult(seed, ticket, round.data.order));
+    const tickets = R.tickets(round.stake, round.data).map(ticket => R.ticketResult(seed, ticket, round.data.order, officialId()));
     const hits = tickets.filter(ticket => ticket.hit).length;
     const earned = round.creditedPayout ?? round.payout, net = M.sub(earned, round.stake);
     $('result-heading').textContent = hits ? '的中！' : 'レース結果';
@@ -308,6 +359,7 @@
       return row;
     }));
     makeWinningBoard(round.data);
+    fillField();
     $('ticket-results').hidden = !tickets.length;
     $('ticket-results').open = !!hits;
     $('ticket-outcomes').replaceChildren(...tickets.map(ticket => {
@@ -381,7 +433,7 @@
     let low = 0, high = Math.max(...times);
     while (high - low > .005) {
       const mid = (low + high) / 2;
-      if (roster.some((horse, i) => horseProgress(mid, horse, i, race.data) * metres >= distance)) high = mid;
+      if (roster.some((horse, i) => horseProgress(mid, horse, i, race.data) * edition.course.metres >= distance)) high = mid;
       else low = mid;
     }
     return high;
@@ -391,12 +443,13 @@
     if (time < 0) return;
     const leaders = progress.map((distance, i) => ({ distance, i })).sort((a, b) => b.distance - a.distance).slice(0, 3);
     const key = leaders.map(({ i }) => i).join(',');
+    const metres = edition.course.metres;
     const lead = Math.min(metres, Math.floor(leaders[0].distance * metres));
     if (race) {
       $('distance').value = lead;
       $('remaining').textContent = '残り ' + numbers(metres - lead) + ' m';
       $('race-clock').textContent = timeText(Math.min(time, Math.min(...times)));
-      $('sector').textContent = R.sector(lead);
+      $('sector').textContent = R.sector(lead, edition.course);
       const completed = Math.floor(lead / 200);
       if (completed > splits.length) {
         for (let i = splits.length + 1; i <= completed; i++) splits.push(leaderSplit(i * 200));
@@ -436,8 +489,8 @@
       }
     }
     const moving = mode === 'race' || (mode === 'paddock' && !reduced.matches);
-    if (dirty || (moving && now - drawnAt >= (reduced.matches ? 160 : 25))) {
-      const frame = { mode, time, progress, selected: selected === null ? null : selected - 1, follow, reduced: reduced.matches };
+    if (dirty || (moving && now - drawnAt >= (reduced.matches ? 160 : 14))) {
+      const frame = { mode, time, progress, times, selected: selected === null ? null : selected - 1, follow, reduced: reduced.matches };
       try { (scene || fallback)?.draw(frame); }
       catch { useMap(); fallback?.draw(frame); }
       drawnAt = now;
@@ -458,33 +511,43 @@
       draw({ mode, time, progress, selected, follow }) {
         const w = canvas.width = Math.max(1, canvas.clientWidth), h = canvas.height = Math.max(1, canvas.clientHeight);
         const paddock = mode === 'paddock';
+        const route = edition.course;
         const a = w * (paddock ? .27 : .39), b = h * (paddock ? .32 : .30);
-        const onTrack = (distance, offset) => {
-          const p = R.point(distance, offset);
-          return [w / 2 + p.x * a / (R.course.straight + R.course.radius), h / 2 + p.z * b / R.course.radius];
+        const mapPoint = p => {
+          const extent = route.branch === 'chute' ? route.straight + route.radius + 75 : route.straight + route.radius;
+          return [w / 2 + p.x * a / extent, h / 2 + p.z * b / (route.radius + 20)];
         };
+        const onTrack = (distance, offset) => mapPoint(R.point(distance, offset, route));
+        const onRace = (distance, offset) => mapPoint(R.racePoint(route, distance, offset));
         ctx.fillStyle = '#476c48';
         ctx.fillRect(0, 0, w, h);
         ctx.beginPath();
         if (paddock) ctx.ellipse(w / 2, h / 2, a, b, 0, 0, tau);
         else {
           ctx.moveTo(...onTrack(0, 0));
-          for (let i = 1; i <= 120; i++) ctx.lineTo(...onTrack(R.course.lap * i / 120, 0));
+          for (let i = 1; i <= 120; i++) ctx.lineTo(...onTrack(route.lap * i / 120, 0));
         }
         ctx.strokeStyle = '#e3d5ae';
         ctx.lineWidth = paddock ? 27 : 38;
         ctx.stroke();
         if (!paddock) {
-          for (const distance of [R.course.start, R.course.goal]) {
-            const [x, y] = onTrack(distance, 0);
-            ctx.fillStyle = distance === R.course.goal ? '#fff8db' : '#9bbeac';
+          if (route.branch) {
+            ctx.beginPath();
+            ctx.moveTo(...onRace(0, 0));
+            for (let metres = 8; metres <= 400; metres += 8) ctx.lineTo(...onRace(metres, 0));
+            ctx.lineWidth = 14;
+            ctx.stroke();
+          }
+          for (const distance of [0, route.metres]) {
+            const [x, y] = onRace(distance, 0);
+            ctx.fillStyle = distance ? '#fff8db' : '#9bbeac';
             ctx.fillRect(x - 1, y - 18, 3, 36);
           }
         }
         for (const [i, horse] of roster.entries()) {
           const angle = (i / roster.length + time / 54) * tau;
           const [x, y] = paddock ? [w / 2 + Math.cos(angle) * a, h / 2 + Math.sin(angle) * b] :
-            onTrack(R.course.start + metres * progress[i], (i - 3.5) * 3.1);
+            onRace(route.metres * progress[i], (i - 3.5) * 3.1);
           ctx.beginPath();
           ctx.arc(x, y, follow && i === selected ? 12 : 8.5, 0, tau);
           ctx.fillStyle = horse.color;
@@ -617,11 +680,11 @@
   $('ticket').addEventListener('submit', event => {
     event.preventDefault();
     if ($('start').disabled || currentMode() !== 'paddock') return;
-    const amount = totalStake(), entries = Array.from(slip.values()), cardSeed = seed;
+    const amount = totalStake(), entries = Array.from(slip.values()), cardSeed = seed, eventId = edition.id;
     busy = true;
     renderControls();
     W.begin('horse', amount, () => {
-      const data = R.drawTickets(cardSeed, entries);
+      const data = R.drawEvent(eventId, cardSeed, entries);
       return { data, payout: R.payout(amount, data) };
     }, round => {
       busy = false;
@@ -637,7 +700,7 @@
   $('watch').addEventListener('click', () => {
     if ($('watch').disabled) return;
     follow = false;
-    enter({ data: R.watch(seed), stake: 0, payout: 0, local: true }, false);
+    enter({ data: R.drawEvent(edition.id, seed, []), stake: 0, payout: 0, local: true }, false);
     $('broadcast').scrollIntoView({ block: 'start', behavior: reduced.matches ? 'instant' : 'smooth' });
   });
   $('pace').addEventListener('click', () => {
@@ -654,7 +717,7 @@
   });
   $('skip').addEventListener('click', settle);
   $('retry').addEventListener('click', settle);
-  $('next').addEventListener('click', () => {
+  function prepare(nextEdition) {
     result = null;
     selected = null;
     follow = false;
@@ -667,15 +730,27 @@
     if (M.cmp(balance, 0) > 0 && (!validStake(stake()) || M.cmp(stake(), balance) > 0)) {
       $('stake').value = M.cmp(balance, defaultStake) < 0 ? M.full(balance) : defaultStake;
     }
-    switchCard(R.newSeed());
+    switchCard(R.nextSeed(seed), nextEdition);
+    const url = new URL(location.href);
+    url.searchParams.set('race', edition.id);
+    history.replaceState(null, '', url);
     timeOrigin = performance.now();
     lastTicker = '';
     $('ticker').textContent = '投票台か出走表で馬を選ぶと、パドックで追えるよ。';
     status();
     renderControls();
-    $('broadcast').scrollIntoView({ block: 'start' });
     dirty = true;
     kick();
+  }
+  $('meeting').replaceChildren(...R.events.map(event => new Option(event.name, event.id)));
+  $('meeting').addEventListener('change', () => {
+    const nextEdition = R.event($('meeting').value);
+    if (!$('meeting').disabled && nextEdition) prepare(nextEdition);
+  });
+  $('next').addEventListener('click', () => {
+    const index = R.events.findIndex(event => event.id === edition.id);
+    prepare(R.events[(index + 1) % R.events.length]);
+    $('broadcast').scrollIntoView({ block: 'start' });
   });
 
   window.addEventListener('hk-wallet-change', sync);
@@ -685,13 +760,14 @@
   reduced.addEventListener('change', () => { dirty = true; kick(); });
   $('scene').addEventListener('webglcontextlost', event => { event.preventDefault(); useMap(); });
 
+  renderMeeting();
   fillField();
   const initialBalance = W.snapshot().balance;
   if (M.cmp(initialBalance, 0) > 0 && M.cmp(initialBalance, defaultStake) < 0) $('stake').value = M.full(initialBalance);
   sync();
   kick();
-  import('./horse-scene.js?v=ryo-mile-1').then(module => {
-    scene = module.createScene($('scene'), roster);
+  import('./horse-scene.js?v=ryo-meet-1').then(module => {
+    scene = module.createScene($('scene'), roster, edition.course);
     $('view-message').hidden = true;
     dirty = true;
     kick();

@@ -1,8 +1,9 @@
 import * as T from '../vendor/three.module.js';
+import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
 
 const tau = Math.PI * 2;
 const R = window.HKHorseRules;
-const { straight, radius, lap, metres, start, goal } = R.course;
+
 const sphere = new T.SphereGeometry(1, 20, 14);
 const lowSphere = new T.SphereGeometry(1, 9, 6);
 const box = new T.BoxGeometry(1, 1, 1);
@@ -17,10 +18,9 @@ const sock = matte('#dfcdb6'), leather = matte('#332527'), gravel = matte('#bfa8
 const colorPart = (color, factor) => new T.Color(color).multiplyScalar(factor);
 const smooth = n => n * n * (3 - 2 * n);
 
-function point(distance, r = radius) {
-  const p = R.point(distance, r - radius);
-  return v(p.x, 0, p.z);
-}
+const fromPoint = ({ x, y, z }) => v(x, y, z);
+const clamp = n => Math.max(0, Math.min(1, n));
+const horsePaint = new T.MeshStandardMaterial({ vertexColors: true, roughness: .86 });
 
 function mesh(parent, geometry, material, position, size, casts = true) {
   const part = new T.Mesh(geometry, material);
@@ -98,7 +98,7 @@ function strip(parent, curve, inside, outside, material, height, intervals = 160
   for (let i = 0; i <= intervals; i++) {
     for (const r of [inside, outside]) {
       const p = curve(i / intervals, r);
-      pos.push(p.x, height, p.z);
+      pos.push(p.x, p.y + height, p.z);
       uv.push(p.x / 4, p.z / 4);
     }
     if (i) {
@@ -130,22 +130,25 @@ function instances(parent, geometry, material, poses) {
   parent.add(batch);
   return batch;
 }
-function fence(parent, curve, r, material = rail, count = 78) {
+function fence(parent, curve, r, material = rail, count = 78, openBetween) {
   const posts = [], beams = [];
   for (let i = 0; i < count; i++) {
+    if (openBetween && openBetween(i / count)) continue;
     const a = curve(i / count, r), b = curve((i + 1) / count, r);
-    posts.push({ p: a.clone().setY(.52), s: [.10, 1.07, .10] });
-    const mid = a.clone().lerp(b, .5), angle = -Math.atan2(b.z - a.z, b.x - a.x);
-    for (const y of [.62, 1.02]) beams.push({ p: mid.clone().setY(y), s: [a.distanceTo(b) + .05, .09, .08], a: angle });
+    posts.push({ p: a.clone().add(v(0, .52, 0)), s: [.10, 1.07, .10] });
+    const direction = b.clone().sub(a), mid = a.clone().lerp(b, .5);
+    const q = new T.Quaternion().setFromUnitVectors(v(1, 0, 0), direction.clone().normalize());
+    for (const y of [.62, 1.02]) beams.push({ p: mid.clone().add(v(0, y, 0)), s: [direction.length() + .05, .09, .08], q });
   }
   instances(parent, box, material, posts.concat(beams));
 }
-function landscape(parent, stadium = false) {
+function landscape(parent, route) {
+  const stadium = !!route;
   const treeTrunks = [], treeCrowns = [], distant = [];
   const colors = ['#577342', '#597946', '#77914e', '#45683f', '#9ba15d'].map(c => new T.Color(c));
   for (let i = 0; i < (stadium ? 210 : 112); i++) {
     const angle = i * 2.39996, r = 67 + i % 14 * 2.3, h = 3.5 + i % 9 * .33;
-    const location = stadium ? point(i / 210 * lap, radius + 20 + i % 17 * 2.6) :
+    const location = stadium ? R.point(i / 210 * route.lap, 20 + i % 17 * 2.6, route) :
       v(Math.cos(angle) * r, 0, Math.sin(angle) * r);
     const { x, z } = location;
     treeTrunks.push({ p: v(x, h * .27, z), s: [.18, h * .54, .18] });
@@ -163,9 +166,9 @@ function landscape(parent, stadium = false) {
   instances(parent, lowSphere, matte('#ffffff'), treeCrowns);
   instances(parent, sphere, matte('#9eaaa0'), distant);
 }
-function grandstand(parent, x) {
+function grandstand(parent, x, route) {
   const stand = new T.Group();
-  stand.position.set(x, 0, radius + 21);
+  stand.position.set(x, 0, route.radius + 21);
   parent.add(stand);
   mesh(stand, box, concrete, [0, .55, 2], [66, 1.1, 11]);
   const seats = [], people = [];
@@ -184,15 +187,15 @@ function grandstand(parent, x) {
   }
   instances(stand, box, matte('#bbc0b6'), seats);
   instances(stand, lowSphere, matte('#ffffff'), people);
-  const overhang = mesh(stand, box, roof, [0, 7.2, 1.1], [69, .35, 13]);
+  const overhang = mesh(stand, box, matte(route.color), [0, 7.2, 1.1], [69, .35, 13]);
   overhang.rotation.x = -.08;
   for (const x of [-32, -16, 0, 16, 32]) mesh(stand, box, iron, [x, 3.7, 6.4], [.26, 7.4, .25]);
   for (const x of [-25, 24]) {
-    const title = sign(stand, '青 葉 競 馬 場', [x, 6.9, -5.6], 10.5, 1.6);
+    const title = sign(stand, route.venue, [x, 6.9, -5.6], 10.5, 1.6, route.color);
     title.rotation.y = Math.PI;
   }
 }
-function paddock(parent, lawn, gravelTexture) {
+function paddock(parent, lawn, gravelTexture, route) {
   const curve = (f, r) => v(Math.cos(f * tau) * r, 0, Math.sin(f * tau) * r);
   ground(parent, lawn, 370, 370, -.045);
   for (const [a, b, material] of [[10.1, 14.0, gravelTexture], [14.0, 16.8, gravel]]) strip(parent, curve, a, b, material, .006);
@@ -218,7 +221,7 @@ function paddock(parent, lawn, gravelTexture) {
   mesh(parent, sphere, concrete, [0, .73, 0], [.45, .115, .45]);
   for (const x of [-5.7, 5.7]) mesh(parent, box, iron, [x, 2.45, -16.5], [.24, 4.9, .30]);
   mesh(parent, box, iron, [0, 4.7, -16.55], [12, 1.78, .4]);
-  sign(parent, '青葉競馬場  パドック', [0, 4.7, -16.33], 11.7, 1.54);
+  sign(parent, route.venue + '  パドック', [0, 4.7, -16.33], 11.7, 1.54, route.color);
   for (const x of [-28, 30]) {
     mesh(parent, box, concrete, [x, 1.5, -29], [16, 3, 7]);
     mesh(parent, box, roof, [x, 3.1, -29], [17, .36, 8]);
@@ -228,62 +231,124 @@ function paddock(parent, lawn, gravelTexture) {
   return curve;
 }
 
-function stadium(parent, lawn, grit) {
-  ground(parent, lawn, 1330, 1040, -.04);
-  const curve = (f, r) => point(f * lap, r);
-  strip(parent, curve, radius - 9, radius - 7.5, grit, .001, 310);
-  strip(parent, curve, radius - 7.5, radius + 7.5, matte('#789b51'), .004, 310);
+function stadium(parent, lawn, grit, route) {
+  const { radius, lap, goal, metres, direction, branch } = route;
+  ground(parent, lawn, 1600, 1040, -.04);
+  const curve = (f, r) => fromPoint(R.point(f * lap, r - radius, route));
+  const embankment = (f, r) => {
+    const p = curve(f, r);
+    p.y *= 1 - clamp((Math.abs(r - radius) - 9) / 12);
+    return p;
+  };
+  strip(parent, embankment, radius - 23, radius - 7.5, lawn, -.012, 390);
+  strip(parent, embankment, radius + 7.5, radius + 23, lawn, -.012, 390);
+  strip(parent, embankment, radius - 9.1, radius - 7.5, grit, .001, 390);
+  strip(parent, embankment, radius + 7.5, radius + 11, grit, .005, 390);
+  strip(parent, curve, radius - 7.5, radius + 7.5, matte('#789b51'), .004, 390);
   const bands = ['#89a761', '#7b9852'].map(color => {
     const band = lawn.clone();
     band.color.set(color).multiplyScalar(1.28);
     return band;
   });
   for (let i = -7; i <= 7; i++) {
-    strip(parent, curve, radius + i - .5, radius + i + .5, bands[Math.abs(i % 2)], .008, 310);
+    strip(parent, curve, radius + i - .5, radius + i + .5, bands[Math.abs(i % 2)], .008, 390);
   }
-  strip(parent, curve, radius + 7.5, radius + 11, grit, .005, 310);
-  fence(parent, curve, radius - 7.25, rail, 305);
-  fence(parent, curve, radius + 7.62, rail, 305);
-  landscape(parent, true);
-  const end = point(goal);
-  for (const offset of [-58, 11, 80]) grandstand(parent, end.x + offset);
+  fence(parent, curve, radius - 7.25, rail, 310);
+  const junction = branch === 'outer' ? f => {
+    const fromStart = (f * lap - route.start + lap) % lap;
+    return fromStart > 62 && fromStart < 190;
+  } : null;
+  fence(parent, curve, radius + 7.62, rail, 310, junction);
+
+  if (branch) {
+    const length = branch === 'chute' ? 2 * route.straight + Math.PI * radius - route.start : 183;
+    const leadIn = (f, r) => fromPoint(R.racePoint(route, -12 + f * (length + 12), r));
+    strip(parent, leadIn, -7.5, 7.5, bands[0], .011);
+    fence(parent, (f, r) => leadIn(f * (branch === 'outer' ? .38 : .91), r), -7.45, rail, 35);
+    fence(parent, (f, r) => leadIn(f * .98, r), 7.60, rail, 36);
+  }
+  landscape(parent, route);
+  const end = fromPoint(R.point(goal, 0, route));
+  const standOffsets = route.landmarks === 'city' ? [-108, -39, 30, 99] : [-65, 4, 73];
+  for (const offset of standOffsets) grandstand(parent, end.x + offset, route);
+  if (route.landmarks === 'city') {
+    const towers = [];
+    for (let i = 0; i < 35; i++) {
+      const h = 11 + (i * 127 % 40);
+      towers.push({ p: v(-345 + i * 21, h / 2, radius + 170 + i % 4 * 19),
+        s: [11 + i % 6 * 3, h, 12 + i % 7 * 2], c: new T.Color(i % 3 ? '#8a9fa7' : '#adac9e') });
+    }
+    instances(parent, box, matte('#ffffff'), towers);
+  } else if (route.landmarks === 'pond') {
+    mesh(parent, cylinder, matte('#819276'), [47, .017, -11], [67, .06, 35], false);
+    mesh(parent, cylinder, matte('#628e92'), [47, .051, -11], [63, .028, 31], false);
+  }
+
   for (let remaining = 200; remaining < metres; remaining += 200) {
-    const d = start + metres - remaining, p = point(d, radius - 8.45);
-    const post = mesh(parent, box, white, [p.x, 1.62, p.z], [.20, 3.24, .20]);
-    const mark = sign(parent, String(remaining) + ' m', post.position.clone().setY(2.86).toArray(), 2.3, .77, '#263c59');
-    const direction = point(d + 1).sub(point(d)).normalize();
-    mark.rotation.y = Math.atan2(direction.x, direction.z) + .35;
+    if (remaining > lap) continue;
+    const d = metres - remaining;
+    const p = fromPoint(R.racePoint(route, d, -8.7));
+    mesh(parent, box, white, p.clone().add(v(0, 1.62, 0)).toArray(), [.20, 3.24, .20]);
+    const mark = sign(parent, String(remaining) + ' m', p.clone().add(v(0, 2.86, 0)).toArray(), 2.3, .77, route.color);
+    const tangent = fromPoint(R.racePoint(route, d + 1, -8.7)).sub(p).normalize();
+    mark.rotation.y = Math.atan2(tangent.x, tangent.z) + .35;
   }
+
   const tiles = [];
   for (let row = 0; row < 3; row++) {
     for (let col = 0; col < 30; col++) {
-      tiles.push({
-        p: v(end.x + (row - 1) * .22, .026, radius + (col - 14.5) * .49),
-        s: [.22, .033, .49], c: new T.Color((row + col) % 2 ? '#eceddf' : '#39463e')
-      });
+      tiles.push({ p: end.clone().add(v((row - 1) * .22, .026, (col - 14.5) * .49)),
+        s: [.22, .033, .49], c: new T.Color((row + col) % 2 ? '#eceddf' : '#39463e') });
     }
   }
   instances(parent, box, matte('#ffffff'), tiles);
-  const finish = end.x - .11;
-  for (const z of [radius - 8.1, radius + 8.1]) mesh(parent, box, white, [finish, 2.72, z], [.30, 5.44, .28]);
-  mesh(parent, box, iron, [finish, 5.4, radius], [.39, .39, 16.5]);
-  const finishSign = sign(parent, '青 葉 競 馬 場  /  GOAL', [finish + .24, 5.42, radius], 8.2, 1.23);
-  finishSign.rotation.y = Math.PI / 2;
+  for (const z of [-8.1, 8.1]) mesh(parent, box, white, end.clone().add(v(0, 2.72, z)).toArray(), [.30, 5.44, .28]);
+  mesh(parent, box, iron, end.clone().add(v(0, 5.4, 0)).toArray(), [.39, .39, 16.5]);
+  const finishSign = sign(parent, route.venue + ' / GOAL', end.clone().add(v(direction * .24, 5.42, 0)).toArray(), 8.8, 1.23, route.color);
+  finishSign.rotation.y = direction * Math.PI / 2;
+
   const gate = new T.Group();
-  gate.position.set(point(start).x + 1.48, 0, radius);
+  gate.position.copy(fromPoint(R.racePoint(route, -1.48)));
+  const heading = fromPoint(R.racePoint(route, 1)).sub(gate.position);
+  const yaw = Math.atan2(heading.x, heading.z);
+  gate.rotation.y = yaw + Math.PI / 2;
+  // The stall axes follow the route, including the left-handed and chute starts.
+  const offset = fromPoint(R.racePoint(route, -1.48, 1)).sub(gate.position);
+  const axis = v(0, 0, 1).applyAxisAngle(up, gate.rotation.y);
+  gate.scale.z = Math.sign(axis.dot(offset)) || 1;
   parent.add(gate);
   mesh(gate, box, iron, [0, 3.10, 0], [1.4, .27, 11.6]);
   const doors = [];
-  for (let i = 0; i < 8; i++) {
-    const z = lane(i) + .65;
+  for (let i = 0; i <= 8; i++) {
+    const z = lane(i) - .675;
     mesh(gate, box, iron, [0, 1.55, z], [.16, 3.1, .10]);
+    if (i === 8) break;
     const hinge = new T.Group();
     hinge.position.set(-.7, 0, z);
     gate.add(hinge);
-    for (const y of [.48, .94, 1.4, 1.86]) mesh(hinge, box, white, [0, y, -.59], [.09, .07, 1.2]);
+    for (const y of [.48, .94, 1.4, 1.86]) mesh(hinge, box, white, [0, y, .59], [.09, .07, 1.2]);
     doors.push(hinge);
   }
   return { gate, doors };
+}
+
+function batchParts(group) {
+  const parts = group.children.filter(child => child.isMesh && !child.material.map);
+  if (parts.length < 2) return;
+  const geometries = parts.map(part => {
+    part.updateMatrix();
+    const geo = part.geometry.clone().applyMatrix4(part.matrix);
+    const color = new Float32Array(geo.attributes.position.count * 3);
+    const tint = part.material.color;
+    for (let i = 0; i < color.length; i += 3) tint.toArray(color, i);
+    geo.setAttribute('color', new T.BufferAttribute(color, 3));
+    return geo;
+  });
+  const merged = mergeGeometries(geometries);
+  geometries.forEach(geo => geo.dispose());
+  if (!merged) return;
+  group.remove(...parts);
+  mesh(group, merged, horsePaint, [0, 0, 0], [1, 1, 1]);
 }
 
 function horse(parent, entry) {
@@ -365,21 +430,26 @@ function horse(parent, entry) {
   mesh(rider, sphere, skin, [0, .63, .33], [.126, .144, .138]);
   mesh(rider, sphere, helmet, [0, .72, .29], [.15, .122, .159]);
   mesh(rider, box, trim, [0, .701, .419], [.246, .036, .15]);
+  for (const group of [body, neck, tail, rider, ...legs.flatMap(({ leg, joint }) => [leg, joint])]) batchParts(group);
   return { root, body, legs, neck, tail, rider };
 }
 
-function pose(actor, time, running, speed, offset) {
-  const stride = time * (running ? 15.8 : 4.8) + offset;
-  const swing = running ? .80 * speed : .38;
-  actor.body.position.y = running ? .035 + .13 * Math.cos(stride * 2 - .4) : -.14 + .027 * Math.cos(stride * 2 - .4);
-  actor.body.rotation.x = (running ? .092 : .018) * Math.sin(stride);
-  actor.neck.rotation.x = (running ? .14 : .06) * Math.sin(stride + .2);
-  actor.tail.rotation.set(.19 + Math.sin(stride + 1.4) * .17, Math.sin(stride * .51) * .16, 0);
-  actor.rider.rotation.x = running ? .37 + .11 * Math.cos(stride) : -.21;
+function pose(actor, phase, movement, gallop, pitch) {
+  const breath = phase * .7;
+  const bob = (1 - gallop) * Math.sin(phase * 2 - .65) + gallop * Math.sin(phase - .65);
+  actor.body.position.y = -.15 + (.045 + .105 * gallop) * movement * (1 + bob);
+  actor.body.rotation.set(pitch + (.025 + .082 * gallop) * movement * Math.sin(phase), 0,
+    .027 * movement * (1 - gallop) * Math.sin(phase));
+  actor.neck.rotation.x = movement * (.04 + .13 * gallop) * Math.sin(phase + .44);
+  actor.tail.rotation.set(.13 + movement * (.11 + .2 * gallop) * Math.sin(phase + 1.4), .13 * movement * Math.sin(breath), 0);
+  actor.rider.rotation.x = -.17 + .56 * gallop + movement * (.035 + .076 * gallop) * Math.cos(phase + .24);
   for (const { leg, joint, side, fore } of actor.legs) {
-    const phase = stride + (fore ? 0 : 2.62) + (side > 0 ? (running ? .66 : Math.PI) : 0);
-    leg.rotation.x = Math.sin(phase) * swing + (fore ? -.06 : .17);
-    joint.rotation.x = (fore ? -1 : 1) * Math.max(0, Math.cos(phase)) * (running ? 1.08 : .35);
+    const diagonal = side > 0 ? Math.PI : 0;
+    const lead = diagonal * (1 - gallop) + (side > 0 ? .64 : 0) * gallop;
+    const stride = phase + lead + (fore ? 0 : Math.PI * (.52 + .32 * gallop));
+    const flex = smooth((1 + Math.cos(stride - .36)) * .5);
+    leg.rotation.x = (fore ? -.04 : .12) + Math.sin(stride) * (.31 + .58 * gallop) * movement;
+    joint.rotation.x = (fore ? -1 : 1) * (.07 + (.36 + .79 * gallop) * movement * flex);
   }
 }
 
@@ -415,10 +485,42 @@ function sky(scene) {
 
 function lane(i) { return (i - 3.5) * 1.35; }
 
-export function createScene(canvas, roster) {
-  const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.45));
-  renderer.shadowMap.enabled = true;
+const sharedGeometry = new Set([sphere, lowSphere, box, cylinder, cone, plane]);
+const sharedMaterial = new Set([white, rail, iron, roof, concrete, dark, sock, leather, gravel, horsePaint]);
+
+function disposeGroup(group, keepMaterials) {
+  const geometries = new Set(), materials = new Set();
+  group.traverse(part => {
+    if (!part.isMesh) return;
+    if (!sharedGeometry.has(part.geometry)) geometries.add(part.geometry);
+    if (!sharedMaterial.has(part.material) && !keepMaterials.includes(part.material)) materials.add(part.material);
+    if (part.isInstancedMesh) part.dispose();
+  });
+  for (const geo of geometries) geo.dispose();
+  for (const material of materials) {
+    if (material.map && !keepMaterials.some(keep => keep.map === material.map)) material.map.dispose();
+    material.dispose();
+  }
+  group.clear();
+}
+
+function contactShadow() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  const oval = ctx.createRadialGradient(32, 32, 5, 32, 32, 31);
+  oval.addColorStop(0, 'rgba(20,32,18,0.36)');
+  oval.addColorStop(1, 'rgba(20,32,18,0)');
+  ctx.fillStyle = oval;
+  ctx.fillRect(0, 0, 64, 64);
+  return new T.MeshBasicMaterial({ map: new T.CanvasTexture(canvas), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+}
+
+export function createScene(canvas, roster, initialRoute) {
+  const mobile = matchMedia('(pointer: coarse)').matches;
+  const renderer = new T.WebGLRenderer({ canvas, antialias: !mobile, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobile ? 1.12 : 1.35));
+  renderer.shadowMap.enabled = !mobile;
   renderer.shadowMap.type = T.PCFSoftShadowMap;
   renderer.toneMapping = T.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.17;
@@ -427,91 +529,130 @@ export function createScene(canvas, roster) {
   sky(scene);
   scene.add(new T.HemisphereLight('#e6efff', '#929a6e', 1.75));
   const sun = new T.DirectionalLight('#fff2cd', 2.7);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(1536, 1536);
+  sun.castShadow = !mobile;
+  sun.shadow.mapSize.set(1024, 1024);
   Object.assign(sun.shadow.camera, { left: -26, right: 26, top: 26, bottom: -26, far: 120 });
   sun.shadow.normalBias = .035;
   sun.shadow.bias = -.00018;
   scene.add(sun, sun.target);
-  const lawn = surface(true), grit = surface(false);
+  const lawn = surface(true), grit = surface(false), shadow = contactShadow();
   const walking = new T.Group(), track = new T.Group(), actors = new T.Group();
-  const walk = paddock(walking, lawn, grit), startingGate = stadium(track, lawn, grit);
   scene.add(walking, track, actors);
-
-  const horses = roster.map(entry => horse(actors, entry));
   const camera = new T.PerspectiveCamera(43, 1, .15, 1000);
-  const cameraLook = v(0, 0, 0);
-  let lastMode = '', lastFrame = 0;
-  function draw(frame) {
-    const { mode, time, progress, selected, follow, reduced } = frame;
-    const isPaddock = mode === 'paddock';
-    const running = mode === 'race' && time > 0;
-    const finished = mode === 'result';
-    scene.fog.density = isPaddock ? .0062 : .0027;
-    walking.visible = isPaddock;
-    track.visible = !isPaddock;
-    startingGate.gate.visible = mode === 'race' && time < 3;
-    for (const door of startingGate.doors) door.rotation.y = Math.min(1.53, Math.max(0, time) * 7);
-    const center = v(0, 0, 0);
-    const heading = [];
-    horses.forEach((actor, i) => {
-      const step = isPaddock ? i / horses.length + time / 54 : start + progress[i] * metres - 1.65;
-      const gather = isPaddock ? 1 : 1 - .18 * Math.min(1, progress[i] * 12);
-      const laneRadius = radius + lane(i) * gather;
-      const p = isPaddock ? walk(step, 12.22) : point(step, laneRadius);
-      const next = isPaddock ? walk(step + .002, 12.22) : point(step + .5, laneRadius);
-      const direction = next.sub(p).normalize();
-      actor.root.position.copy(p);
-      actor.root.rotation.y = Math.atan2(direction.x, direction.z);
-      heading.push(direction);
-      const gallop = running && progress[i] < 1.007;
-      pose(actor, finished || reduced ? 0 : time, gallop && !reduced, 1 + i % 3 * .034, i * 1.03);
-      center.addScaledVector(p, 1 / horses.length);
-    });
-    let eye, look, fov = 43;
-    if (isPaddock && !(follow && selected !== null)) {
-      const a = (reduced ? 0 : time * .042) + .61;
-      eye = v(Math.sin(a) * 25, 10.5, Math.cos(a) * 24);
-      look = v(0, .8, 0);
-    } else if (follow && selected !== null) {
-      const p = horses[selected].root.position, dir = heading[selected], side = v(-dir.z, 0, dir.x);
-      eye = p.clone().addScaledVector(side, isPaddock ? 5.5 : 7.2).addScaledVector(dir, isPaddock ? 5.0 : 2.4);
-      eye.y = isPaddock ? 2.95 : 4.25;
-      look = p.clone().addScaledVector(dir, 1.2).setY(1.45);
-      fov = isPaddock ? 40 : 47;
-    } else if (finished || time < .6) {
-      eye = center.clone().add(v(-12, 6.1, 18));
-      look = center.clone().setY(1.15);
-    } else {
-      const order = progress.map((distance, i) => ({ distance, i })).sort((a, b) => b.distance - a.distance);
-      const dir = heading[order[0].i], side = v(-dir.z, 0, dir.x);
-      const late = smooth(Math.max(0, Math.min(1, (order[0].distance - .89) / .10)));
-      const spread = Math.max(...horses.map(actor => actor.root.position.distanceTo(center)));
-      const zoomOut = Math.max(0, spread - 7);
-      eye = center.clone().addScaledVector(side, 18 + late * 4 + zoomOut * 1.4).addScaledVector(dir, 7 + late * 8);
-      eye.y = 8 + late * 3 + zoomOut * .32;
-      look = center.clone().addScaledVector(dir, 2).setY(1);
-      fov = 46 + late * 5;
+  const cameraLook = v(0, 0, 0), previousAnchor = v(0, 0, 0);
+  let route, walk, startingGate, horses, lastFrame = 0, previousStage = '', previousFollow = '';
+
+  function setCard(entries, nextRoute) {
+    const keep = [lawn, grit, shadow];
+    if (route?.venue !== nextRoute.venue) {
+      disposeGroup(walking, keep);
+      walk = paddock(walking, lawn, grit, nextRoute);
     }
-    const cameraMode = mode + '/' + follow + '/' + selected;
-    const now = performance.now();
-    const blend = lastMode === cameraMode && !reduced ? 1 - Math.exp(-(now - lastFrame) * .013) : 1;
-    lastFrame = now;
+    if (route?.id !== nextRoute.id) {
+      disposeGroup(track, keep);
+      startingGate = stadium(track, lawn, grit, nextRoute);
+    }
+    disposeGroup(actors, keep);
+    horses = entries.map(entry => {
+      const actor = horse(actors, entry);
+      const contact = mesh(actors, plane, shadow, [0, .021, 0], [1.75, 3.7, 1], false);
+      contact.rotation.x = -Math.PI / 2;
+      return { ...actor, contact };
+    });
+    route = nextRoute;
+    lastFrame = 0;
+  }
+  setCard(roster, initialRoute);
+
+  function draw(frame) {
+    const { mode, time, progress, times, selected, follow, reduced } = frame;
+    const paddockMode = mode === 'paddock', racing = mode === 'race';
+    scene.fog.density = paddockMode ? .0062 : .0027;
+    walking.visible = paddockMode;
+    track.visible = !paddockMode;
+    startingGate.gate.visible = racing && time < 4;
+    for (const door of startingGate.doors) door.rotation.y = 1.51 * smooth(clamp(time * 4.8));
+    const center = v(0, 0, 0), averageHeading = v(0, 0, 0), heading = [];
+    let lead = 0;
+    for (const [i, actor] of horses.entries()) {
+      const covered = progress[i] * route.metres;
+      const step = paddockMode ? i / horses.length + time / 54 : covered - 1.65;
+      const laneOffset = lane(i) * (1 - .18 * smooth(clamp(progress[i] * 10)));
+      const jitter = .18 * Math.sin((covered + i * 8) / 55) * smooth(clamp(covered / 50));
+      const p = paddockMode ? walk(step, 12.22) : fromPoint(R.racePoint(route, step, laneOffset + jitter));
+      const before = paddockMode ? walk(step - .004, 12.22) : fromPoint(R.racePoint(route, step - 1.7, laneOffset + jitter));
+      const after = paddockMode ? walk(step + .004, 12.22) : fromPoint(R.racePoint(route, step + 1.7, laneOffset + jitter));
+      const tangent = after.sub(before).normalize();
+      actor.root.position.copy(p);
+      const yaw = Math.atan2(tangent.x, tangent.z);
+      actor.root.rotation.y = yaw;
+      actor.contact.position.copy(p).y += .025;
+      actor.contact.rotation.set(-Math.PI / 2, 0, -yaw);
+      const rollOff = paddockMode ? 1 : 1 - smooth(clamp((time - times[i]) / 2.6));
+      const gallop = paddockMode ? 0 : smooth(clamp(time / 1.6)) * rollOff;
+      const movement = reduced ? 0 : paddockMode ? 1 : smooth(clamp(time / .9)) * (.45 + .55 * rollOff);
+      const phase = paddockMode ? time * 5.4 + i * 1.17 : covered * tau / (6.65 + i % 3 * .27) + i * 1.17;
+      pose(actor, phase, movement, gallop, -Math.asin(tangent.y));
+      tangent.y = 0;
+      tangent.normalize();
+      heading.push(tangent);
+      center.addScaledVector(p, 1 / horses.length);
+      averageHeading.add(tangent);
+      lead = Math.max(lead, progress[i]);
+    }
+    averageHeading.normalize();
+    const target = follow && selected !== null ? horses[selected].root.position : center;
+    let eye, look, fov = 43;
+    if (paddockMode && !(follow && selected !== null)) {
+      const angle = (reduced ? 0 : time * .042) + .61;
+      eye = v(Math.sin(angle) * 25, 10.5, Math.cos(angle) * 24);
+      look = v(0, .8, 0);
+    } else {
+      const dir = follow && selected !== null ? heading[selected] : averageHeading;
+      const side = v(-dir.z, 0, dir.x);
+      if (follow && selected !== null) {
+        eye = target.clone().addScaledVector(side, paddockMode ? 5.5 : 7.2).addScaledVector(dir, paddockMode ? 5 : 2.4);
+        eye.y += paddockMode ? 2.95 : 4.25;
+        look = target.clone().addScaledVector(dir, 1.2);
+        look.y += 1.45;
+        fov = paddockMode ? 40 : 47;
+      } else {
+        const late = smooth(clamp((lead - .89) / .10));
+        const spread = Math.max(...horses.map(actor => actor.root.position.distanceTo(center)));
+        const zoomOut = Math.max(0, spread - 7);
+        eye = center.clone().addScaledVector(side, 18 + late * 4 + zoomOut * 1.4).addScaledVector(dir, 7 + late * 8);
+        eye.y += 8 + late * 3 + zoomOut * .32;
+        look = center.clone().addScaledVector(dir, 2);
+        look.y += 1.05;
+        fov = 46 + late * 5;
+      }
+    }
+    const now = performance.now(), elapsed = now - lastFrame;
+    const stage = paddockMode ? 'paddock' : 'race', view = follow + '/' + selected;
+    const reset = !lastFrame || previousStage !== stage || elapsed > 420 || reduced;
+    if (!reset && view === previousFollow && (!paddockMode || follow)) {
+      const travel = target.clone().sub(previousAnchor);
+      camera.position.add(travel);
+      cameraLook.add(travel);
+    }
+    const blend = reset ? 1 : 1 - Math.exp(-elapsed * (view === previousFollow ? .012 : .007));
     camera.position.lerp(eye, blend);
     cameraLook.lerp(look, blend);
     camera.lookAt(cameraLook);
+    previousAnchor.copy(target);
+    previousFollow = view;
+    previousStage = stage;
+    lastFrame = now;
     const width = Math.max(canvas.clientWidth, 1), height = Math.max(canvas.clientHeight, 1);
     if (canvas.width !== Math.floor(width * renderer.getPixelRatio()) || canvas.height !== Math.floor(height * renderer.getPixelRatio())) {
       renderer.setSize(width, height, false);
     }
     camera.aspect = width / height;
-    camera.fov = fov + (camera.aspect < 1.5 ? 6 : 0);
+    camera.fov += (fov + (camera.aspect < 1.5 ? 6 : 0) - camera.fov) * blend;
     camera.updateProjectionMatrix();
-    const lit = isPaddock && follow && selected !== null ? horses[selected].root.position : center;
-    sun.target.position.copy(lit);
-    sun.position.copy(lit).add(v(18, 31, -24));
-    lastMode = cameraMode;
+    sun.target.position.copy(target);
+    sun.position.copy(target).add(v(18, 31, -24));
     renderer.render(scene, camera);
   }
-  return { draw };
+  return { draw, setCard };
 }

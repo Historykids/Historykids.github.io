@@ -1,3 +1,4 @@
+import { mountGraphics } from "./graphics-picker.mjs?v=1";
 import { arcadeSocket } from "./arcade-chat.mjs?v=4";
 import { playerName } from "./arcade-chat-rules.mjs?v=3";
 import { raceName, readRaceStorage, saveRaceStorage } from "./touge-racing-profile.mjs?v=6";
@@ -1064,9 +1065,12 @@ function frame(now) {
 }
 
 buildArsenal();
+const intro = document.querySelector(".field-intro");
+const graphics = mountGraphics(intro, "field", preset => scene?.setQuality(preset));
+intro.querySelector(".room-actions").after(intro.querySelector(".graphics-picker"));
 try {
-  const module = await import("./sengoku-field-scene.mjs?v=18");
-  scene = module.createFieldScene(canvas, el("player-tags"));
+  const module = await import("./sengoku-field-scene.mjs?v=19");
+  scene = module.createFieldScene(canvas, el("player-tags"), graphics());
   scene.draw({ elapsed: 0, dt: 0, input: empty });
   showMessage();
   setQueue("");

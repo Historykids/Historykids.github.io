@@ -1,25 +1,50 @@
 import * as THREE from "../vendor/three.module.js";
 
 // Use real frame intervals, independent of the simulation clock and its dt clamp.
-export function qualityControl(renderer) {
+export function qualityControl(renderer, preset = "auto") {
   let width = 1, height = 1, cap = 1, level = 0;
   let previous, total = 0, frames = 0, fast = 0, shadowAt = 0;
   const pixels = navigator.hardwareConcurrency <= 4 ? 1450000 : 2600000;
+  const modes = {
+    low:   { scale: .85, pixels: 950000, shadow: 768, interval: 100 },
+    high:  { scale: 1.75, pixels: 4200000, shadow: 2048, interval: 32 },
+    ultra: { scale: 2.5, pixels: 8294400, shadow: 4096, interval: 0 }
+  };
+  let mode = modes[preset];
+  const limit = Math.min(renderer.capabilities?.maxTextureSize || 8192, renderer.capabilities?.maxCubemapSize || 8192);
   renderer.shadowMap.autoUpdate = false;
   function apply() {
+    if (mode) {
+      const scale = Math.min(mode.scale, Math.sqrt(mode.pixels / (width * height)), limit / Math.max(width, height));
+      renderer.setDrawingBufferSize(width, height, scale);
+      return;
+    }
     const ratio = Math.min(devicePixelRatio || 1, cap, Math.sqrt(pixels / (width * height)));
     renderer.setPixelRatio(ratio * [1, .9, .8, .72][level]);
   }
   return {
+    shadowSize() { return Math.min(limit, mode?.shadow || 1536); },
+    select(next) {
+      mode = modes[next];
+      level = total = frames = fast = shadowAt = 0;
+      previous = undefined;
+    },
     size(w, h, limit) {
       width = w;
       height = h;
       cap = limit;
       apply();
-      renderer.setSize(w, h, false);
+      if (!mode) renderer.setSize(w, h, false);
     },
     frame(reset, crowded = false) {
       const now = performance.now();
+      if (mode) {
+        if (reset || now >= shadowAt) {
+          renderer.shadowMap.needsUpdate = true;
+          shadowAt = now + mode.interval;
+        }
+        return;
+      }
       const dt = now - previous;
       previous = now;
       if (reset || !(dt > 0 && dt < 250)) {

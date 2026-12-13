@@ -1,4 +1,4 @@
-import { cloudMap, qualityControl } from "./scene-quality.mjs?v=1";
+import { cloudMap, qualityControl } from "./scene-quality.mjs?v=2";
 import * as THREE from "../vendor/three.module.js";
 import { mergeGeometries } from "../vendor/BufferGeometryUtils.js";
 import { ARMOR, WEAPONS, fieldViewClear } from "./sengoku-field-rules.mjs?v=15";
@@ -35,6 +35,14 @@ function speckle(palette, seed, stripes = false) {
 
 function box(parent, material, x, y, z, w, h, d, cast = true) {
   const object = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+  if (material.userData.masonry) {
+    // Preserve the block scale across long walls, towers and narrow pillars.
+    const uv = object.geometry.attributes.uv;
+    for (let i=0; i<uv.count; i++) {
+      const face = Math.floor(i/8);
+      uv.setXY(i,uv.getX(i)*(face === 0 ? d : w)/4,uv.getY(i)*(face === 1 ? d : h)/4);
+    }
+  }
   object.position.set(x, y, z);
   object.castShadow = cast;
   object.receiveShadow = true;
@@ -45,7 +53,8 @@ function box(parent, material, x, y, z, w, h, d, cast = true) {
 function landscape(world, stage) {
   const groundMap = speckle(["#ada89b", "#746e5e", "#c7c5a4", "#676d55"], 83);
   groundMap.repeat.set(105, 105);
-  const geometry = new THREE.PlaneGeometry(stage.size + 110, stage.size + 110, 190, 190).rotateX(-Math.PI / 2);
+  const segments = world.userData.ultra ? 352 : 190;
+  const geometry = new THREE.PlaneGeometry(stage.size + 110, stage.size + 110, segments, segments).rotateX(-Math.PI / 2);
   const positions = geometry.getAttribute("position");
   const [green, olive, dust, bank, field] = stage.palette.map(color);
   const rgb = [];
@@ -68,6 +77,11 @@ function landscape(world, stage) {
   geometry.setAttribute("color", new THREE.Float32BufferAttribute(rgb, 3));
   geometry.computeVertexNormals();
   const ground = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, map: groundMap, roughness: 1 }));
+  if (world.userData.ultra) {
+    groundMap.anisotropy = 16;
+    ground.material.bumpMap = groundMap;
+    ground.material.bumpScale = .09;
+  }
   ground.receiveShadow = true;
   world.add(ground);
 
@@ -136,6 +150,22 @@ function roof(parent, x, y, z, w, d, rise, tile, trim) {
   tiles.castShadow = true;
   tiles.receiveShadow = true;
   box(parent, trim, x, y + rise, z, w * .66, .19, .22);
+  if (tile.userData.ribs) {
+    const slope = Math.atan2(rise,d/2);
+    for (const side of [-1,1]) {
+      for (let i=-Math.floor(w/.86); i<=Math.floor(w/.86); i++) {
+        const offset = i*.43;
+        const fraction = Math.min(1,(w*.5-Math.abs(offset))/(w*.2));
+        if (fraction < .04) continue;
+        const rib = box(parent,trim,x+offset,y+rise*fraction*.5+.035,z+side*d*(.5-.25*fraction),
+          .095,.096,Math.hypot(d/2,rise)*fraction,false);
+        rib.rotation.x = side*slope;
+      }
+      for (let i=0; i<5; i++) {
+        box(parent,trim,x+side*w*(.31+i*.014),y+rise+.03*i*i,z,w*.045,.15,.25,false);
+      }
+    }
+  }
   for (const side of [-1, 1]) {
     box(parent, trim, x, y, z + side * d / 2, w, .20, .16);
     for (let i = 1; i < 5; i++) {
@@ -145,7 +175,40 @@ function roof(parent, x, y, z, w, d, rise, tile, trim) {
   }
 }
 
-function buildings(world, stage) {
+function masonry() {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 512;
+  const ctx = canvas.getContext("2d"), random = rng(146);
+  ctx.fillStyle = "#433f37";
+  ctx.fillRect(0,0,512,512);
+  for (let row=0; row<8; row++) {
+    for (let col=0; col<4; col++) {
+      const x = col*128 - (row%2)*64, y = row*64;
+      const value = Math.floor(134+random()*62);
+      for (const left of [x,x+512]) {
+        const shade = ctx.createLinearGradient(0,y,0,y+64);
+        shade.addColorStop(0,"#e2ddd1");
+        shade.addColorStop(.12,`rgb(${value},${value-3},${value-9})`);
+        shade.addColorStop(1,"#777267");
+        ctx.fillStyle = shade;
+        ctx.fillRect(left+2,y+2,124,60);
+      }
+    }
+  }
+  for (let i=0; i<23000; i++) {
+    ctx.fillStyle = i%2 ? "#fff9e628" : "#18181333";
+    ctx.fillRect(random()*512,random()*512,random()*5,random()*3);
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 16;
+  const material = std(0xc5bfb4,.89,{map,bumpMap:map,bumpScale:.18});
+  material.userData.masonry = true;
+  return material;
+}
+
+function buildings(world, stage, ultra) {
   const plaster = std(0xcbc4aa, .94, { map: speckle(["#eee8dd", "#beb4a3", "#d2cfba"], 44) });
   const timber = std(0x694c33, .83, { map: speckle(["#a48159", "#523a27", "#927156"], 556, true) });
   const painted = std(0x844736, .83, { map: timber.map });
@@ -153,6 +216,8 @@ function buildings(world, stage) {
   const tile = std(0x3c4d50, .78, { side: THREE.DoubleSide });
   const straw = std(0x706044, .98, { side: THREE.DoubleSide });
   const stone = std(0x726c64, .93, { map: speckle(["#abaaa6", "#666359", "#92968a"], 18) });
+  const foundation = ultra ? masonry() : stone;
+  tile.userData.ribs = ultra;
   const paper = std(0xe7ac6b, .74, { emissive: 0xc78643, emissiveIntensity: .68 });
   const rockShapes = [new THREE.IcosahedronGeometry(1, 1), new THREE.DodecahedronGeometry(1, 1)];
   const random = rng(93);
@@ -171,7 +236,7 @@ function buildings(world, stage) {
         g.add(rock);
       }
     } else if (kind === "keep") {
-      box(g, stone, 0, 1.05, 0, w, 2.7, d);
+      box(g, foundation, 0, 1.05, 0, w, 2.7, d);
       for (const side of [-1, 1]) {
         for (let i = 0; i < 6; i++) {
           box(g, timber, w * (i / 5 - .5), 1.18, side * (d * .5 + .14), .22, 2.1, .17, false);
@@ -191,13 +256,13 @@ function buildings(world, stage) {
     } else if (kind === "gate") {
       for (const side of [-1, 1]) {
         box(g, painted, side * (w / 2 - .8), h * .4, 0, 1.42, h * .8, 1.55);
-        box(g, stone, side * (w / 2 - .8), .45, 0, 1.75, 1.05, 1.87);
+        box(g, foundation, side * (w / 2 - .8), .45, 0, 1.75, 1.05, 1.87);
         box(g, paper, side * w * .31, h * .52, d * .24, .50, .78, .50, false);
       }
       box(g, timber, 0, h * .75, 0, w + 1, .55, d);
       roof(g, 0, h * .79, 0, w + 2.0, d + 1.25, 1.35, tile, trim);
     } else if (kind === "wall") {
-      box(g, stone, 0, .63, 0, w, 1.45, d);
+      box(g, foundation, 0, .63, 0, w, 1.45, d);
       box(g, plaster, 0, h * .56, 0, w - .1, h * .72, d - .22);
       box(g, trim, 0, h, 0, w + .40, .24, d + .38);
     } else if (kind === "shelter") {
@@ -211,11 +276,16 @@ function buildings(world, stage) {
       box(g, painted, 0, h - .35, d / 2 - .18, w, .4, .33);
       roof(g, 0, h, 0, w + 1.2, d + 1.4, h * .46, straw, timber);
     } else {
-      box(g, stone, 0, .25, 0, w, .65, d);
+      box(g, foundation, 0, .25, 0, w, .65, d);
       box(g, timber, 0, h * .39, 0, w, h * .8, d);
       for (const side of [-1, 1]) {
         for (let i = 1; i < 5; i++) {
           const lx = (i / 5 - .5) * w;
+          if (ultra) {
+            for (let j=-2; j<=2; j++) {
+              box(g, timber, lx+j*w*.031,h*.56,side*(d/2+.074),.046,h*.47,.055,false);
+            }
+          }
           box(g, plaster, lx, h * .56, side * (d / 2 + .015), w * .162, h * .48, .055, false);
           box(g, trim, lx, h * .49, side * (d / 2 + .048), w * .156, .11, .08, false);
         }
@@ -229,6 +299,13 @@ function buildings(world, stage) {
     const x = riverX(z, stage);
     for (let i = 0; i < 23; i++) box(world, timber, x + (i - 11) * .81, .27, z, .79, .36, 6.05, false);
     for (const side of [-1, 1]) {
+      if (ultra) {
+        box(world, painted, x, .83, z+side*3.12,17.8,.11,.13,false);
+        for (let n=-3; n<=3; n++) {
+          box(world, trim, x+n*2.66,1.39,z+side*3.12,.36,.12,.36,false);
+          box(world, paper, x+n*2.66,1.51,z+side*3.12,.18,.14,.18,false);
+        }
+      }
       box(world, timber, x, 1.19, z + side * 3.12, 17.8, .18, .17);
       for (let n = -3; n <= 3; n++) box(world, painted, x + n * 2.66, .70, z + side * 3.12, .27, 1.28, .27);
     }
@@ -237,7 +314,7 @@ function buildings(world, stage) {
 
 function batchBuildings(world, stage) {
   const structures = new THREE.Group();
-  buildings(structures, stage);
+  buildings(structures, stage, world.userData.ultra);
   structures.updateMatrixWorld(true);
   const tiles = new Map(), sources = new Set();
   const point = new THREE.Vector3();
@@ -262,11 +339,12 @@ function batchBuildings(world, stage) {
 
 function stream(world, stage) {
   const vertices = [], uv = [], triangles = [];
-  for (let i = 0; i <= 100; i++) {
-    const z = (i / 100 - .5) * (stage.size + 108);
+  const steps = world.userData.ultra ? 300 : 100;
+  for (let i = 0; i <= steps; i++) {
+    const z = (i / steps - .5) * (stage.size + 108);
     const x = riverX(z, stage);
     vertices.push(x - 10, -.34, z, x + 10, -.34, z);
-    uv.push(0, i * .25, 3.7, i * .25);
+    uv.push(0, i * 25/steps, 3.7, i * 25/steps);
     if (i) triangles.push(i * 2 - 2, i * 2, i * 2 - 1, i * 2, i * 2 + 1, i * 2 - 1);
   }
   const geo = new THREE.BufferGeometry().setIndex(triangles);
@@ -275,6 +353,26 @@ function stream(world, stage) {
   geo.computeVertexNormals();
   const map = speckle(["#639996", "#a7c9b7", "#497874", "#8bc0b3"], 7262, true);
   const mat = std(0x619898, .21, { map, bumpMap: map, bumpScale: .23, metalness: .29, side: THREE.DoubleSide });
+  if (world.userData.ultra) {
+    // Smooth, periodic ripples give the animated normal map continuous highlights.
+    const tile = map.image;
+    tile.width = tile.height = 512;
+    const ctx = tile.getContext("2d"), pixels = ctx.createImageData(512,512);
+    for (let y=0; y<512; y++) for (let x=0; x<512; x++) {
+      const u=x*Math.PI/256, v=y*Math.PI/256;
+      const wave = 23*Math.sin(17*v+2*Math.sin(4*u+v)) + 14*Math.sin(37*v+6*u+Math.cos(u*9)) +
+        9*Math.cos(64*v+5*Math.sin(5*u-3*v));
+      const k=(y*512+x)*4;
+      pixels.data[k]=104+wave;
+      pixels.data[k+1]=162+wave;
+      pixels.data[k+2]=162+wave;
+      pixels.data[k+3]=255;
+    }
+    ctx.putImageData(pixels,0,0);
+    map.anisotropy = 16;
+    mat.bumpScale = .32;
+    mat.roughness = .14;
+  }
   // Fresnel sky tint and sun glitter use the existing animated bump normals.
   mat.onBeforeCompile = shader => {
     shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>", `
@@ -362,11 +460,24 @@ function woodland(world, stage) {
         sx: 2.1, sy: .83, sz: 1.28, turn, paint: color(layer ? 0x81944b : 0x5d783e).multiplyScalar(.75 + random() * .4) }), false);
   }
   const grass = [];
-  for (let i = 0; i < 16000; i++) {
+  for (let i = 0; i < (world.userData.ultra ? 36000 : 16000); i++) {
     const x = (random() - .5) * stage.size, z = (random() - .5) * stage.size;
     const y = groundHeight(x, z, true, stage);
     if (Math.abs(x - riverX(z, stage)) < 10 || alongPath(x, z, stage) < 4 || random() < .18) continue;
-    grass.push({ x, y, z, size: .30 + random() * 1.05, turn: random() * Math.PI });
+    const height = .30 + random() * 1.05;
+    grass.push({ x, y, z, size: i >= 16000 ? height*.42 : height, turn: random() * Math.PI });
+  }
+  if (world.userData.ultra) {
+    const pebbles = [];
+    for (let i=0; i<2000; i++) {
+      const z = (random()-.5)*stage.size;
+      const x = riverX(z,stage)+(i%2 ? -1 : 1)*(8+random()*7);
+      const y = groundHeight(x,z,false,stage);
+      if (y>-.49 && y<.65) pebbles.push({x,y,z,size:.06+random()*.28});
+    }
+    instances(world, new THREE.DodecahedronGeometry(1),std(0xffffff),pebbles,
+      ({x,y,z,size},i)=>({x,y,z,sx:size,sy:size*.57,sz:size*.79,turn:i,
+        paint:color([0x867765,0x74716b,0x555045][i%3])}),false);
   }
   const tufts = new THREE.BufferGeometry();
   tufts.setAttribute("position", new THREE.Float32BufferAttribute([
@@ -378,7 +489,19 @@ function woodland(world, stage) {
   for (let i=0; i<3; i++) bladeColors.push(.46,.50,.44, 1.42,1.34,1.06, .57,.60,.49);
   tufts.setAttribute("color", new THREE.Float32BufferAttribute(bladeColors, 3));
   tufts.computeVertexNormals();
-  instances(world, tufts, std(0xffffff, 1, { vertexColors: true, side: THREE.DoubleSide }), grass,
+  const meadow = std(0xffffff, 1, { vertexColors: true, side: THREE.DoubleSide });
+  if (world.userData.ultra && !lowMotion) {
+    const wind = world.userData.wind = {value:0};
+    meadow.onBeforeCompile = shader => {
+      shader.uniforms.windTime = wind;
+      shader.vertexShader = "uniform float windTime;\n" + shader.vertexShader.replace("#include <begin_vertex>", `
+        #include <begin_vertex>
+        float phase = dot(instanceMatrix[3].xz,vec2(.54,.27)) + windTime;
+        transformed.x += position.y * position.y * (.09*sin(phase)+.05*sin(2.4*phase));
+      `);
+    };
+  }
+  instances(world, tufts, meadow, grass,
     ({ x, y, z, size, turn }, i) => ({ x, y, z, sx: size, sy: size, sz: size, turn,
       paint: color([0x786c40, 0x8b8052, 0x4c6540, 0x516536][i % 4]) }), false);
 }
@@ -521,9 +644,9 @@ function bannerMesh() {
   return std(0xffffff, .9, { map: tex, side: THREE.DoubleSide });
 }
 
-export function createFieldScene(canvas, tags) {
+export function createFieldScene(canvas, tags, preset = "auto") {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
-  const quality = qualityControl(renderer);
+  const quality = qualityControl(renderer, preset);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -536,7 +659,7 @@ export function createFieldScene(canvas, tags) {
   world.add(camera, new THREE.HemisphereLight(0xe7ebe1, 0x6b5b55, 2.15));
   const sun = new THREE.DirectionalLight(0xffd6a2, 3.05);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(1536, 1536);
+  sun.shadow.mapSize.setScalar(quality.shadowSize());
   Object.assign(sun.shadow.camera, { left: -50, right: 50, top: 50, bottom: -50, near: 2, far: 201 });
   sun.shadow.normalBias = .065;
   sun.shadow.bias = -.0002;
@@ -563,12 +686,26 @@ export function createFieldScene(canvas, tags) {
     tags.hidden = true;
   }
 
-  function setStage(next) {
-    if (stage === next) return;
+  function setQuality(next) {
+    if (next === preset) return;
+    const rebuild = next === "ultra" || preset === "ultra";
+    preset = next;
+    quality.select(next);
+    sun.shadow.map?.dispose();
+    sun.shadow.map = null;
+    sun.shadow.mapSize.setScalar(quality.shadowSize());
+    renderer.shadowMap.needsUpdate = true;
+    resize();
+    if (rebuild) setStage(stage, true);
+  }
+
+  function setStage(next, rebuild = false) {
+    if (stage === next && !rebuild) return;
     if (region) {
       region.removeFromParent();
       const resources = new Set();
       region.traverse(object => {
+        if (object.isInstancedMesh) resources.add(object);
         if (object.geometry) resources.add(object.geometry);
         if (object.material) {
           resources.add(object.material);
@@ -579,6 +716,7 @@ export function createFieldScene(canvas, tags) {
     }
     stage = next;
     region = new THREE.Group();
+    region.userData.ultra = preset === "ultra";
     world.add(region);
     landscape(region, stage);
     flow = stream(region, stage);
@@ -735,6 +873,7 @@ export function createFieldScene(canvas, tags) {
 
   let simulation = -3, lastSample;
   function draw({ snapshot, others, me, look, zone, dt, elapsed, input, spectating }) {
+    if (region.userData.wind) region.userData.wind.value = elapsed*1.85;
     flow.offset.y = -(elapsed * .09) % 1;
     const fighter = me ?? { x: -51, z: -87, y: 0, yaw: -.55, pitch: -.055, slot: 0, inventory: [{ type: "tanegashima" }] };
     const point = me ? groundHeight(fighter.x, fighter.z, true, stage) : 6.0;
@@ -895,5 +1034,5 @@ export function createFieldScene(canvas, tags) {
     quality.frame(newCamera, lighterRendering);
     renderer.render(world, camera);
   }
-  return { draw, onEvent, setProp, setStage, resetCamera, setMatchDisplay };
+  return { draw, setQuality, onEvent, setProp, setStage, resetCamera, setMatchDisplay };
 }

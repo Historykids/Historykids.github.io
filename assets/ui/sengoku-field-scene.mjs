@@ -1,3 +1,4 @@
+import { cloudMap, qualityControl } from "./scene-quality.mjs?v=1";
 import * as THREE from "../vendor/three.module.js";
 import { mergeGeometries } from "../vendor/BufferGeometryUtils.js";
 import { ARMOR, WEAPONS, fieldViewClear } from "./sengoku-field-rules.mjs?v=15";
@@ -57,7 +58,10 @@ function landscape(world, stage) {
     if (dist < 10) base.lerp(bank, (10 - dist) / 10);
     if (path < 7) base.lerp(dust, .74 * (1 - path / 7));
     if (z > 109 && x > -90 && x < -4) base.lerp(field, .66);
-    base.multiplyScalar(.89 + noise * .23);
+    // Broad areas of shade and damp river banks, baked into the terrain.
+    const patch = Math.sin(x*.038+Math.sin(z*.07))*Math.cos(z*.047-x*.016);
+    const wet = Math.max(0, 1-Math.abs(dist-9)/3);
+    base.multiplyScalar((.91 + noise*.26 + patch*.21)*(1-wet*.31));
     rgb.push(base.r, base.g, base.b);
     positions.setY(i, groundHeight(x, z, false, stage));
   }
@@ -68,27 +72,33 @@ function landscape(world, stage) {
   world.add(ground);
 
   for (let layer = 0; layer < 3; layer++) {
-    const verts = [], faces = [];
+    const verts = [], faces = [], shades = [];
     const span = stage.size / 2 + [33, 110, 195][layer];
     for (let i = 0; i < 124; i++) {
       const a = i / 123 * Math.PI * 2;
       const peak = (Math.sin(a * 7 + layer * 3) ** 2 * 24 + Math.sin(a * 12 - layer * 3) ** 2 * 26 + 14) * (1 + layer * .28);
+      const ridge = color([0x394a44, 0x5e7168, 0x768a85][layer]);
+      const mist = color(0xb5bca6);
+      shades.push(...ridge.clone().lerp(mist, .48).toArray(),
+        ...ridge.multiplyScalar(.86+.19*Math.sin(a*13)+.16*Math.cos(a*21)).toArray());
       verts.push(Math.cos(a) * span, -20, Math.sin(a) * span, Math.cos(a) * (span + 25), peak, Math.sin(a) * (span + 25));
       if (i) faces.push(i * 2 - 2, i * 2, i * 2 + 1, i * 2 - 2, i * 2 + 1, i * 2 - 1);
     }
     const geo = new THREE.BufferGeometry().setIndex(faces);
     geo.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3));
     geo.computeVertexNormals();
-    world.add(new THREE.Mesh(geo, std([0x394a44, 0x5e7168, 0x768a85][layer], 1, { side: THREE.DoubleSide })));
+    geo.setAttribute("color", new THREE.Float32BufferAttribute(shades, 3));
+    world.add(new THREE.Mesh(geo, std(0xffffff, 1, { vertexColors: true, side: THREE.DoubleSide })));
   }
 }
 
 function sky(world) {
   const skyDome = new THREE.Mesh(new THREE.SphereGeometry(645, 28, 12), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false,
-    uniforms: { sun: { value: V(-.62, .30, -.72).normalize() } },
+    uniforms: { clouds: { value: cloudMap() }, sun: { value: V(-.62, .30, -.72).normalize() } },
     vertexShader: `varying vec3 vPosition; void main(){vPosition=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
     fragmentShader: `
+      uniform sampler2D clouds;
       uniform vec3 sun; varying vec3 vPosition;
       void main(){
         vec3 direction=normalize(vPosition);
@@ -96,6 +106,11 @@ function sky(world) {
         float toward=max(dot(direction,sun),0.);
         vec3 haze=mix(vec3(.49,.59,.55),vec3(.15,.29,.37),pow(up,.62));
         haze=mix(haze,vec3(1.,.71,.43),pow(toward,6.)*.49);
+        vec2 uv=direction.xz/(max(direction.y,0.)+.12)*.18;
+        float vapor=texture2D(clouds,uv).r;
+        float veil=smoothstep(.44,.67,vapor)*smoothstep(.01,.22,up);
+        vec3 light=mix(vec3(.89,.94,1.),vec3(1.8,1.26,.72),pow(toward,5.));
+        haze=mix(haze,light*(1.32-vapor),veil*.83);
         float spot=pow(toward,145.)*.48+pow(toward,1800.)*1.6;
         gl_FragColor=vec4(haze+vec3(1.,.72,.4)*spot,1.);
         #include <tonemapping_fragment>
@@ -104,28 +119,6 @@ function sky(world) {
   }));
   skyDome.renderOrder = -3;
   world.add(skyDome);
-  const cloud = document.createElement("canvas");
-  cloud.width = 256;
-  cloud.height = 128;
-  const ctx = cloud.getContext("2d");
-  const random = rng(71);
-  for (let i = 0; i < 34; i++) {
-    const x = 47 + random() * 162, y = 43 + random() * 36, r = 12 + random() * 31;
-    const glow = ctx.createRadialGradient(x, y, 0, x, y, r);
-    glow.addColorStop(0, "rgba(221,230,220,.14)");
-    glow.addColorStop(1, "rgba(221,230,220,0)");
-    ctx.fillStyle = glow;
-    ctx.fillRect(x - r, y - r, r * 2, r * 2);
-  }
-  const tex = new THREE.CanvasTexture(cloud);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  for (let i = 0; i < 13; i++) {
-    const cloudSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, opacity: .42 + random() * .2 }));
-    const theta = i / 13 * Math.PI * 2;
-    cloudSprite.position.set(Math.cos(theta) * 313, 48 + random() * 70, Math.sin(theta) * 313);
-    cloudSprite.scale.set(145 + random() * 118, 45 + random() * 20, 1);
-    world.add(cloudSprite);
-  }
   return skyDome;
 }
 
@@ -282,6 +275,19 @@ function stream(world, stage) {
   geo.computeVertexNormals();
   const map = speckle(["#639996", "#a7c9b7", "#497874", "#8bc0b3"], 7262, true);
   const mat = std(0x619898, .21, { map, bumpMap: map, bumpScale: .23, metalness: .29, side: THREE.DoubleSide });
+  // Fresnel sky tint and sun glitter use the existing animated bump normals.
+  mat.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>", `
+      vec3 eyeDir = normalize(vViewPosition);
+      vec3 reflected = reflect(-eyeDir, normal);
+      vec3 skyRay = inverseTransformDirection(reflected, viewMatrix);
+      float fresnel = pow(1.0-clamp(dot(eyeDir, normal),0.0,1.0), 3.0);
+      vec3 skyTint = mix(vec3(.64,.72,.69),vec3(.18,.37,.48),clamp(skyRay.y,0.,1.));
+      float glint = pow(max(dot(skyRay,normalize(vec3(-.62,.30,-.72))),0.), 145.);
+      outgoingLight = mix(outgoingLight, skyTint, .08+.62*fresnel) + vec3(1.,.72,.36)*glint;
+      #include <opaque_fragment>
+    `);
+  };
   const surface = new THREE.Mesh(geo, mat);
   surface.receiveShadow = true;
   world.add(surface);
@@ -368,8 +374,11 @@ function woodland(world, stage) {
     -.09, 0, -.04, .07, .84, -.1, .11, 0, -.16,
     .02, 0, .04, .28, .61, .1, .17, 0, .02
   ], 3));
+  const bladeColors = [];
+  for (let i=0; i<3; i++) bladeColors.push(.46,.50,.44, 1.42,1.34,1.06, .57,.60,.49);
+  tufts.setAttribute("color", new THREE.Float32BufferAttribute(bladeColors, 3));
   tufts.computeVertexNormals();
-  instances(world, tufts, std(0xffffff, 1, { side: THREE.DoubleSide }), grass,
+  instances(world, tufts, std(0xffffff, 1, { vertexColors: true, side: THREE.DoubleSide }), grass,
     ({ x, y, z, size, turn }, i) => ({ x, y, z, sx: size, sy: size, sz: size, turn,
       paint: color([0x786c40, 0x8b8052, 0x4c6540, 0x516536][i % 4]) }), false);
 }
@@ -514,10 +523,9 @@ function bannerMesh() {
 
 export function createFieldScene(canvas, tags) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.6));
+  const quality = qualityControl(renderer);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  renderer.shadowMap.autoUpdate = false;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.22;
@@ -537,7 +545,7 @@ export function createFieldScene(canvas, tags) {
   const dome = sky(world);
   let stage, region, flow, cameraOwner;
   const eyePoint = new THREE.Vector3(), head = new THREE.Vector3(), projected = new THREE.Vector3();
-  let online = false, lighterRendering = false, nextShadow = 0;
+  let online = false, lighterRendering = false;
   let viewWidth = 0, viewHeight = 0;
 
   function setMatchDisplay(isOnline, fighterCount) {
@@ -546,9 +554,8 @@ export function createFieldScene(canvas, tags) {
     const lighter = online || fighterCount > 8;
     if (lighter === lighterRendering) return;
     lighterRendering = lighter;
-    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, lighter ? 1.25 : 1.6));
+    resize();
     renderer.shadowMap.needsUpdate = true;
-    nextShadow = 0;
   }
 
   function resetCamera() {
@@ -632,7 +639,7 @@ export function createFieldScene(canvas, tags) {
     if (!w || !h) return;
     viewWidth = w;
     viewHeight = h;
-    renderer.setSize(w, h, false);
+    quality.size(w, h, lighterRendering ? 1.25 : 1.6);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
   }
@@ -885,10 +892,7 @@ export function createFieldScene(canvas, tags) {
       line.material.dispose();
       beams.splice(i, 1);
     }
-    if (!lighterRendering || elapsed >= nextShadow) {
-      nextShadow = elapsed + .09;
-      renderer.shadowMap.needsUpdate = true;
-    }
+    quality.frame(newCamera, lighterRendering);
     renderer.render(world, camera);
   }
   return { draw, onEvent, setProp, setStage, resetCamera, setMatchDisplay };

@@ -1,0 +1,79 @@
+import * as THREE from "../vendor/three.module.js";
+
+// Use real frame intervals, independent of the simulation clock and its dt clamp.
+export function qualityControl(renderer) {
+  let width = 1, height = 1, cap = 1, level = 0;
+  let previous, total = 0, frames = 0, fast = 0, shadowAt = 0;
+  const pixels = navigator.hardwareConcurrency <= 4 ? 1450000 : 2600000;
+  renderer.shadowMap.autoUpdate = false;
+  function apply() {
+    const ratio = Math.min(devicePixelRatio || 1, cap, Math.sqrt(pixels / (width * height)));
+    renderer.setPixelRatio(ratio * [1, .9, .8, .72][level]);
+  }
+  return {
+    size(w, h, limit) {
+      width = w;
+      height = h;
+      cap = limit;
+      apply();
+      renderer.setSize(w, h, false);
+    },
+    frame(reset, crowded = false) {
+      const now = performance.now();
+      const dt = now - previous;
+      previous = now;
+      if (reset || !(dt > 0 && dt < 250)) {
+        total = frames = fast = shadowAt = 0;
+      } else {
+        total += dt;
+        frames++;
+        if (total >= 1200) {
+          const average = total / frames;
+          fast = average < 18.5 ? fast + 1 : 0;
+          const next = average > 23 ? Math.min(3, level + 1) : fast >= 4 ? Math.max(0, level - 1) : level;
+          if (next !== level) {
+            level = next;
+            apply();
+            fast = 0;
+          }
+          total = frames = 0;
+        }
+      }
+      if (now >= shadowAt) {
+        renderer.shadowMap.needsUpdate = true;
+        shadowAt = now + Math.max(crowded ? 90 : 0, [0, 32, 49, 65][level]);
+      }
+    }
+  };
+}
+
+// Seamless layered noise baked once per dome. No extra render passes.
+export function cloudMap() {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 256;
+  const ctx = canvas.getContext("2d");
+  const image = ctx.createImageData(256, 256);
+  let seed = 715;
+  const values = new Float32Array(65536);
+  for (let n = 8; n <= 128; n *= 2) {
+    const grid = Float32Array.from({length: n*n}, () =>
+      ((seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296));
+    const at = (x,y) => grid[(y % n)*n + x % n];
+    const smooth = t => t*t*(3-2*t);
+    const weight = .45 * Math.pow(.6, Math.log2(n/8));
+    for (let i = 0; i < values.length; i++) {
+      const u = (i % 256)*n/256, v = (i >> 8)*n/256;
+      const x = Math.floor(u), y = Math.floor(v);
+      const a = smooth(u-x), b = smooth(v-y);
+      values[i] += weight * ((1-b)*((1-a)*at(x,y)+a*at(x+1,y)) + b*((1-a)*at(x,y+1)+a*at(x+1,y+1)));
+    }
+  }
+  for (let i = 0; i < values.length; i++) {
+    image.data[4*i] = values[i] * 255;
+    image.data[4*i+3] = 255;
+  }
+  ctx.putImageData(image, 0, 0);
+  const map = new THREE.CanvasTexture(canvas);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  return map;
+}

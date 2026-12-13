@@ -1,3 +1,5 @@
+import { cloudMap, qualityControl } from "./scene-quality.mjs?v=1";
+import { mergeGeometries } from "../vendor/BufferGeometryUtils.js";
 import * as THREE from "../vendor/three.module.js";
 import { createCanvasRenderer } from "./touge-racing-canvas.js?v=29";
 import { worldScenery } from "./touge-racing-world.mjs?v=29";
@@ -29,7 +31,16 @@ function addSurface(scene, material, vertices, indices) {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
   geometry.setIndex(indices);
-  if(material.map)geometry.setAttribute("uv",new THREE.Float32BufferAttribute(vertices.flatMap((v,i)=>i%3===0?[v/7,vertices[i+2]/7]:[]),2));
+  if (material.userData.roadLength) {
+    const pairs = vertices.length / 6;
+    const uv = new Float32Array(pairs * 4);
+    const repeats = Math.round(material.userData.roadLength / 8);
+    for (let i = 0; i < pairs; i++) {
+      uv[i*4+2] = 1;
+      uv[i*4+1] = uv[i*4+3] = repeats * i / (pairs-1);
+    }
+    geometry.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+  } else if(material.map)geometry.setAttribute("uv",new THREE.Float32BufferAttribute(vertices.flatMap((v,i)=>i%3===0?[v/7,vertices[i+2]/7]:[]),2));
   geometry.computeVertexNormals();
   const mesh=new THREE.Mesh(geometry, material);
   mesh.receiveShadow=true;
@@ -71,12 +82,21 @@ function buildRoad(scene, track, neon) {
   pixels.width=pixels.height=128;
   const paint=pixels.getContext("2d");
   if(paint){
-    paint.fillStyle="#414651";paint.fillRect(0,0,128,128);
+    paint.fillStyle="#979ba1";paint.fillRect(0,0,128,128);
     let seed=41;
     for(let i=0;i<6500;i++){
       seed=(Math.imul(seed,1664525)+1013904223)>>>0;
       const x=seed%128,y=(seed>>>8)%128;
-      paint.fillStyle=i%2?"#555b65":"#2e333d";paint.fillRect(x,y,1,1);
+      paint.fillStyle=i%2?"#b2b5ba":"#767982";paint.fillRect(x,y,1,1);
+    }
+    // Two rubber-worn lines on each half of the road, following its bends.
+    for (const x of [22, 40, 88, 106]) {
+      const wear = paint.createLinearGradient(x-6,0,x+6,0);
+      wear.addColorStop(0,"rgba(16,20,24,0)");
+      wear.addColorStop(.5,"rgba(16,20,24,.21)");
+      wear.addColorStop(1,"rgba(16,20,24,0)");
+      paint.fillStyle=wear;
+      paint.fillRect(x-6,0,12,128);
     }
     const texture=new THREE.CanvasTexture(pixels);
     texture.colorSpace=THREE.SRGBColorSpace;
@@ -84,6 +104,8 @@ function buildRoad(scene, track, neon) {
     texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
     texture.repeat.set(1,1);
     asphalt.map=texture;
+    asphalt.userData.roadLength = TRACK_LENGTH;
+    asphalt.roughness = track.signature ? asphalt.roughness : track.theme === "night" ? .36 : .62;
   }
   strip(asphalt, -ROAD_HALF, ROAD_HALF, .14);
   if (neon) {
@@ -179,7 +201,7 @@ function makeSky(scene, track, colors) {
   const sun = new THREE.Vector3(...({firn:[-.68,.48,.56],meridian:[.86,.09,.44],puna:[.45,.24,-.85]}[track.id] ?? [.81,.185,.5])).normalize();
   const sky = new THREE.Mesh(new THREE.SphereGeometry(515, 24, 12), new THREE.ShaderMaterial({
     side: THREE.BackSide,
-    uniforms: { weather: {value:track.signature ? (track.id==="meridian"?.18:.58) : 0}, sun: { value: sun }, zenith: { value: asRGB(colors[0]) }, horizonColor: { value: asRGB(colors[1]) }, night: { value: track.theme === "night" ? 1 : 0 } },
+    uniforms: { clouds: {value: cloudMap()}, weather: {value:track.signature ? (track.id==="meridian"?.30:.67) : (track.theme === "night" ? .2 : .54)}, sun: { value: sun }, zenith: { value: asRGB(colors[0]) }, horizonColor: { value: asRGB(colors[1]) }, night: { value: track.theme === "night" ? 1 : 0 } },
     vertexShader: `
       varying vec3 vPosition;
       void main() {
@@ -189,11 +211,7 @@ function makeSky(scene, track, colors) {
     `,
     fragmentShader: `
       uniform float weather;
-      float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-      float noise(vec2 p){
-        vec2 v=floor(p), f=fract(p); f=f*f*(3.-2.*f);
-        return mix(mix(hash(v),hash(v+vec2(1,0)),f.x),mix(hash(v+vec2(0,1)),hash(v+vec2(1,1)),f.x),f.y);
-      }
+      uniform sampler2D clouds;
       uniform vec3 sun;
       uniform vec3 zenith;
       uniform vec3 horizonColor;
@@ -210,10 +228,11 @@ function makeSky(scene, track, colors) {
         color += pow(alignment, 38.0) * vec3(.19, .09, .015);
         color = mix(color, mix(vec3(1.0, .87, .62), vec3(.88, .92, 1.0), night), smoothstep(.9987, .9991, alignment));
         if(weather>0. && y>.018){
-          vec2 p=direction.xz/max(y,.035)*2.7;
-          float density=.52*noise(p)+.28*noise(p*2.1)+.14*noise(p*4.3)+.06*noise(p*9.);
-          float cloud=smoothstep(.47,.73,density)*smoothstep(.018,.14,y)*weather;
-          color=mix(color,mix(vec3(.56,.61,.68),vec3(1.,.95,.88),density),cloud);
+          vec2 p=direction.xz/(y+.09)*.19;
+          float density=texture2D(clouds,p).r;
+          float cloud=smoothstep(.46,.68,density)*smoothstep(.018,.15,y)*weather;
+          vec3 tint=mix(vec3(.71,.78,.89),vec3(1.,.87,.68),glow);
+          color=mix(color,tint*(1.13-.36*density)*(1.-night*.62),cloud);
         }
         gl_FragColor = vec4(color, 1.0);
       }
@@ -446,6 +465,23 @@ const rims = flat(0x9da7b6);
 const taillight = bright(0xff513e);
 const headlight = bright(0xffe9bd);
 
+// Keep moving wheels separate. Batch the fixed trim, glazing and body by finish.
+function batchCar(group) {
+  const batches = new Map();
+  for (const part of [...group.children]) {
+    if (part.userData.wheel) continue;
+    part.updateMatrix();
+    part.geometry.applyMatrix4(part.matrix);
+    if (!batches.has(part.material)) batches.set(part.material, []);
+    batches.get(part.material).push(part.geometry);
+    group.remove(part);
+  }
+  for (const [material, pieces] of batches) {
+    group.add(new THREE.Mesh(mergeGeometries(pieces), material));
+    for (const piece of pieces) piece.dispose();
+  }
+}
+
 function car(scene, paint, ghost) {
   const group = new THREE.Group();
   const body = new THREE.MeshPhysicalMaterial({color:paint,metalness:.55,roughness:.23,clearcoat:1,clearcoatRoughness:.18});
@@ -461,7 +497,13 @@ function car(scene, paint, ghost) {
   box(group, body, 0, 1.22, -1.76, 2.04, .12, .29);
   for (const x of [-.79, .79]) {
     box(group, carTrim, x, 1.11, -1.76, .13, .22, .16);
-    box(group, taillight, x, .78, -1.939, .45, .17, .1);
+    box(group, carTrim, x*.92, .78, -1.94, .63, .235, .09);
+    for (const y of [.745, .825]) box(group, taillight, x*.92, y, -1.991, .54, .044, .02);
+    box(group, body, x*1.33, 1.18, -1.76, .047, .22, .36);
+    box(group, body, x*1.4, 1.12, .39, .24, .12, .19);
+    box(group, rims, x, .415, -1.995, .245, .13, .13);
+    box(group, tires, x, .415, -2.065, .19, .09, .02);
+    box(group, carTrim, x*1.36, .44, 0, .12, .18, 1.86);
     box(group, headlight, x, .78, 2.025, .44, .16, .075);
   }
   for (const x of [-1.05, 1.05]) {
@@ -477,6 +519,11 @@ function car(scene, paint, ghost) {
       group.add(hub);
     }
   }
+  box(group, carTrim, 0, .46, -1.98, 1.27, .23, .1);
+  for (let i=-2; i<=2; i++) box(group, tires, i*.23, .36, -2, .038, .18, .23);
+  box(group, rims, 0, .745, -1.945, .42, .16, .077);
+  box(group, taillight, 0, 1.041, -1.582, .64, .042, .06);
+  batchCar(group);
   const shadow = new THREE.Mesh(new THREE.PlaneGeometry(2.75, 4.6), new THREE.MeshBasicMaterial({
     color: 0x171a20, transparent: true, opacity: .37, depthWrite: false
   }));
@@ -517,6 +564,7 @@ export function createScene(canvas, racers, track, { showItems = false, raceCame
   const scene = new THREE.Scene();
   scene.userData.heightAt=track.heightAt;
   let sky;
+  const quality = context && qualityControl(renderer);
   const cars = [];
   const pulseModels = [];
   let crates = [];
@@ -567,6 +615,7 @@ export function createScene(canvas, racers, track, { showItems = false, raceCame
     camera.aspect = width / height;
     camera.fov = portrait ? 68 : 61;
     camera.updateProjectionMatrix();
+    if (quality) return quality.size(width, height, portrait ? 1.35 : 1.5);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, portrait ? 1.35 : 1.5));
     renderer.setSize(width, height, false);
   }
@@ -660,6 +709,7 @@ export function createScene(canvas, racers, track, { showItems = false, raceCame
         else sun.position.set(p.x+90,elevation+110,p.z+60);
       }
       renderPulses(projectiles, elapsed);
+      quality.frame(switchView);
       renderer.render(scene, camera);
     } else renderer.render(scene, camera, itemRespawns, elapsed, projectiles);
   }
@@ -683,6 +733,7 @@ export function createScene(canvas, racers, track, { showItems = false, raceCame
       object.material?.map?.dispose();
       object.material?.dispose();
     });
+    sky.material.uniforms.clouds.value.dispose();
     renderer.dispose();
     scene.environment?.dispose();
     renderer.forceContextLoss();

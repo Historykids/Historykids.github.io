@@ -1065,7 +1065,7 @@ function frame(now) {
 
 buildArsenal();
 try {
-  const module = await import("./sengoku-field-scene.mjs?v=17");
+  const module = await import("./sengoku-field-scene.mjs?v=18");
   scene = module.createFieldScene(canvas, el("player-tags"));
   scene.draw({ elapsed: 0, dt: 0, input: empty });
   showMessage();

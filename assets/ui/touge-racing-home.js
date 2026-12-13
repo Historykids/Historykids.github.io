@@ -51,7 +51,7 @@ if (existing) showProfile(existing);
 
 const canvas = document.getElementById("portal-course");
 try {
-  const { createScene } = await import("./touge-racing-scene.js?v=29");
+  const { createScene } = await import("./touge-racing-scene.js?v=30");
   const track = getTrack("fuji");
   const preview = createScene(canvas, [createRacer(0), createRacer(1)], track);
   new ResizeObserver(() => {

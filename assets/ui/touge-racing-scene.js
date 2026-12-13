@@ -1,5 +1,7 @@
+import { roadDetails, fallingLeaves } from "./track-details.mjs?v=1";
+import { verge } from "./ground-cover.mjs?v=1";
 import { weathering, stoneAndWood } from "./model-kit.mjs?v=1";
-import { grandTourer } from "./touge-gt.mjs?v=1";
+import { grandTourer } from "./touge-gt.mjs?v=2";
 import { raceScenery } from "./race-scenery.mjs?v=1";
 import { cloudMap, qualityControl } from "./scene-quality.mjs?v=2";
 import { mergeGeometries } from "../vendor/BufferGeometryUtils.js";
@@ -418,7 +420,15 @@ function itemGates(scene, track, neon) {
   const material = flat("#a27bff");
   const core = bright("#e1d4ff");
   const turbo = bright(ITEMS.turbo.color);
-  const geometry = new THREE.BoxGeometry(1.34, 1.34, 1.34);
+  const ultra=scene.userData.ultra;
+  const geometry = ultra ? new THREE.OctahedronGeometry(.86,1) : new THREE.BoxGeometry(1.34, 1.34, 1.34);
+  const orbit = ultra ? new THREE.TorusGeometry(.885,.038,5,32) : null;
+  if (ultra) {
+    material.roughness=.16;
+    material.metalness=.48;
+    material.emissive.setHex(0x441180);
+    material.flatShading=true;
+  }
   const accents = neon ? DOPA_COLORS.filter(color => color !== DOPA_COLORS[2]).map(bright) : null;
   for (const [gate, distance] of track.itemLines.entries()) {
     const isTurbo = distance === track.offroadItemLine;
@@ -428,7 +438,11 @@ function itemGates(scene, track, neon) {
       const gem = new THREE.Mesh(geometry, isTurbo ? turbo : accents?.[(gate + slot) % (accents?.length || 1)] ?? material);
       gem.rotation.z = Math.PI / 4;
       group.add(gem);
-      box(group, core, 0, 0, -.71, .44, .44, .11);
+      if(ultra){
+        const rim=new THREE.Mesh(orbit,core);
+        rim.rotation.x=.62;
+        group.add(rim);
+      }else box(group, core, 0, 0, -.71, .44, .44, .11);
       place(track, group, distance, track.halfWidth * fraction, 1.15);
       scene.add(group);
       shapes.push(group);
@@ -620,6 +634,7 @@ function car(scene, paint, ghost) {
       map: new THREE.CanvasTexture(halo), transparent:true, blending:THREE.AdditiveBlending,
       depthWrite:false, toneMapped:false
     }));
+    glow.userData.tailHalo=true;
     glow.position.set(0,.776,-2.34);
     glow.rotation.y = Math.PI;
     group.add(glow);
@@ -684,7 +699,12 @@ export function createScene(canvas, racers, track, { showItems = false, raceCame
     scene.userData.sun.shadow.mapSize.setScalar(quality.shadowSize());
     landscape(scene, track);
     buildRoad(scene, track, neon);
-    if (ultra) raceScenery(scene, track);
+    if (ultra) {
+      raceScenery(scene, track);
+      roadDetails(scene,track);
+      if(!matchMedia("(prefers-reduced-motion: reduce)").matches) scene.userData.leaves=fallingLeaves(scene,track.theme);
+      scene.userData.cover = verge(scene,track,matchMedia("(prefers-reduced-motion: reduce)").matches);
+    }
     else roadside(scene, track);
     addWorldScenery(scene, track);
     if (showItems) crates = itemGates(scene, track, neon);
@@ -758,13 +778,27 @@ export function createScene(canvas, racers, track, { showItems = false, raceCame
       const behind=track.heightAt?.(model.position.x-p.fx*3,model.position.z-p.fz*3)??0;
       model.rotation.x=pose.airborne?-Math.atan2(pose.verticalSpeed,Math.max(12,racer.speed)): -Math.atan2(ahead-behind,6);
       model.rotation.z=pose.trick?Math.sin(pose.jumpAge*Math.PI*2)*.38:(racer.steer||0)*Math.min(.07,racer.speed*.001);
-      for(const part of model.children)if(part.userData.wheel)part.rotation.x+=(ultra ? 1 : -1)*racer.speed*dt/.39;
+      const braking = !!racer.input?.brake || (model.userData.lastSpeed-racer.speed)>dt*19;
+      model.userData.lastSpeed=racer.speed;
+      for(const part of model.children){
+        if(part.userData.wheel)part.rotation.x+=(ultra ? 1 : -1)*racer.speed*dt/.39;
+        if(part.userData.front)part.rotation.y=-.32*THREE.MathUtils.clamp(racer.steer||0,-1,1);
+        if(part.userData.tailHalo)part.material.opacity=braking?1:.28;
+        if(part.userData.lightBars)part.material.color.setScalar(braking?1.64:.8);
+      }
       for(const part of model.children)if(part.userData.shadow)part.position.y=.024-(pose.airY-(track.heightAt?.(model.position.x,model.position.z)??0));
       model.userData.paint.color.setHex(pose.color);
     });
     crates.forEach((crate, index) => {
       crate.visible = !itemRespawns || itemRespawns[index] <= elapsed;
-      if (crate.visible) crate.children[0].rotation.y += dt * (neon ? 3 : 1.7);
+      if (crate.visible) {
+        crate.children[0].rotation.y += dt * (neon ? 3 : 1.7);
+        if(ultra && !motion?.matches) {
+          crate.children[1].rotation.z=elapsed*.8;
+          crate.children[1].rotation.y=elapsed*1.18;
+          for(const part of crate.children)part.position.y=.09*Math.sin(2.7*elapsed+index);
+        }
+      }
     });
     const player = poses[focus];
     const p = racerSample(track, player, frame);
@@ -801,6 +835,8 @@ export function createScene(canvas, racers, track, { showItems = false, raceCame
         else sun.position.set(p.x+90,elevation+110,p.z+60);
       }
       renderPulses(projectiles, elapsed);
+      scene.userData.cover?.update(camera.position,elapsed);
+      scene.userData.leaves?.(camera.position,elapsed);
       quality.frame(switchView);
       renderer.render(scene, camera);
     } else renderer.render(scene, camera, itemRespawns, elapsed, projectiles);

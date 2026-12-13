@@ -14,8 +14,18 @@ function wheelGeometry() {
   }
   ring([[-.16,.22],[-.16,.33],[-.148,.371],[-.12,.39],[.12,.39],[.148,.371],[.16,.33],[.16,.22]],rubber);
   for (const x of [-.08,0,.08]) ring([[x-.006,.391],[x+.006,.391]],0x08090a);
+  for (let i=0;i<40;i++) for(const side of sides) {
+    wheel.surface(1,2,(u,v)=>{
+      const angle=tau*i/40+u*.019+v*.074;
+      return [side*(.027+.092*v),.391*cos(angle),.391*sin(angle)];
+    },0x08090a);
+  }
   ring([[-.15,.27],[.148,.27],[.165,.253],[.162,.237],[.115,.237]],alloy);
   ring([[.086,.001],[.086,.208],[.104,.208],[.104,.001]],0x656974);
+  for(let i=0;i<28;i++){
+    const a=i*tau/28;
+    wheel.surface(6,1,(u,v)=>[.105,.183*cos(a)+.008*v*cos(u*tau),.183*sin(a)+.008*v*sin(u*tau)],rubber);
+  }
   ring([[.14,.066],[.18,.056],[.18,0]],0x4e515b);
   for(let i=0;i<10;i++){
     const a=tau*i/10;
@@ -127,6 +137,21 @@ export function grandTourer(group,paint) {
     }
     trim.surface(24,3,(u,v)=>face((u-.5)*(rear?1.97:1.74),.14+.051*v,.156-.135*v),carbon);
   }
+  // Vent slats, fine spoiler supports and a high-mounted brake strip.
+  for(const side of sides){
+    for(let i=0;i<6;i++){
+      const z=1.14+i*.072;
+      trim.surface(6,1,(u,v)=>{
+        const [x,y]=deck(.5+side*(.148+u*.116),(z+v*.033+2.18)/4.38);
+        return [x,y+.012,z+v*.033];
+      },carbon);
+    }
+    for(let j=0;j<4;j++)trim.box(side*.817,.493+.043*j,-2.199,.184,.022,.071,carbon);
+    trim.rod([side*.37,.95,-2.016],[side*.62,1.115,-2.02],.014,alloy);
+    trim.box(side*.975,.623,-1.29,.209,.066,.18,0xbb3220);
+  }
+  trim.box(0,.976,-1.799,.727,.052,.064,carbon);
+  lamps.box(0,.981,-1.835,.68,.019,.018,0xfa2917);
   trim.box(0,.378,-2.232,1.03,.316,.076,carbon);
   trim.box(0,.453,-2.276,.44,.133,.026,0xe1dfd1);
   for(let i=-3;i<=3;i++)trim.box(i*.147,.207,-2.205,.021,.146,.31,rubber);
@@ -137,13 +162,16 @@ export function grandTourer(group,paint) {
   shell.mesh(group,paint);
   windows.mesh(group,finish({color:0x254055,roughness:.105,metalness:.68,envMapIntensity:1.65}));
   trim.mesh(group,finish({metalness:.38,roughness:.37}));
-  lamps.mesh(group,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,toneMapped:false}),false);
+  const lightBars=lamps.mesh(group,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,toneMapped:false}),false);
+  lightBars.userData.lightBars=true;
   const geometry=wheelGeometry(), metal=finish({roughness:.46,metalness:.35});
   for (const side of sides) for (const axle of sides) {
     const wheel=new T.Mesh(geometry,metal);
     wheel.position.set(side*.948,.39,axle*1.31);
     wheel.scale.x=side;
     wheel.userData.wheel=true;
+    wheel.userData.front=axle>0;
+    wheel.rotation.order="YXZ";
     wheel.castShadow=wheel.receiveShadow=true;
     group.add(wheel);
   }

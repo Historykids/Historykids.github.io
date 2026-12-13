@@ -1,4 +1,6 @@
-import { weathering, stoneAndWood } from "./model-kit.mjs?v=1";
+import { samurai, copySamurai, animateSamurai } from "./field-samurai.mjs?v=1";
+import { fieldFloor } from "./ground-cover.mjs?v=1";
+import { Model, finish, weathering, stoneAndWood } from "./model-kit.mjs?v=1";
 import { structure } from "./settlement.mjs?v=1";
 import { grove, crag } from "./groves.mjs?v=1";
 import { cloudMap, qualityControl } from "./scene-quality.mjs?v=2";
@@ -76,6 +78,26 @@ function landscape(world, stage) {
     base.multiplyScalar((.91 + noise*.26 + patch*.21)*(1-wet*.31));
     rgb.push(base.r, base.g, base.b);
     positions.setY(i, groundHeight(x, z, false, stage));
+  }
+  if (world.userData.ultra) {
+    // Bake contact shading around structures and tree bases into the terrain.
+    const stride=segments+1, step=(stage.size+110)/segments;
+    function shade(x,z,w,d,amount){
+      const cx=(x/step+segments/2),cz=(z/step+segments/2);
+      const dx=(w+3.3)/step,dz=(d+3.3)/step;
+      for(let j=Math.max(0,Math.floor(cz-dz));j<=Math.min(segments,cz+dz);j++)
+        for(let i=Math.max(0,Math.floor(cx-dx));i<=Math.min(segments,cx+dx);i++){
+          const dist=Math.hypot(Math.max(0,Math.abs(i-cx)*step-w),Math.max(0,Math.abs(j-cz)*step-d));
+          const shadow=1-amount*Math.max(0,1-dist/3.3)**2;
+          const index=(j*stride+i)*3;
+          for(let k=0;k<3;k++)rgb[index+k]*=shadow;
+        }
+    }
+    for(const p of stage.props) {
+      if(p.kind==="gate")for(const side of [-1,1])shade(p.x+side*(p.width/2-.8),p.z,.83,.86,.57);
+      else shade(p.x,p.z,p.width*.5,p.depth*.5,.58);
+    }
+    for(const tree of stage.trees)shade(tree.x,tree.z,.19,.19,tree.bamboo?.29:.49);
   }
   geometry.setAttribute("color", new THREE.Float32BufferAttribute(rgb, 3));
   geometry.computeVertexNormals();
@@ -475,6 +497,7 @@ function woodland(world, stage) {
     }
     grove(world,"pine",pines);
     grove(world,"bamboo",bamboo);
+    world.userData.cover=fieldFloor(world,stage,groundHeight,riverX,alongPath,lowMotion);
   } else standardTrees(world,stage,random);
   const grass = [];
   for (let i = 0; i < (world.userData.ultra ? 36000 : 16000); i++) {
@@ -631,7 +654,24 @@ function soldier(world, index) {
 function clearModel(model) {
   if (!model) return;
   model.removeFromParent();
-  model.traverse(child => child.geometry?.dispose());
+  model.traverse(child => { if(!child.userData.shared)child.geometry?.dispose(); });
+}
+
+function chestGeometry() {
+  const m=new Model();
+  for(let j=0;j<4;j++)m.box(0,.062+.081*j,0,.92,.078,.577,[0x89532c,0x8f5b37,0x965d30,0x774225][j]);
+  m.box(0,.365,0,.95,.059,.59,0x633b25);
+  for(const y of [.059,.312])m.box(0,y,0,.947,.025,.589,0x393338);
+  for(const sign of [-1,1]){
+    m.box(sign*.36,.209,0,.058,.406,.61,0x242729);
+    for(const z of [-.31,.31]){
+      for(const y of [.087,.286,.37])
+        m.rod([sign*.36,y,z*.983],[sign*.36,y,z*1.035],.013,0xd5ac68,.008,6);
+      m.box(0,.305,z,.115,.122,.036,0x594630);
+      m.box(0,.306,z*1.06,.052,.069,.026,0xc9994e);
+    }
+  }
+  return m.geometry();
 }
 
 function bannerMesh() {
@@ -706,6 +746,7 @@ export function createFieldScene(canvas, tags, preset = "auto") {
   function setQuality(next) {
     if (next === preset) return;
     const rebuild = next === "ultra" || preset === "ultra";
+    if (["high","ultra"].includes(preset) !== ["high","ultra"].includes(next)) clearActors();
     preset = next;
     quality.select(next);
     sun.shadow.map?.dispose();
@@ -740,10 +781,25 @@ export function createFieldScene(canvas, tags, preset = "auto") {
     batchBuildings(region, stage);
     woodland(region, stage);
     const banner = bannerMesh(), random = rng(388);
+    if(region.userData.ultra && !lowMotion) {
+      const flutter=region.userData.flutter={value:0};
+      banner.onBeforeCompile=shader=>{
+        shader.uniforms.flutter=flutter;
+        shader.vertexShader="uniform float flutter;\n"+shader.vertexShader.replace("#include <begin_vertex>",`
+          #include <begin_vertex>
+          float edge=clamp((position.x+.63)/1.26,0.,1.);
+          float phase=position.x*5.-flutter+position.y*.48+modelMatrix[3].x;
+          if(abs(position.z)<.001){
+            transformed.z+=edge*(.156*sin(phase)+.056*cos(phase*2.3));
+            transformed.y+=edge*(.049*sin(phase*1.4)-.075);
+          }
+        `);
+      };
+    }
     for (const [x, z] of stage.banners) {
       const y = groundHeight(x, z, true, stage);
       box(region, banner, x, y + 2.55, z, .13, 5.2, .13);
-      const flag = new THREE.Mesh(new THREE.PlaneGeometry(1.26, 2.12, 6, 2), banner);
+      const flag = new THREE.Mesh(new THREE.PlaneGeometry(1.26, 2.12, region.userData.ultra?20:6, region.userData.ultra?8:2), banner);
       flag.position.set(x + .65, y + 3.92, z);
       flag.rotation.y = random() * .17 - .08;
       region.add(flag);
@@ -761,9 +817,33 @@ export function createFieldScene(canvas, tags, preset = "auto") {
   const flash = new THREE.Mesh(new THREE.IcosahedronGeometry(.17, 0), new THREE.MeshBasicMaterial({ color: 0xffd593, transparent: true, opacity: .85, blending: THREE.AdditiveBlending, depthWrite: false }));
   flash.position.copy(lamp.position);
   tool.add(flash);
-  const remote = [];
+  const remote = [], patterns = new Map();
+  function makeActor(index) {
+    if (preset !== "ultra" && preset !== "high") return soldier(world,index);
+    const style=index%4;
+    if(!patterns.has(style)) patterns.set(style,samurai(new THREE.Group(),style));
+    return copySamurai(world,patterns.get(style),index);
+  }
+  function clearActors() {
+    const resources=new Set();
+    for (const actor of remote) {
+      actor.nameplate?.remove();
+      clearModel(actor.weapon);
+      actor.group.traverse(part=>{
+        if(part.geometry)resources.add(part.geometry);
+        if(part.material)resources.add(part.material);
+      });
+      actor.group.removeFromParent();
+    }
+    for(const pattern of patterns.values()) resources.add(pattern.paint);
+    for(const resource of resources) resource.dispose();
+    remote.length=0;
+    patterns.clear();
+  }
   const cache = new Map(), beams = [];
   const caseMaterial = std(0x755539, .88);
+  const wood = finish({roughness:.73,metalness:.15});
+  let chest;
   const lootColor = [0xe5ba75, 0x8ededa, 0xf0da79, 0xa2d4a4, 0xfa8962];
   const projectileGeometry = new THREE.IcosahedronGeometry(.17, 1);
   const projectileMaterial = std(0x574739, .68, { metalness: .33, emissive: 0xf2a24c, emissiveIntensity: .45 });
@@ -803,7 +883,7 @@ export function createFieldScene(canvas, tags, preset = "auto") {
 
   function drawNameplate(actor, fighter) {
     head.copy(actor.group.position);
-    head.y += 1.92 * actor.group.scale.y;
+    head.y += actor.headHeight ?? 1.92 * actor.group.scale.y;
     projected.copy(head).project(camera);
     const visible = !fighter.bot && Boolean(fighter.name) && head.distanceToSquared(camera.position) <= 80 ** 2
       && Math.abs(projected.x) < 1 && Math.abs(projected.y) < 1 && Math.abs(projected.z) < 1
@@ -839,10 +919,15 @@ export function createFieldScene(canvas, tags, preset = "auto") {
       const armor = ARMOR[item.type];
       const glow = new THREE.MeshBasicMaterial({ color: armor?.color ?? lootColor[k] });
       group.position.set(item.x, groundHeight(item.x, item.z, true, stage), item.z);
-      box(group, caseMaterial, 0, .19, 0, .93, .36, .58);
-      box(group, glow, 0, .23, .298, .64, .047, .024, false);
+      if(preset==="ultra"){
+        const crate=new THREE.Mesh(chest ??= chestGeometry(),wood);
+        crate.castShadow=crate.receiveShadow=true;
+        crate.userData.shared=true;
+        group.add(crate);
+      }else box(group, caseMaterial, 0, .19, 0, .93, .36, .58);
+      box(group, glow, 0, preset==="ultra"?.21:.23, .298, .64, .047, .024, false);
       if (armor) {
-        for (let i = 0; i < armor.rank; i++) box(group, glow, (i - (armor.rank - 1) / 2) * .15, .38, 0, .07, .035, .22, false);
+        for (let i = 0; i < armor.rank; i++) box(group, glow, (i - (armor.rank - 1) / 2) * .15, preset==="ultra"?.412:.38, 0, .07, .035, .22, false);
       }
       const signal = new THREE.Mesh(new THREE.OctahedronGeometry(.18), glow);
       group.add(signal);
@@ -890,6 +975,7 @@ export function createFieldScene(canvas, tags, preset = "auto") {
 
   let simulation = -3, lastSample;
   function draw({ snapshot, others, me, look, zone, dt, elapsed, input, spectating }) {
+    if (region.userData.flutter) region.userData.flutter.value=elapsed*3.1;
     if (region.userData.wind) region.userData.wind.value = elapsed*1.85;
     flow.offset.y = -(elapsed * .09) % 1;
     const fighter = me ?? { x: -51, z: -87, y: 0, yaw: -.55, pitch: -.055, slot: 0, inventory: [{ type: "tanegashima" }] };
@@ -910,6 +996,7 @@ export function createFieldScene(canvas, tags, preset = "auto") {
     }
     cameraOwner = owner;
     dome.position.copy(camera.position);
+    region.userData.cover?.update(camera.position,elapsed);
     if (spectating && !switched) {
       const turn = 1 - Math.exp(-dt * 7);
       const change = Math.atan2(Math.sin(yaw - camera.rotation.y), Math.cos(yaw - camera.rotation.y));
@@ -959,12 +1046,14 @@ export function createFieldScene(canvas, tags, preset = "auto") {
     tags.toggleAttribute("hidden", !showNames);
     for (const actor of remote) actor.group.visible = false;
     for (const [index, other] of (others ?? snapshot?.fighters ?? []).entries()) {
-      const actor = remote[index] ??= soldier(world, index);
+      const actor = remote[index] ??= makeActor(index);
       actor.group.visible = other.id !== me?.id && other.alive;
       if (!actor.group.visible) continue;
       if (!actor.last || actor.last !== other.id) {
         actor.group.position.set(other.x, 0, other.z);
         actor.last = other.id;
+        actor.stance = Number(!!other.crouch);
+        actor.pace = 0;
       }
       const delta = Math.hypot(other.x - actor.group.position.x, other.z - actor.group.position.z);
       const t = Math.min(1, dt * (delta > 6 ? 26 : 13));
@@ -972,7 +1061,15 @@ export function createFieldScene(canvas, tags, preset = "auto") {
       if (others) actor.group.position.set(other.x, ground, other.z);
       else actor.group.position.lerp(V(other.x, ground, other.z), t);
       actor.group.rotation.set(0, -other.yaw, 0);
-      actor.group.scale.y = other.crouch ? .73 : 1;
+      if (actor.limbs) {
+        const speed=delta/Math.max(dt,.008);
+        actor.pace+=(Math.min(speed/5.2,1)-actor.pace)*(1-Math.exp(-dt*10));
+        animateSamurai(actor,other,dt,elapsed,lowMotion);
+      } else {
+        actor.group.scale.y = other.crouch ? .73 : 1;
+        actor.pace += (Math.min(delta * .85, 1) - actor.pace) * t;
+        for (const [leg, foot] of actor.foot.entries()) foot.rotation.x = (leg ? 1 : -1) * Math.sin(elapsed * 14) * actor.pace * .64;
+      }
       if (showNames) drawNameplate(actor, other);
       if (actor.armor !== other.armor) {
         actor.armor = other.armor;
@@ -980,8 +1077,6 @@ export function createFieldScene(canvas, tags, preset = "auto") {
         actor.equipped.visible = Boolean(armor);
         if (armor) actor.paint.color.set(armor.color);
       }
-      actor.pace += (Math.min(delta * .85, 1) - actor.pace) * t;
-      for (const [leg, foot] of actor.foot.entries()) foot.rotation.x = (leg ? 1 : -1) * Math.sin(elapsed * 14) * actor.pace * .64;
       const otherType = other.inventory[other.slot]?.type;
       if (otherType !== actor.type) {
         clearModel(actor.weapon);

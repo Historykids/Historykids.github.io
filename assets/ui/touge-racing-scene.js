@@ -1,13 +1,14 @@
+import { courseArchitecture } from "./course-architecture.mjs?v=1";
 import { roadDetails, fallingLeaves } from "./track-details.mjs?v=1";
-import { verge } from "./ground-cover.mjs?v=1";
+import { verge } from "./ground-cover.mjs?v=2";
 import { weathering, stoneAndWood } from "./model-kit.mjs?v=1";
 import { grandTourer } from "./touge-gt.mjs?v=2";
-import { raceScenery } from "./race-scenery.mjs?v=1";
+import { raceScenery } from "./race-scenery.mjs?v=2";
 import { cloudMap, qualityControl } from "./scene-quality.mjs?v=2";
 import { mergeGeometries } from "../vendor/BufferGeometryUtils.js";
 import * as THREE from "../vendor/three.module.js";
 import { createCanvasRenderer } from "./touge-racing-canvas.js?v=29";
-import { worldScenery } from "./touge-racing-world.mjs?v=29";
+import { worldScenery } from "./touge-racing-world.mjs?v=30";
 import { ITEM_LANES, ITEM_ZONE_AFTER, ITEM_ZONE_BEFORE, driveSample, nearShortcut, racerSample, roadHeight, SHORTCUT_COLOR } from "./touge-racing-tracks.mjs?v=29";
 import { smoothRacerPose } from "./touge-racing-motion.mjs?v=29";
 import { DOPA_COLORS, DOPA_SKY, ITEMS, PULSE_LIFETIME, boostRemaining, isRoughSurface, pulsePosition } from "./touge-racing-rules.mjs?v=29";
@@ -84,7 +85,7 @@ function buildRoad(scene, track, neon) {
   const asphalt=flat(track.signature ? {firn:0x9aa3a9,meridian:0xb1aaa1,puna:0x848991}[track.id] : 0x292d37);
   if(track.signature) asphalt.roughness=track.id==="meridian"?.43:.77;
   const pixels=document.createElement("canvas");
-  const ultra = scene.userData.ultra;
+  const ultra = scene.userData.detailed;
   pixels.width=pixels.height=ultra ? 512 : 128;
   const paint=pixels.getContext("2d");
   if(paint){
@@ -302,7 +303,7 @@ function landscape(scene, track) {
       if(x<segments&&z<segments){const a=z*(segments+1)+x;indices.push(a,a+segments+1,a+1,a+1,a+segments+1,a+segments+2);}
     }
     const ground=flat(track.colors[2]);
-    if(track.signature || scene.userData.ultra){
+    if(track.signature || scene.userData.carDetail){
       ground.vertexColors=true;
       const geometry=new THREE.BufferGeometry(), colors=[];
       for(let i=0;i<vertices.length;i+=3){
@@ -314,7 +315,7 @@ function landscape(scene, track) {
       geometry.setAttribute("color",new THREE.Float32BufferAttribute(colors,3));
       geometry.setIndex(indices);geometry.computeVertexNormals();
       const terrain=new THREE.Mesh(geometry,ground);
-      if (scene.userData.ultra) stoneAndWood(terrain,weathering(1.56),7.4);
+      if (scene.userData.carDetail) stoneAndWood(terrain,weathering(1.56),7.4);
       terrain.receiveShadow=true;scene.add(terrain);
     }else addSurface(scene,ground,vertices,indices);
     box(scene,flat(track.colors[3]),0,-3,0,4000,1,4000);
@@ -359,7 +360,7 @@ function landscape(scene, track) {
       const x = (random() * 290 - 155) * worldScale;
       const z = (random() * 220 - 132) * worldScale;
       const scale = .65 + random() * 1.05;
-      if (nearShortcut(track, x, z) || bounds.some(p => Math.hypot(p.x - x, p.z - z) < track.halfWidth + 5 + scale)) continue;
+      if (scene.userData.occupied?.(x,z,4) || nearShortcut(track, x, z) || bounds.some(p => Math.hypot(p.x - x, p.z - z) < track.halfWidth + 5 + scale)) continue;
       const yaw = random() * Math.PI;
       trees.push([x, 3.35 * scale, z, 1.9 * scale, 4.4 * scale, 1.9 * scale, yaw]);
       trunks.push([x, .76 * scale, z, .37 * scale, 1.5 * scale, .37 * scale, yaw]);
@@ -396,7 +397,7 @@ function landscape(scene, track) {
 
 function addWorldScenery(scene, track) {
   const byColor = new Map();
-  for (const shape of worldScenery(track)) {
+  for (const shape of worldScenery(track, scene.userData.newTown)) {
     if (!byColor.has(shape.color)) byColor.set(shape.color, { positions: [], indices: [] });
     const { positions, indices } = byColor.get(shape.color);
     const start = positions.length / 3;
@@ -572,7 +573,7 @@ function buildStandardBody(group,body) {
 }
 
 function car(scene, paint, ghost) {
-  const ultra = scene.userData.ultra;
+  const ultra = scene.userData.carDetail;
   const group = new THREE.Group();
   const body = new THREE.MeshPhysicalMaterial({color:paint,metalness:.55,roughness:.23,clearcoat:1,clearcoatRoughness:.18});
   group.userData.paint = body;
@@ -644,7 +645,7 @@ function car(scene, paint, ghost) {
   return group;
 }
 
-export function createScene(canvas, racers, track, { showItems = false, raceCamera = false, preset = "auto", speedClass } = {}) {
+export function createScene(canvas, racers, track, { showItems = false, raceCamera = false, preset = "auto", online = false, speedClass } = {}) {
   const neon = speedClass === "dopagaki";
   const skyColors = neon ? DOPA_SKY : track.colors;
   const attributes = { antialias: true, alpha: false };
@@ -656,7 +657,12 @@ export function createScene(canvas, racers, track, { showItems = false, raceCame
   const scene = new THREE.Scene();
   scene.userData.heightAt=track.heightAt;
   let sky;
-  const ultra = scene.userData.ultra = preset === "ultra";
+  // Keep the sight lines, pickups and chase camera independent of local quality in a room.
+  const ultra = preset === "ultra";
+  scene.userData.ultra = ultra && !online;
+  scene.userData.carDetail = ultra;
+  scene.userData.detailed = ultra || preset === "high";
+  scene.userData.newTown = online || scene.userData.detailed;
   const quality = context && qualityControl(renderer, preset);
   const cars = [];
   const pulseModels = [];
@@ -697,15 +703,16 @@ export function createScene(canvas, racers, track, { showItems = false, raceCame
     scene.fog = new THREE.FogExp2(skyColors[1], .0014);
     sky = makeSky(scene, track, skyColors);
     scene.userData.sun.shadow.mapSize.setScalar(quality.shadowSize());
+    if (scene.userData.newTown) scene.userData.occupied = courseArchitecture(scene,track,scene.userData.detailed);
     landscape(scene, track);
     buildRoad(scene, track, neon);
-    if (ultra) {
-      raceScenery(scene, track);
-      roadDetails(scene,track);
-      if(!matchMedia("(prefers-reduced-motion: reduce)").matches) scene.userData.leaves=fallingLeaves(scene,track.theme);
-      scene.userData.cover = verge(scene,track,matchMedia("(prefers-reduced-motion: reduce)").matches);
-    }
+    if (scene.userData.ultra) raceScenery(scene, track);
     else roadside(scene, track);
+    if (ultra) {
+      if (!online) roadDetails(scene,track);
+      if(!online && !matchMedia("(prefers-reduced-motion: reduce)").matches) scene.userData.leaves=fallingLeaves(scene,track.theme);
+      scene.userData.cover = verge(scene,track,matchMedia("(prefers-reduced-motion: reduce)").matches,online);
+    }
     addWorldScenery(scene, track);
     if (showItems) crates = itemGates(scene, track, neon);
   }
@@ -793,7 +800,7 @@ export function createScene(canvas, racers, track, { showItems = false, raceCame
       crate.visible = !itemRespawns || itemRespawns[index] <= elapsed;
       if (crate.visible) {
         crate.children[0].rotation.y += dt * (neon ? 3 : 1.7);
-        if(ultra && !motion?.matches) {
+        if(scene.userData.ultra && !motion?.matches) {
           crate.children[1].rotation.z=elapsed*.8;
           crate.children[1].rotation.y=elapsed*1.18;
           for(const part of crate.children)part.position.y=.09*Math.sin(2.7*elapsed+index);
@@ -815,13 +822,13 @@ export function createScene(canvas, racers, track, { showItems = false, raceCame
       camera.fov += (fov - camera.fov) * (switchView ? 1 : 1 - Math.exp(-7 * dt));
       camera.updateProjectionMatrix();
     }
-    const back = ultra && !portrait ? (intro ? 10.5 : 8.65) : intro ? (portrait ? 14 : 16) : (portrait ? 11.4 : 10.6);
-    const lane = player.lane + (intro && !portrait ? (ultra ? -6.5 : -11.4) : 0);
+    const back = scene.userData.ultra && !portrait ? (intro ? 10.5 : 8.65) : intro ? (portrait ? 14 : 16) : (portrait ? 11.4 : 10.6);
+    const lane = player.lane + (intro && !portrait ? (scene.userData.ultra ? -6.5 : -11.4) : 0);
     const elevation=player.airY||0;
-    eye.set(p.x - p.fx * back + p.rx * lane, elevation+(ultra && !portrait ? (intro ? 3.6 : 3.55) : intro ? 6.7 : 4.65), p.z - p.fz * back + p.rz * lane);
+    eye.set(p.x - p.fx * back + p.rx * lane, elevation+(scene.userData.ultra && !portrait ? (intro ? 3.6 : 3.55) : intro ? 6.7 : 4.65), p.z - p.fz * back + p.rz * lane);
     target.set(lookingAhead.x + p.rx * (intro ? -1 : player.lane * .36),
       elevation+(intro ? 2.75 : 2.65), lookingAhead.z + p.rz * (intro ? -1 : player.lane * .36));
-    if (ultra && intro && !portrait) target.set(p.x+p.rx*player.lane, elevation+1.22, p.z+p.rz*player.lane);
+    if (scene.userData.ultra && intro && !portrait) target.set(p.x+p.rx*player.lane, elevation+1.22, p.z+p.rz*player.lane);
     const ease = switchView ? 1 : 1 - Math.exp(-8 * dt);
     camera.position.lerp(eye, ease);
     if (sky) sky.position.copy(camera.position);
@@ -834,6 +841,7 @@ export function createScene(canvas, racers, track, { showItems = false, raceCame
         if(track.signature)sun.position.copy(sun.target.position).addScaledVector(scene.userData.sunDirection,128);
         else sun.position.set(p.x+90,elevation+110,p.z+60);
       }
+      if(cars[focus])scene.userData.clearView?.(camera.position,cars[focus].position);
       renderPulses(projectiles, elapsed);
       scene.userData.cover?.update(camera.position,elapsed);
       scene.userData.leaves?.(camera.position,elapsed);

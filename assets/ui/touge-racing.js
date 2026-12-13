@@ -1,5 +1,5 @@
 import { mountGraphics } from "./graphics-picker.mjs?v=1";
-import { createScene } from "./touge-racing-scene.js?v=33";
+import { createScene } from "./touge-racing-scene.js?v=34";
 import { courseRamps, getTrack, LAPS, racerWorldPosition, SHORTCUT_COLOR, TRACKS } from "./touge-racing-tracks.mjs?v=29";
 import {
   DEFAULT_RACE_SPEED, RACE_SPEEDS, EMPTY_INPUT, ROOM_CODE, CPU_DIFFICULTIES, CPU_FIELD_SIZE, MIN_ROOM_PLAYERS, VISIBLE_RIVALS, ITEMS, JUMP_KEYS, JUMP_BOOST_SPEED, RACE_LIMIT, STEP, TRIAL_LIMIT, TRIAL_MAX_TICKS,
@@ -353,7 +353,7 @@ function initialize(profile) {
         ticks: 0, accumulator: 0, tape: isTrial ? [] : null, drawMap, canvas, snapshot,
         items: !isOnline && !isTrial ? createRaceItems(track) : null
       };
-      race.scene = createScene(canvas, racers, track, { showItems: !isTrial && !!track.region, raceCamera: true, preset: graphics(), speedClass });
+      race.scene = createScene(canvas, racers, track, { showItems: !isTrial && !!track.region, raceCamera: true, preset: graphics(), online: isOnline, speedClass });
       canvas.addEventListener("webglcontextlost", event => {
         event.preventDefault();
         if (race?.canvas !== canvas) return;

@@ -61,7 +61,7 @@ export function raceScenery(scene,track){
   // Keep props out of bends, shortcut entrances and landing zones.
   const road=[];
   for(let i=0;i<track.length;i+=4) road.push(track.sample(i));
-  const clear=(x,z,r)=>!nearShortcut(track,x,z) && !road.some(p=>(x-p.x)**2+(z-p.z)**2<(track.halfWidth+r)**2);
+  const clear=(x,z,r)=>!scene.userData.occupied(x,z,r) && !nearShortcut(track,x,z) && !road.some(p=>(x-p.x)**2+(z-p.z)**2<(track.halfWidth+r)**2);
   const length=track.length;
   for(let i=0;i<length/8;i++) {
     const side=i%2?1:-1;

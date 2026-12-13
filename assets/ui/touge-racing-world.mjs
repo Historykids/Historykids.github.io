@@ -1,5 +1,5 @@
 // Geometric scenery used by both the WebGL and Canvas renderers.
-export function worldScenery(track) {
+export function worldScenery(track, enhanced = false) {
   const shapes = [];
   const scale = track.layoutScale ?? 1;
   const mesh = (color, vertices, faces) => shapes.push({
@@ -26,7 +26,7 @@ export function worldScenery(track) {
     mesh(color, verts, [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]]);
   }
 
-  if(track.signature){
+  if(track.signature && !enhanced){
     // Place small structures in road coordinates so the driver passes them at close range.
     for(let i=0;i<42;i++){
       const road=track.sample((i+.36)*track.length/42),sign=i%2?1:-1;
@@ -84,6 +84,7 @@ export function worldScenery(track) {
           previous=section;
         }
       }
+      if(enhanced)break;
       for(let i=0;i<10;i++){
         const x=-129+i*15,z=82+Math.sin(i*.55)*5;
         box(x,z,2.7,3.4,0,12,"#87877b"); box(x,z,15.5,4.2,12,1,"#6e736e");
@@ -104,6 +105,7 @@ export function worldScenery(track) {
         box(x,z,w*.76,d*.8,h,2.4,glass);
         if(i%4===0)beam([x,h+2.4,z],[x,h+9,z],.24,"#a6aaad");
       }
+      if(enhanced)break;
       for(let i=0;i<14;i++){
         const x=-117+(i%7)*14,z=-91-Math.floor(i/7)*8;
         box(x,z,12,4.2,0,4,"#8c6857");box(x,z,11.9,4.2,4.1,4,i%3?"#5c7779":"#925b45");
@@ -136,6 +138,7 @@ export function worldScenery(track) {
           mesh(j%2?"#47634d":"#334e40",[[x+1,6,z+.4],[x+1+dx*2-dz*.5,6.8,z+dz*2+dx*.5],[x+1+dx*4.6,5,z+dz*4.6],[x+1+dx*2+dz*.5,6.8,z+dz*2-dx*.5]],[[0,1,2],[0,2,3]]);
         }
       }
+      if(enhanced)break;
       tower(98,98,4,4,0,11,.65,"#e1d6bd",12);
       tower(98,98,3.3,3.3,11,1.8,1,"#62473e",12);
       tower(98,98,2.8,2.8,12.8,2.1,1,"#ffe0a2",12);
@@ -177,6 +180,7 @@ export function worldScenery(track) {
       }
       break;
     case "amalfi":
+      if(enhanced)break;
       for (let row = 0; row < 5; row++) {
         const x = 146 + row * 16, y = row * 7;
         box(x,121,24,83,0,y+1.4,"#ac8f69");
@@ -188,6 +192,7 @@ export function worldScenery(track) {
       }
       break;
     case "paris":
+      if(enhanced)break;
       for (const dx of [-1,1]) for (const dz of [-1,1]) {
         beam([183+dx*17,0,118+dz*17],[183+dx*7,29,118+dz*7],2.4,"#dfae65");
         beam([183+dx*7,29,118+dz*7],[183,76,118],2.1,"#ffd184");
@@ -211,6 +216,7 @@ export function worldScenery(track) {
       }
       break;
     case "giza":
+      if(enhanced)break;
       peak(172,113,63,63,39,"#daab6d");
       peak(219,135,77,77,54,"#e6bb7c");
       peak(258,161,48,48,31,"#c9945f");
@@ -238,6 +244,7 @@ export function worldScenery(track) {
       }
       break;
     case "singapore":
+      if(enhanced)break;
       for(let i=0;i<3;i++) {
         box(180,107+i*15,11,9,0,39,"#8ca7bf");
         for(const y of [8,15,22,29,36]) box(174.4,107+i*15,.25,7,y,.42,"#a5e7ed");
@@ -250,11 +257,11 @@ export function worldScenery(track) {
       }
       break;
     case "sydney":
-      for(let i=0;i<7;i++) {
+      if(!enhanced)for(let i=0;i<7;i++) {
         const x=167+i*7, z=114+(i%2)*3, h=15+(i*5)%13;
         mesh(i%2?"#e5ecef":"#fff3db",[[x-5,1,z-6],[x+9,1,z+8],[x+4,h,z],[x-1,4,z+9]],[[0,1,2],[0,2,3],[1,3,2]]);
       }
-      box(188,119,56,29,0,1.5,"#cbb49c");
+      if(!enhanced)box(188,119,56,29,0,1.5,"#cbb49c");
       for(let i=0;i<10;i++) {
         const span=12, z0=141+i*span, z1=z0+span;
         const arc = t => 10+23*Math.sin(t*Math.PI/10);
@@ -269,6 +276,7 @@ export function worldScenery(track) {
         tower(x,z,47,47,0,h,.25,"#687c76",5);
         tower(x,z,12,12,h,9,.08,"#e7ece6",5);
       }
+      if(enhanced)break;
       for(let i=0;i<4;i++) {
         box(155+i*12,106,8,7,0,4,"#a85b4e");
         tower(155+i*12,106,12,10,4,2.6,.26,"#533e3b");

@@ -4,8 +4,8 @@ import { Model, finish, sides, tau } from "./model-kit.mjs?v=1";
 const {sin,cos,abs,PI}=Math;
 const black=0x17191f, steel=0x36404c, gold=0xd7a75c, hemp=0xd7be8f, rope=0x982d20;
 const styles=[
-  [0x943421,0x251e21,0xd19a65], [0x244768,0x141f2d,0xe3b77b],
-  [0x516447,0x192827,0xc69361], [0x694057,0x271f31,0xe3ac7d]
+  [0x943421,0x251e21], [0x244768,0x141f2d],
+  [0x516447,0x192827], [0x694057,0x271f31]
 ];
 function joint(parent,x,y,z) {
   const part=new T.Group();
@@ -20,25 +20,21 @@ function ring(m,y,w,d,h,color,flare=0,center=0) {
   m.surface(24,2,(u,v)=>[(w+flare*(1-v))*sin(u*tau),y+h*v,center-(d+flare*(1-v))*cos(u*tau)],color,
     (_,v)=>.67+.33*v);
 }
-function headModel(helmet,accent,skin,style) {
-  const m=new Model();
-  // Face, inset eyes, cheek plates and lacquered half-mask.
-  oval(m,0,.126,-.015,.118,.153,.123,skin,22);
-  oval(m,0,.073,-.057,.117,.106,.113,black,18);
-  for(const side of sides) {
-    const x=side*.048;
-    oval(m,x,.154,-.127,.048,.023,.017,0x482a21);
-    oval(m,x,.153,-.14,.031,.009,.009,0xf0d8b7);
-    oval(m,x,.153,-.149,.009,.009,.004,black);
-    m.rod([side*.012,.167,-.147],[side*.092,.188,-.11],.011,0x291919,.006);
-    oval(m,side*.084,.097,-.109,.051,.037,.033,accent);
-    m.rod([side*.013,.078,-.171],[side*.104,.043,-.14],.019,steel,.008);
-    m.rod([side*.097,.121,-.109],[side*.052,-.018,-.106],.008,rope);
-    m.rod([side*.052,-.018,-.106],[0,-.03,-.136],.008,rope);
-    for(let k=0;k<4;k++)m.rod([side*.019,.071-.005*k,-.176],[side*.1,.054-.009*k,-.147],.004,0x292324,.001);
+// Use the same rig and outline at lower settings, omitting small stitching and rivets.
+class LightArmor extends Model {
+  rod(a,b,r,color,end=r,count=7) {
+    if(r>=.01)super.rod(a,b,r,color,end,Math.min(count,5));
   }
-  oval(m,0,.106,-.154,.029,.034,.034,steel);
-  for(let i=0;i<5;i++)m.rod([-.032,.015+i*.019,-.154],[.032,.015+i*.019,-.154],.004,black);
+  surface(m,n,sample,tint,shade) {
+    super.surface(Math.min(m,10),n===8?4:n,sample,tint,shade);
+  }
+}
+
+function headModel(helmet,accent,style,Shape) {
+  const m=new Shape();
+  const face=new T.Mesh(new T.IcosahedronGeometry(.21,1),new T.MeshStandardMaterial({color:0xb88f72,roughness:.84}));
+  face.position.set(0,.14,-.015);
+  helmet.add(face);
   // Ribbed kabuto, flared neck lames, turned-back wings and visor.
   m.lathe(0,.169,0,[[.171,0],[.166,.061],[.133,.115],[.084,.143],[0,.158]],black,32);
   for(let i=0;i<16;i++){
@@ -75,10 +71,12 @@ function headModel(helmet,accent,skin,style) {
   }
   oval(m,0,.241,-.183,.044,.044,.015,gold,16);
   oval(m,0,.241,-.197,.028,.028,.006,accent);
-  m.mesh(helmet,finish({roughness:.46,metalness:.28}));
+  const shell=m.mesh(helmet,finish({roughness:.46,metalness:.28}));
+  shell.scale.set(1.34,1.32,1.4);
+  shell.position.set(0,-.046,-.01);
 }
-function torsoModel(parent,accent,fabric) {
-  const m=new Model(), rank=new Model();
+function torsoModel(parent,accent,fabric,Shape) {
+  const m=new Shape(), rank=new Shape();
   oval(m,0,.319,0,.254,.319,.147,fabric);
   ring(m,.51,.097,.1,.149,black);
   for(let j=0;j<8;j++){
@@ -134,10 +132,10 @@ function torsoModel(parent,accent,fabric) {
   return {paint,equipped};
 }
 
-function limb(parent,side,accent,fabric) {
+function limb(parent,side,accent,fabric,Shape) {
   const hip=joint(parent,side*.128,0,0), knee=joint(hip,0,-.4,0);
   const ankle=joint(knee,0,-.405,0);
-  const thigh=new Model(), calf=new Model(), shoe=new Model();
+  const thigh=new Shape(), calf=new Shape(), shoe=new Shape();
   oval(thigh,0,-.201,0,.11,.264,.118,fabric);
   for(let j=0;j<4;j++)ring(thigh,-.328+j*.052,.106,.108,.044,j%2?accent:steel,.006);
   thigh.mesh(hip);
@@ -154,7 +152,7 @@ function limb(parent,side,accent,fabric) {
   for(const s of sides)shoe.rod([s*.088,-.055,-.026],[0,.018,-.136],.012,hemp);
   shoe.mesh(ankle);
   const arm=joint(parent,side*.24,.458,0);
-  const sleeve=new Model();
+  const sleeve=new Shape();
   const elbow=[side*.076,-.251,-.07], hand=[side>0?-.045:.221,-.136,side>0?-.278:-.404];
   sleeve.rod([0,0,0],elbow,.096,fabric,.075,12);
   oval(sleeve,...elbow,.083,.088,.086,steel);
@@ -168,13 +166,14 @@ function limb(parent,side,accent,fabric) {
   return {hip,knee,ankle,arm,side};
 }
 
-export function samurai(world,index) {
+export function samurai(world,index,light=false) {
+  const Shape=light?LightArmor:Model;
   const group=joint(world,0,0,0), pelvis=joint(group,0,.9,0), trunk=joint(pelvis,0,0,0);
   const helmet=joint(trunk,0,.568,0);
-  const [accent,fabric,skin]=styles[index%styles.length];
-  const {paint,equipped}=torsoModel(trunk,accent,fabric);
-  headModel(helmet,accent,skin,index);
-  const limbs=sides.map(s=>limb(pelvis,s,accent,fabric));
+  const [accent,fabric]=styles[index%styles.length];
+  const {paint,equipped}=torsoModel(trunk,accent,fabric,Shape);
+  headModel(helmet,accent,index,Shape);
+  const limbs=sides.map(s=>limb(pelvis,s,accent,fabric,Shape));
   const hands=joint(pelvis,.195,.322,-.278);
   return {group,trunk,pelvis,helmet,hands,limbs,equipped,paint,armor:null,type:null,weapon:null,
     pace:0,phase:index*.73,stance:0,headHeight:2.01};
@@ -192,7 +191,7 @@ export function animateSamurai(actor,other,dt,time,lowMotion) {
   trunk.rotation.y=lowMotion?0:swing*.125;
   helmet.rotation.x=-trunk.rotation.x+T.MathUtils.clamp(other.pitch||0,-.5,.5)*.56;
   helmet.rotation.z=lowMotion?0:sin(time*2.3)*.012;
-  actor.headHeight=pelvis.position.y+1.075;
+  actor.headHeight=pelvis.position.y+1.12;
   for(const {hip,knee,ankle,arm,side} of actor.limbs){
     const phase=side*swing, lift=Math.max(0,side*cos(actor.phase))*pace*.136;
     const stride=phase*.315*(1-.43*c)+side*c*.154;

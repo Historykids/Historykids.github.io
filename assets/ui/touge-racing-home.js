@@ -56,7 +56,7 @@ const portal = document.querySelector(".race-portal");
 const graphics = mountGraphics(portal, "touge", () => buildPreview?.());
 portal.querySelector(".portal-hero").after(portal.querySelector(".graphics-picker"));
 try {
-  const { createScene } = await import("./touge-racing-scene.js?v=33");
+  const { createScene } = await import("./touge-racing-scene.js?v=34");
   const track = getTrack("fuji");
   const observer = new ResizeObserver(() => {
     if (!canvas.clientWidth || !canvas.clientHeight || !preview) return;

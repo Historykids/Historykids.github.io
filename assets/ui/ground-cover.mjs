@@ -185,7 +185,7 @@ export function fieldFloor(region,stage,ground,river,path,lowMotion){
   return cover;
 }
 
-export function verge(scene,track,lowMotion){
+export function verge(scene,track,lowMotion,online=false){
   const cover=groundCover(scene,track.theme,lowMotion),rand=seeded(842);
   const dry=["desert","volcano","snow","firn","puna"].includes(track.theme);
   const urban=["night","meridian","harbor"].includes(track.theme);
@@ -198,7 +198,7 @@ export function verge(scene,track,lowMotion){
       const y=track.manualDrive ? track.heightAt(x,z)-.116 : 0;
       const f=rand();
       const type=j===0||f<(dry?.7:urban?.54:.14)?6:f<.25?5:f<.34?2:f<.41?3:f<.77?0:1;
-      cover.put(type,x,y,z,.63+rand()*1.1,tau*rand(),dry?.54:1);
+      cover.put(type,x,y,z,.63+rand()*1.1,tau*rand(),online?.16:dry?.54:1);
       if(track.theme==="sakura" && j===1)cover.put(5,x,y,z,1.36,rand()*tau);
     }
   }

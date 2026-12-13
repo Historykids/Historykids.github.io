@@ -1,4 +1,5 @@
-import { samurai, copySamurai, animateSamurai } from "./field-samurai.mjs?v=1";
+import { ornateModel } from "./field-finishes.mjs?v=1";
+import { samurai, copySamurai, animateSamurai } from "./field-samurai.mjs?v=2";
 import { fieldFloor } from "./ground-cover.mjs?v=1";
 import { Model, finish, weathering, stoneAndWood } from "./model-kit.mjs?v=1";
 import { structure } from "./settlement.mjs?v=1";
@@ -79,7 +80,7 @@ function landscape(world, stage) {
     rgb.push(base.r, base.g, base.b);
     positions.setY(i, groundHeight(x, z, false, stage));
   }
-  if (world.userData.ultra) {
+  if (world.userData.polish) {
     // Bake contact shading around structures and tree bases into the terrain.
     const stride=segments+1, step=(stage.size+110)/segments;
     function shade(x,z,w,d,amount){
@@ -102,7 +103,7 @@ function landscape(world, stage) {
   geometry.setAttribute("color", new THREE.Float32BufferAttribute(rgb, 3));
   geometry.computeVertexNormals();
   const ground = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, map: groundMap, roughness: 1 }));
-  if (world.userData.ultra) {
+  if (world.userData.polish) {
     groundMap.anisotropy = 16;
     ground.material.bumpMap = groundMap;
     ground.material.bumpScale = .09;
@@ -378,7 +379,7 @@ function stream(world, stage) {
   geo.computeVertexNormals();
   const map = speckle(["#639996", "#a7c9b7", "#497874", "#8bc0b3"], 7262, true);
   const mat = std(0x619898, .21, { map, bumpMap: map, bumpScale: .23, metalness: .29, side: THREE.DoubleSide });
-  if (world.userData.ultra) {
+  if (world.userData.polish) {
     // Smooth, periodic ripples give the animated normal map continuous highlights.
     const tile = map.image;
     tile.width = tile.height = 512;
@@ -459,7 +460,7 @@ function standardTrees(world, stage, random) {
         sx: h * (.32 - layer * .056), sy: h * .66, sz: h * (.29 - layer * .04), turn: turn + layer,
         paint: color((i % 7 === 1 ? [0x8f6544, 0xb27d47, 0xa66b3b] : [0x425745, 0x596c4e, 0x728054])[layer]).multiplyScalar(.83 + random() * .3) })));
   }
-  new THREE.TextureLoader().load(new URL("../sengoku-field/kirimine-pine.webp", import.meta.url).href, map => {
+  if (!world.userData.online) new THREE.TextureLoader().load(new URL("../sengoku-field/kirimine-pine.webp", import.meta.url).href, map => {
     if (!world.parent) { map.dispose(); return; }
     map.colorSpace = THREE.SRGBColorSpace;
     map.anisotropy = 4;
@@ -728,8 +729,15 @@ export function createFieldScene(canvas, tags, preset = "auto") {
   let online = false, lighterRendering = false;
   let viewWidth = 0, viewHeight = 0;
 
-  function setMatchDisplay(isOnline, fighterCount) {
+  function setMatchDisplay(isOnline, fighterCount, nextStage = stage) {
+    const changed = isOnline !== online;
     online = isOnline;
+    if (changed) {
+      clearActors();
+      clearModel(model);
+      model = modelType = undefined;
+    }
+    setStage(nextStage, changed);
     tags.hidden = true;
     const lighter = online || fighterCount > 8;
     if (lighter === lighterRendering) return;
@@ -746,7 +754,11 @@ export function createFieldScene(canvas, tags, preset = "auto") {
   function setQuality(next) {
     if (next === preset) return;
     const rebuild = next === "ultra" || preset === "ultra";
-    if (["high","ultra"].includes(preset) !== ["high","ultra"].includes(next)) clearActors();
+    if (detailed(preset) !== detailed(next)) {
+      clearActors();
+      clearModel(model);
+      model = modelType = undefined;
+    }
     preset = next;
     quality.select(next);
     sun.shadow.map?.dispose();
@@ -774,7 +786,11 @@ export function createFieldScene(canvas, tags, preset = "auto") {
     }
     stage = next;
     region = new THREE.Group();
-    region.userData.ultra = preset === "ultra";
+    // Every online client builds the same cover, terrain, grass, trees and loot.
+    // Local material quality never enters a match snapshot or the simulation.
+    region.userData.online = online;
+    region.userData.polish = preset === "ultra";
+    region.userData.ultra = region.userData.polish && !online;
     world.add(region);
     landscape(region, stage);
     flow = stream(region, stage);
@@ -818,10 +834,31 @@ export function createFieldScene(canvas, tags, preset = "auto") {
   flash.position.copy(lamp.position);
   tool.add(flash);
   const remote = [], patterns = new Map();
+  function detailed(setting) {
+    return setting === "high" || setting === "ultra";
+  }
+  const templates = new Map();
+  function displayModel(parent, type, hands) {
+    const decorate = detailed(preset);
+    const key = [type, hands, decorate, online].join("/");
+    let template = templates.get(key);
+    if (!template) {
+      const holder = new THREE.Group();
+      // Shared outlines in multiplayer. Only the close-up gets the full ornament count.
+      template = decorate || online
+        ? ornateModel(holder, type, WEAPONS[type], hands, decorate)
+        : weaponModel(holder, type, hands);
+      template.traverse(part => { part.userData.shared = true; });
+      templates.set(key, template);
+    }
+    const copy = template.clone();
+    parent.add(copy);
+    return copy;
+  }
   function makeActor(index) {
-    if (preset !== "ultra" && preset !== "high") return soldier(world,index);
+    if (!online && !detailed(preset)) return soldier(world,index);
     const style=index%4;
-    if(!patterns.has(style)) patterns.set(style,samurai(new THREE.Group(),style));
+    if(!patterns.has(style)) patterns.set(style,samurai(new THREE.Group(),style,!detailed(preset)));
     return copySamurai(world,patterns.get(style),index);
   }
   function clearActors() {
@@ -919,15 +956,15 @@ export function createFieldScene(canvas, tags, preset = "auto") {
       const armor = ARMOR[item.type];
       const glow = new THREE.MeshBasicMaterial({ color: armor?.color ?? lootColor[k] });
       group.position.set(item.x, groundHeight(item.x, item.z, true, stage), item.z);
-      if(preset==="ultra"){
+      if(region.userData.ultra){
         const crate=new THREE.Mesh(chest ??= chestGeometry(),wood);
         crate.castShadow=crate.receiveShadow=true;
         crate.userData.shared=true;
         group.add(crate);
       }else box(group, caseMaterial, 0, .19, 0, .93, .36, .58);
-      box(group, glow, 0, preset==="ultra"?.21:.23, .298, .64, .047, .024, false);
+      box(group, glow, 0, region.userData.ultra?.21:.23, .298, .64, .047, .024, false);
       if (armor) {
-        for (let i = 0; i < armor.rank; i++) box(group, glow, (i - (armor.rank - 1) / 2) * .15, preset==="ultra"?.412:.38, 0, .07, .035, .22, false);
+        for (let i = 0; i < armor.rank; i++) box(group, glow, (i - (armor.rank - 1) / 2) * .15, region.userData.ultra?.412:.38, 0, .07, .035, .22, false);
       }
       const signal = new THREE.Mesh(new THREE.OctahedronGeometry(.18), glow);
       group.add(signal);
@@ -1016,7 +1053,7 @@ export function createFieldScene(canvas, tags, preset = "auto") {
     sun.position.set(fighter.x - 53, point + 66, fighter.z - 48);
     if (modelType !== type) {
       clearModel(model);
-      model = weapon ? weaponModel(tool, type, true) : null;
+      model = weapon ? displayModel(tool, type, true) : null;
       modelType = type;
       const at = -.74 * (weapon?.size ?? 1);
       flash.position.z = lamp.position.z = at;
@@ -1080,7 +1117,7 @@ export function createFieldScene(canvas, tags, preset = "auto") {
       const otherType = other.inventory[other.slot]?.type;
       if (otherType !== actor.type) {
         clearModel(actor.weapon);
-        actor.weapon = WEAPONS[otherType] ? weaponModel(actor.hands, otherType, false) : null;
+        actor.weapon = WEAPONS[otherType] ? displayModel(actor.hands, otherType, false) : null;
         actor.type = otherType;
       }
       actor.hands.rotation.x = other.aim ? other.pitch : WEAPONS[otherType]?.kind ? .30 : -.18;

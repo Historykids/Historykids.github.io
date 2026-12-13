@@ -1069,7 +1069,7 @@ const intro = document.querySelector(".field-intro");
 const graphics = mountGraphics(intro, "field", preset => scene?.setQuality(preset));
 intro.querySelector(".room-actions").after(intro.querySelector(".graphics-picker"));
 try {
-  const module = await import("./sengoku-field-scene.mjs?v=19");
+  const module = await import("./sengoku-field-scene.mjs?v=20");
   scene = module.createFieldScene(canvas, el("player-tags"), graphics());
   scene.draw({ elapsed: 0, dt: 0, input: empty });
   showMessage();

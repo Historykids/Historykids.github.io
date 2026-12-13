@@ -1,3 +1,6 @@
+import { weathering, stoneAndWood } from "./model-kit.mjs?v=1";
+import { structure } from "./settlement.mjs?v=1";
+import { grove, crag } from "./groves.mjs?v=1";
 import { cloudMap, qualityControl } from "./scene-quality.mjs?v=2";
 import * as THREE from "../vendor/three.module.js";
 import { mergeGeometries } from "../vendor/BufferGeometryUtils.js";
@@ -150,22 +153,6 @@ function roof(parent, x, y, z, w, d, rise, tile, trim) {
   tiles.castShadow = true;
   tiles.receiveShadow = true;
   box(parent, trim, x, y + rise, z, w * .66, .19, .22);
-  if (tile.userData.ribs) {
-    const slope = Math.atan2(rise,d/2);
-    for (const side of [-1,1]) {
-      for (let i=-Math.floor(w/.86); i<=Math.floor(w/.86); i++) {
-        const offset = i*.43;
-        const fraction = Math.min(1,(w*.5-Math.abs(offset))/(w*.2));
-        if (fraction < .04) continue;
-        const rib = box(parent,trim,x+offset,y+rise*fraction*.5+.035,z+side*d*(.5-.25*fraction),
-          .095,.096,Math.hypot(d/2,rise)*fraction,false);
-        rib.rotation.x = side*slope;
-      }
-      for (let i=0; i<5; i++) {
-        box(parent,trim,x+side*w*(.31+i*.014),y+rise+.03*i*i,z,w*.045,.15,.25,false);
-      }
-    }
-  }
   for (const side of [-1, 1]) {
     box(parent, trim, x, y, z + side * d / 2, w, .20, .16);
     for (let i = 1; i < 5; i++) {
@@ -217,14 +204,26 @@ function buildings(world, stage, ultra) {
   const straw = std(0x706044, .98, { side: THREE.DoubleSide });
   const stone = std(0x726c64, .93, { map: speckle(["#abaaa6", "#666359", "#92968a"], 18) });
   const foundation = ultra ? masonry() : stone;
-  tile.userData.ribs = ultra;
   const paper = std(0xe7ac6b, .74, { emissive: 0xc78643, emissiveIntensity: .68 });
   const rockShapes = [new THREE.IcosahedronGeometry(1, 1), new THREE.DodecahedronGeometry(1, 1)];
   const random = rng(93);
+  const patina=ultra ? weathering() : null;
+  let seed = 0;
   for (const { x, z, width: w, depth: d, height: h, kind } of stage.props) {
     const g = new THREE.Group();
     g.position.set(x, groundHeight(x, z, true, stage) - .15, z);
     world.add(g);
+    if (ultra && ["keep","gate","hut"].includes(kind)) {
+      structure(g,kind,w,d,h,seed++);
+      stoneAndWood(g.children[0],patina);
+      continue;
+    }
+    if (ultra && kind === "rock") {
+      const cliff=crag(Math.abs(x*127+z*19)).mesh(g);
+      cliff.scale.set(w,h,d);
+      stoneAndWood(cliff,patina,.33);
+      continue;
+    }
     if (kind === "rock") {
       for (let i = 0; i < 5; i++) {
         const rock = new THREE.Mesh(rockShapes[i % 2], stone);
@@ -281,11 +280,6 @@ function buildings(world, stage, ultra) {
       for (const side of [-1, 1]) {
         for (let i = 1; i < 5; i++) {
           const lx = (i / 5 - .5) * w;
-          if (ultra) {
-            for (let j=-2; j<=2; j++) {
-              box(g, timber, lx+j*w*.031,h*.56,side*(d/2+.074),.046,h*.47,.055,false);
-            }
-          }
           box(g, plaster, lx, h * .56, side * (d / 2 + .015), w * .162, h * .48, .055, false);
           box(g, trim, lx, h * .49, side * (d / 2 + .048), w * .156, .11, .08, false);
         }
@@ -320,6 +314,15 @@ function batchBuildings(world, stage) {
   const point = new THREE.Vector3();
   structures.traverse(object => {
     if (!object.isMesh) return;
+    // Entire procedural structures are already batched by finish.
+    if (object.geometry.attributes.color) {
+      const mesh = new THREE.Mesh(object.geometry, object.material);
+      mesh.applyMatrix4(object.matrixWorld);
+      mesh.castShadow = object.castShadow;
+      mesh.receiveShadow = true;
+      world.add(mesh);
+      return;
+    }
     point.setFromMatrixPosition(object.matrixWorld);
     const key = [object.material.id, object.castShadow, Boolean(object.geometry.index), Object.keys(object.geometry.attributes).sort().join(","),
       Math.floor(point.x / 50), Math.floor(point.z / 50)].join(":");
@@ -410,10 +413,10 @@ function instances(world, geometry, material, items, spec, shadows = true) {
   return mesh;
 }
 
-function woodland(world, stage) {
+function standardTrees(world, stage, random) {
   const trees = stage.trees.filter(entry => !entry.bamboo);
   const bamboo = stage.trees.filter(entry => entry.bamboo);
-  const random = rng(369);
+
   instances(world, new THREE.CylinderGeometry(.27, .56, 1, 6), std(0x66523b), trees,
     ({ x, z, h, turn }) => ({ x, z, y: groundHeight(x, z, true, stage) + h * .32, sx: 1, sy: h * .68, sz: 1, turn }));
   const needles = speckle(["#a7b194", "#546248", "#777a58", "#c0bf99"], 118, true);
@@ -459,6 +462,20 @@ function woodland(world, stage) {
       ({ x, z, h, turn }) => ({ x: x + Math.sin(turn) * (layer ? 1.1 : -1.1), z, y: groundHeight(x, z, true, stage) + h * (.75 + .19 * layer),
         sx: 2.1, sy: .83, sz: 1.28, turn, paint: color(layer ? 0x81944b : 0x5d783e).multiplyScalar(.75 + random() * .4) }), false);
   }
+}
+
+function woodland(world, stage) {
+  const random = rng(369);
+  if (world.userData.ultra) {
+    const pines=[], bamboo=[];
+    for(const {x,z,h,bamboo:reed,turn} of stage.trees){
+      const y=groundHeight(x,z,true,stage);
+      (reed?bamboo:pines).push([x,y,z,h,h,h,turn]);
+
+    }
+    grove(world,"pine",pines);
+    grove(world,"bamboo",bamboo);
+  } else standardTrees(world,stage,random);
   const grass = [];
   for (let i = 0; i < (world.userData.ultra ? 36000 : 16000); i++) {
     const x = (random() - .5) * stage.size, z = (random() - .5) * stage.size;

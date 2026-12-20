@@ -1,5 +1,5 @@
 import { fieldCraft } from "./field-craft.mjs?v=1";
-import { ornateModel } from "./field-finishes.mjs?v=2";
+import { ornateModel } from "./field-finishes.mjs?v=3";
 import { samurai, copySamurai, animateSamurai } from "./field-samurai.mjs?v=3";
 import { fieldFloor, fieldTufts } from "./ground-cover.mjs?v=3";
 import { Model, finish, weathering, stoneAndWood } from "./model-kit.mjs?v=1";
@@ -10,7 +10,7 @@ import { outdoorLight } from "./outdoor-light.mjs?v=1";
 import { cloudMap, qualityControl, isMax, isUltraOrHigher, disposeMeshes } from "./scene-quality.mjs?v=3";
 import * as THREE from "../vendor/three.module.js";
 import { mergeGeometries } from "../vendor/BufferGeometryUtils.js";
-import { ARMOR, SUPPLIES, WEAPONS, fieldViewClear } from "./sengoku-field-rules.mjs?v=15";
+import { ARMOR, SUPPLIES, WEAPONS, fieldViewClear } from "./sengoku-field-rules.mjs?v=16";
 import { DEFAULT_STAGE, STAGES, alongPath, groundHeight, riverX } from "./sengoku-field-stages.mjs?v=3";
 
 const lowMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -1086,7 +1086,7 @@ export function createFieldScene(canvas, tags, preset = "auto") {
       const k = WEAPONS[item.type]?.kind ?? (item.type === "ammo" ? 2 : item.type === "grenade" ? 4 : 3);
       const group = new THREE.Group();
       const armor = ARMOR[item.type];
-      const glow = new THREE.MeshBasicMaterial({ color: armor?.color ?? lootColor[k] });
+      const glow = new THREE.MeshBasicMaterial({ color: armor?.color ?? SUPPLIES[item.type]?.mobility?.color ?? lootColor[k] });
       group.position.set(item.x, groundHeight(item.x, item.z, true, stage), item.z);
       if(region.userData.ultra || detail){
         const crate=new THREE.Mesh(chest ??= chestGeometry(detail,online),detail?.surface ?? wood);

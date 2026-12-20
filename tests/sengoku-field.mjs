@@ -687,6 +687,61 @@ assert.equal(guests[0].socket.last("room").room.name, "隊員1のルーム");
 for (const { socket } of [roomHost, ...guests, visitor]) socket.close();
 assert.equal(hub.rooms.size, 0);
 
+{
+  const mobilityRound = createField([human(0), human(1)], fixed, { fill: false });
+  assert(mobilityRound.loot.some(item => item.type === "swift"));
+  assert(mobilityRound.loot.some(item => item.type === "leap"));
+  const [runner] = mobilityRound.fighters;
+  mobilityRound.time = 1;
+  mobilityRound.loot = [{ id: 1, x: -23, z: 16, type: "swift", count: 1 }];
+  Object.assign(runner, { x: -23, z: 16, input: cleanInput({ use: true }) });
+  advanceField(mobilityRound);
+  assert.equal(runner.inventory[0], null, "a picked-up movement item is consumed on use at full health");
+  assert.equal(fieldSnapshot(mobilityRound).fighters[0].mobilityLeft, 5);
+  const normal = { ...runner, mobility: null, mobilityLeft: 0 };
+  const forward = cleanInput({ z: 1 });
+  moveFighter(normal, forward, STEP);
+  moveFighter(runner, forward, STEP);
+  assert(Math.abs((16 - runner.z) / (16 - normal.z) - 1.35) < 1e-9);
+  runner.inventory[0] = { type: "leap", count: 1 };
+  runner.input = cleanInput({ trigger: true });
+  advanceField(mobilityRound);
+  assert.equal(runner.inventory[0].count, 1, "a second effect cannot stack");
+  runner.input = cleanInput();
+  while (runner.mobilityLeft) advanceField(mobilityRound);
+  assert.equal(runner.mobility, null);
+  runner.input = cleanInput({ trigger: true });
+  advanceField(mobilityRound);
+  runner.input = cleanInput({ jump: true });
+  advanceField(mobilityRound);
+  assert.equal(runner.inventory[0], null);
+  assert(runner.vy > 7, "the second item raises jump velocity");
+  assert.equal(fieldSnapshot(mobilityRound).fighters[0].mobility, "leap");
+
+  const activityRound = createField([human(0), human(1), human(2)], fixed, { fill: false });
+  const [attacker, defender, survivor] = activityRound.fighters;
+  activityRound.time = 2;
+  activityRound.loot = [];
+  Object.assign(attacker, { x: -23, z: 16, input: cleanInput({ trigger: true }) });
+  attacker.inventory[0] = { type: "tanegashima", ammo: 1 };
+  Object.assign(defender, { x: -23, z: 4, hp: 22 });
+  advanceField(activityRound);
+  assert.equal(attacker.damageByRival.get(defender.id), 22, "overkill is not rating damage");
+  assert.equal(attacker.rivalKnockouts, 1);
+  activityRound.time = 218;
+  attacker.hp = MAX_HEALTH - 10;
+  advanceField(activityRound);
+  assert.equal(activityRound.winner, survivor.id);
+  const ratingPeers = activityRound.fighters.map((fighter, i) => ({
+    id: fighter.id, name: fighter.name, ratingToken: tokenFor(40 + i)
+  }));
+  const activityRatings = hub.ratingBoard().record(ratingPeers, activityRound, now);
+  assert.equal(activityRatings.get(survivor.id).placementChange, 16);
+  assert.equal(activityRatings.get(attacker.id).placementChange, 0);
+  assert(activityRatings.get(attacker.id).change > 0, "combat improves the rating of a player who did not win");
+  assert(activityRatings.get(survivor.id).change > activityRatings.get(attacker.id).change, "placement stays the main factor");
+}
+
 const status = await fieldRequest(new Request("https://worker.example/play/field/status", {
   headers: { Origin: "https://historykids.github.io" }
 }), { SENGOKU_FIELD: {} }, (body, status = 200) => Response.json(body, { status }));

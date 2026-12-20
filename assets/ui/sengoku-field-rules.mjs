@@ -1,6 +1,6 @@
 import { STAGES, DEFAULT_STAGE, groundHeight, riverX } from "./sengoku-field-stages.mjs?v=3";
 
-export const FIELD_PROTOCOL = "sengoku-field-v7";
+export const FIELD_PROTOCOL = "sengoku-field-v8";
 export const MAX_FIGHTERS = 4;
 export const STEP = .05;
 export const ROOM_LIMIT = 16;
@@ -81,7 +81,9 @@ export function moveFighter(fighter, input, dt, stage = STAGES[DEFAULT_STAGE]) {
   const length = Math.max(1, Math.hypot(x, z));
   const wantsSprint = input.sprint && z > 0 && !crouch && !input.aim;
   const running = wantsSprint && !fighter.sprintExhausted && fighter.stamina > 0;
-  const speed = (fighter.slide ? 8 + 18 * fighter.slide : running ? 14 : crouch ? 4.5 : input.aim ? 6 : 9) * (inWater ? .68 : 1);
+  const mobility = fighter.mobilityLeft > 0 ? SUPPLIES[fighter.mobility]?.mobility : null;
+  const speed = (fighter.slide ? 8 + 18 * fighter.slide : running ? 14 : crouch ? 4.5 : input.aim ? 6 : 9) * (inWater ? .68 : 1)
+    * (!fighter.slide && !crouch && !input.aim ? mobility?.speed ?? 1 : 1);
   const dx = (Math.cos(yaw) * x + Math.sin(yaw) * z) * speed * dt / length;
   const dz = (Math.sin(yaw) * x - Math.cos(yaw) * z) * speed * dt / length;
   const clipped = (nx, nz) => stage.cover.some(box => Math.abs(nx - box.x) < box.width / 2 + .58 && Math.abs(nz - box.z) < box.depth / 2 + .58);
@@ -95,10 +97,17 @@ export function moveFighter(fighter, input, dt, stage = STAGES[DEFAULT_STAGE]) {
     fighter.stamina = Math.min(100, fighter.stamina + dt * 16);
     if (fighter.stamina >= 25) fighter.sprintExhausted = false;
   }
-  if (jump && !fighter.jumpHeld && !fighter.y && !crouch && !inWater) fighter.vy = 5.5;
+  if (jump && !fighter.jumpHeld && !fighter.y && !crouch && !inWater) fighter.vy = mobility?.jump ?? 5.5;
   fighter.jumpHeld = jump;
   fighter.vy = fighter.y || fighter.vy > 0 ? fighter.vy - dt * 14 : 0;
   fighter.y = Math.max(0, fighter.y + fighter.vy * dt);
+  if (mobility) {
+    fighter.mobilityLeft = Math.max(0, fighter.mobilityLeft - dt);
+    if (fighter.mobilityLeft < 1e-6) {
+      fighter.mobilityLeft = 0;
+      fighter.mobility = null;
+    }
+  }
 }
 
 export const SUPPLIES = {
@@ -106,7 +115,11 @@ export const SUPPLIES = {
   bandage: { name: "手当て布", pile: 2, stack: 5, heal: 22, duration: .75, detail: "短い時間で体力を22回復する。" },
   med: { name: "回復薬", pile: 1, stack: 3, heal: 42, duration: 1.2, detail: "体力を42回復する。" },
   elixir: { name: "秘伝の丸薬", pile: 1, stack: 2, heal: 80, duration: 2.25, detail: "時間をかけて体力を最大80回復する。" },
-  grenade: { name: "手りゅう弾", pile: 1, stack: 3, detail: "枠を選んで攻撃ボタンで投げる。爆発は壁などの遮蔽物で防げる。" }
+  grenade: { name: "手りゅう弾", pile: 1, stack: 3, detail: "枠を選んで攻撃ボタンで投げる。爆発は壁などの遮蔽物で防げる。" },
+  swift: { name: "早駆けの丸薬", pile: 1, stack: 2, mobility: { seconds: 5, speed: 1.35, color: "#6ee7dc" },
+    detail: "5秒間、立って移動する速さが35％上がる。構え中・滑り込み中は加速しない。" },
+  leap: { name: "跳躍の丸薬", pile: 1, stack: 2, mobility: { seconds: 8, jump: 8.2, color: "#c9a4ff" },
+    detail: "8秒間、ジャンプが約2倍の高さになる。選んで使い、いつもどおりジャンプする。" }
 };
 const gunTypes = Object.keys(WEAPONS).filter(type => !WEAPONS[type].kind);
 const bladeTypes = Object.keys(WEAPONS).filter(type => WEAPONS[type].kind);
@@ -185,6 +198,12 @@ function scatter(field) {
     const rank = i === 0 ? "armor4" : i % 2 ? "armor2" : "armor3";
     place(rank, anchors[(start + i) % landmarks], 5, 16);
   }
+  for (const [i, spawn] of spawns.entries()) {
+    place(i % 2 ? "leap" : "swift", spawn, 10, 7);
+  }
+  for (let i = 0; i < landmarks; i++) {
+    place(i % 2 ? "swift" : "leap", anchors[i], 5, 18);
+  }
   if (count > MAX_FIGHTERS) {
     for (let i = 0; i < count; i += 3) place(i === 0 ? "armor4" : "armor2", spawns[i], 12, 12);
   }
@@ -195,7 +214,7 @@ function deploy(fighter, [x, z]) {
   Object.assign(fighter, {
     x, z, y: 0, vy: 0, yaw, pitch: 0, hp: MAX_HEALTH, stamina: 100, crouch: false, aim: false,
     jumpHeld: false, slide: 0, sprintExhausted: false, slot: 0, inventory: Array(INVENTORY_SIZE).fill(null), ammoReserve: {}, armor: null,
-    firedAt: -Infinity, threwAt: -Infinity, reloadAt: 0, healAt: 0, healing: null, input: cleanInput({ yaw }),
+    mobility: null, mobilityLeft: 0, firedAt: -Infinity, threwAt: -Infinity, reloadAt: 0, healAt: 0, healing: null, input: cleanInput({ yaw }),
     alive: true, respawnAt: 0, botDecision: 0, botTarget: null, botPatrol: null, botStrafe: 0
   });
 }
@@ -205,7 +224,7 @@ export function createField(players, random = Math.random, {
 } = {}) {
   const stage = STAGES[stageId];
   const names = ["赤備え", "山の斥候", "黒母衣", "鉄砲足軽"];
-  const fighters = players.map(player => ({ ...player, kills: 0 }));
+  const fighters = players.map(player => ({ ...player, kills: 0, damageByRival: new Map(), rivalKnockouts: 0 }));
   const spawns = [...stage.spawns];
   const bots = clamp(Math.trunc(finite(botCount)), 0, Math.min(MAX_PRACTICE_BOTS, spawns.length + 1 - fighters.length));
   for (let i = 0; i < bots; i++) {
@@ -337,6 +356,7 @@ function heal(field, fighter, input) {
     fighter.healing = null;
   }
   const held = fighter.inventory[fighter.slot];
+  if (SUPPLIES[held?.type]?.mobility) return;
   if (fighter.healing || fighter.hp >= MAX_HEALTH || (!input.use && !(input.trigger && SUPPLIES[held?.type]?.heal))) return;
   let index = fighter.slot;
   if (!SUPPLIES[held?.type]?.heal) {
@@ -347,6 +367,17 @@ function heal(field, fighter, input) {
   fighter.healing = { index, type };
   fighter.healAt = field.time + SUPPLIES[type].duration;
   fighter.reloadAt = 0;
+}
+
+function useMobility(field, fighter, input) {
+  if ((!input.use && !input.trigger) || fighter.mobilityLeft > 0 || fighter.healing) return;
+  const item = fighter.inventory[fighter.slot];
+  const effect = SUPPLIES[item?.type]?.mobility;
+  if (!effect) return;
+  fighter.mobility = item.type;
+  fighter.mobilityLeft = effect.seconds;
+  if (!--item.count) fighter.inventory[fighter.slot] = null;
+  event(field, { type: "mobility", from: fighter.id, item: item.type });
 }
 
 function event(field, detail) {
@@ -436,7 +467,10 @@ function knockOut(field, fighter, source) {
   fighter.hp = 0;
   fighter.healing = null;
   const dropped = dropDefeatedGear(field, fighter);
-  if (source && source !== fighter) source.kills++;
+  if (source && source !== fighter) {
+    source.kills++;
+    if (!source.bot && !fighter.bot) source.rivalKnockouts++;
+  }
   if (field.mode === "skirmish" && !fighter.left) fighter.respawnAt = field.time + 3;
   const place = field.fighters.filter(peer => peer.alive).length + 1;
   if (field.mode === "survival") fighter.place = place;
@@ -451,7 +485,13 @@ function hurt(field, fighter, source, amount, blockable = true) {
     amount *= 1 - blade.guard;
   }
   amount *= 1 - (ARMOR[fighter.armor]?.reduction ?? 0) / 100;
+  const before = fighter.hp;
   fighter.hp = Math.max(0, fighter.hp - amount);
+  if (!source.bot && !fighter.bot && source !== fighter) {
+    const previous = source.damageByRival.get(fighter.id) ?? 0;
+    // Count actual health lost, capped at one health bar per rival.
+    source.damageByRival.set(fighter.id, Math.min(MAX_HEALTH, previous + before - fighter.hp));
+  }
   fighter.healing = null;
   event(field, { type: "hit", from: source.id, to: fighter.id, damage: Math.round(amount) });
   if (!fighter.hp) knockOut(field, fighter, source);
@@ -709,6 +749,7 @@ export function advanceField(field, dt = STEP) {
     heal(field, fighter, input);
     if (fighter.healing) continue;
     const selected = fighter.inventory[fighter.slot];
+    useMobility(field, fighter, input);
     if (selected?.type === "grenade" && input.trigger) throwGrenade(field, fighter);
     const weapon = activeWeapon(fighter);
     if (!weapon) continue;
@@ -763,6 +804,7 @@ export function advanceField(field, dt = STEP) {
 export function leaveField(field, id) {
   const fighter = field.fighters.find(peer => peer.id === id);
   if (fighter) {
+    fighter.forfeited ||= fighter.alive;
     fighter.left = true;
     knockOut(field, fighter);
   }
@@ -774,11 +816,11 @@ export function fieldSnapshot(field, includeLoot = true, after = 0) {
     time: round(field.time), ended: field.ended, winner: field.winner, stage: field.stage.id, mode: field.mode,
     ...(field.ended ? { standings: field.standings } : {}),
     fighters: field.fighters.map(({ id, name, bot, x, z, y, vy, yaw, pitch, hp, stamina, crouch, aim, jumpHeld, slide, sprintExhausted, slot, inventory,
-      ammoReserve, armor, reloadAt, healing, healAt, alive, kills, respawnAt, left }) => ({
+      ammoReserve, armor, reloadAt, healing, healAt, alive, kills, respawnAt, left, mobility, mobilityLeft }) => ({
       id, name, bot, x: round(x), z: round(z), y: round(y), vy: round(vy), yaw: round(yaw), pitch: round(pitch),
       hp: round(hp), stamina: round(stamina), crouch, aim, jumpHeld, slide: round(slide), sprintExhausted, slot,
       inventory: inventory.map(item => item && { ...item }), ammoReserve: { ...ammoReserve }, armor,
-      reloadAt, healing: healing?.type, healAt, alive, kills, respawnAt, left
+      reloadAt, healing: healing?.type, healAt, alive, kills, respawnAt, left, mobility, mobilityLeft: round(mobilityLeft)
     })),
     ...(includeLoot ? { loot: field.loot.map(item => ({ ...item })) } : {}), grenades: field.grenades,
     events: after ? field.events.filter(entry => entry.n > after) : field.events

@@ -1,13 +1,16 @@
-import { ornateModel } from "./field-finishes.mjs?v=1";
-import { samurai, copySamurai, animateSamurai } from "./field-samurai.mjs?v=2";
-import { fieldFloor } from "./ground-cover.mjs?v=1";
+import { fieldCraft } from "./field-craft.mjs?v=1";
+import { ornateModel } from "./field-finishes.mjs?v=2";
+import { samurai, copySamurai, animateSamurai } from "./field-samurai.mjs?v=3";
+import { fieldFloor, fieldTufts } from "./ground-cover.mjs?v=3";
 import { Model, finish, weathering, stoneAndWood } from "./model-kit.mjs?v=1";
-import { structure } from "./settlement.mjs?v=1";
-import { grove, crag } from "./groves.mjs?v=1";
-import { cloudMap, qualityControl } from "./scene-quality.mjs?v=2";
+import { terrainMaterial, mountainRanges, riverMaterial, timberFinish } from "./field-surfaces.mjs?v=1";
+import { structure } from "./settlement.mjs?v=2";
+import { grove, crag } from "./groves.mjs?v=2";
+import { outdoorLight } from "./outdoor-light.mjs?v=1";
+import { cloudMap, qualityControl, isMax, isUltraOrHigher, disposeMeshes } from "./scene-quality.mjs?v=3";
 import * as THREE from "../vendor/three.module.js";
 import { mergeGeometries } from "../vendor/BufferGeometryUtils.js";
-import { ARMOR, WEAPONS, fieldViewClear } from "./sengoku-field-rules.mjs?v=15";
+import { ARMOR, SUPPLIES, WEAPONS, fieldViewClear } from "./sengoku-field-rules.mjs?v=15";
 import { DEFAULT_STAGE, STAGES, alongPath, groundHeight, riverX } from "./sengoku-field-stages.mjs?v=3";
 
 const lowMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -57,8 +60,8 @@ function box(parent, material, x, y, z, w, h, d, cast = true) {
 }
 
 function landscape(world, stage) {
-  const groundMap = speckle(["#ada89b", "#746e5e", "#c7c5a4", "#676d55"], 83);
-  groundMap.repeat.set(105, 105);
+  const { preset } = world.userData;
+  const enhanced = isMax(preset);
   const segments = world.userData.ultra ? 352 : 190;
   const geometry = new THREE.PlaneGeometry(stage.size + 110, stage.size + 110, segments, segments).rotateX(-Math.PI / 2);
   const positions = geometry.getAttribute("position");
@@ -102,6 +105,17 @@ function landscape(world, stage) {
   }
   geometry.setAttribute("color", new THREE.Float32BufferAttribute(rgb, 3));
   geometry.computeVertexNormals();
+  if (enhanced) {
+    const material = terrainMaterial(stage, preset);
+    const ground = new THREE.Mesh(geometry, material);
+    ground.receiveShadow = true;
+    world.add(ground);
+    world.userData.earth = material.map;
+    mountainRanges(world, stage, material.map);
+    return;
+  }
+  const groundMap = speckle(["#ada89b", "#746e5e", "#c7c5a4", "#676d55"], 83);
+  groundMap.repeat.set(105, 105);
   const ground = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, map: groundMap, roughness: 1 }));
   if (world.userData.polish) {
     groundMap.anisotropy = 16;
@@ -218,7 +232,7 @@ function masonry() {
   return material;
 }
 
-function buildings(world, stage, ultra) {
+function buildings(world, stage, ultra, earth, preset) {
   const plaster = std(0xcbc4aa, .94, { map: speckle(["#eee8dd", "#beb4a3", "#d2cfba"], 44) });
   const timber = std(0x694c33, .83, { map: speckle(["#a48159", "#523a27", "#927156"], 556, true) });
   const painted = std(0x844736, .83, { map: timber.map });
@@ -226,25 +240,30 @@ function buildings(world, stage, ultra) {
   const tile = std(0x3c4d50, .78, { side: THREE.DoubleSide });
   const straw = std(0x706044, .98, { side: THREE.DoubleSide });
   const stone = std(0x726c64, .93, { map: speckle(["#abaaa6", "#666359", "#92968a"], 18) });
-  const foundation = ultra ? masonry() : stone;
+  const foundation = ultra && !earth ? masonry() : stone;
   const paper = std(0xe7ac6b, .74, { emissive: 0xc78643, emissiveIntensity: .68 });
   const rockShapes = [new THREE.IcosahedronGeometry(1, 1), new THREE.DodecahedronGeometry(1, 1)];
   const random = rng(93);
-  const patina=ultra ? weathering() : null;
+  const patina = ultra && !earth ? weathering() : null;
+  if (earth) {
+    for (const material of [timber, painted, trim, tile, straw, stone, plaster]) timberFinish(material, earth);
+  }
   let seed = 0;
   for (const { x, z, width: w, depth: d, height: h, kind } of stage.props) {
     const g = new THREE.Group();
     g.position.set(x, groundHeight(x, z, true, stage) - .15, z);
     world.add(g);
-    if (ultra && ["keep","gate","hut"].includes(kind)) {
-      structure(g,kind,w,d,h,seed++);
-      stoneAndWood(g.children[0],patina);
+    if (ultra && (["keep","gate","hut"].includes(kind) || (earth && ["wall","shelter"].includes(kind)))) {
+      structure(g, kind, w, d, h, seed++, preset);
+      if (earth) timberFinish(g.children[0].material, earth);
+      else stoneAndWood(g.children[0],patina);
       continue;
     }
     if (ultra && kind === "rock") {
       const cliff=crag(Math.abs(x*127+z*19)).mesh(g);
       cliff.scale.set(w,h,d);
-      stoneAndWood(cliff,patina,.33);
+      if (earth) timberFinish(cliff.material, earth);
+      else stoneAndWood(cliff,patina,.33);
       continue;
     }
     if (kind === "rock") {
@@ -314,6 +333,14 @@ function buildings(world, stage, ultra) {
   }
   for (const z of stage.bridges) {
     const x = riverX(z, stage);
+    if (earth && ultra) {
+      const bridge = new THREE.Group();
+      bridge.position.set(x, 0, z);
+      world.add(bridge);
+      structure(bridge, "bridge", 18.63, 6.05, 1.51, seed++, preset);
+      timberFinish(bridge.children[0].material, earth);
+      continue;
+    }
     for (let i = 0; i < 23; i++) box(world, timber, x + (i - 11) * .81, .27, z, .79, .36, 6.05, false);
     for (const side of [-1, 1]) {
       if (ultra) {
@@ -331,7 +358,7 @@ function buildings(world, stage, ultra) {
 
 function batchBuildings(world, stage) {
   const structures = new THREE.Group();
-  buildings(structures, stage, world.userData.ultra);
+  buildings(structures, stage, world.userData.ultra, world.userData.earth, world.userData.preset);
   structures.updateMatrixWorld(true);
   const tiles = new Map(), sources = new Set();
   const point = new THREE.Vector3();
@@ -364,19 +391,36 @@ function batchBuildings(world, stage) {
 }
 
 function stream(world, stage) {
-  const vertices = [], uv = [], triangles = [];
+  const vertices = [], uv = [], triangles = [], depths = [];
+  const { earth, preset } = world.userData;
   const steps = world.userData.ultra ? 300 : 100;
+  const across = earth ? (preset === "ultramax" ? 24 : 12) : 1;
   for (let i = 0; i <= steps; i++) {
     const z = (i / steps - .5) * (stage.size + 108);
     const x = riverX(z, stage);
-    vertices.push(x - 10, -.34, z, x + 10, -.34, z);
-    uv.push(0, i * 25/steps, 3.7, i * 25/steps);
-    if (i) triangles.push(i * 2 - 2, i * 2, i * 2 - 1, i * 2, i * 2 + 1, i * 2 - 1);
+    for (let j = 0; j <= across; j++) {
+      const px = x + (j/across - .5)*20;
+      vertices.push(px, -.34, z);
+      uv.push(3.7*j/across, i*25/steps);
+      if (earth) depths.push(-.34 - groundHeight(px, z, false, stage));
+      if (i && j < across) {
+        const k = i*(across+1) + j;
+        triangles.push(k-across-1,k,k-across, k,k+1,k-across);
+      }
+    }
   }
   const geo = new THREE.BufferGeometry().setIndex(triangles);
   geo.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
   geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
   geo.computeVertexNormals();
+  if (earth) {
+    geo.setAttribute("waterDepth", new THREE.Float32BufferAttribute(depths, 1));
+    const material = riverMaterial(earth);
+    const water = new THREE.Mesh(geo, material);
+    water.receiveShadow = true;
+    world.add(water);
+    return material.map;
+  }
   const map = speckle(["#639996", "#a7c9b7", "#497874", "#8bc0b3"], 7262, true);
   const mat = std(0x619898, .21, { map, bumpMap: map, bumpScale: .23, metalness: .29, side: THREE.DoubleSide });
   if (world.userData.polish) {
@@ -520,16 +564,21 @@ function woodland(world, stage) {
       ({x,y,z,size},i)=>({x,y,z,sx:size,sy:size*.57,sz:size*.79,turn:i,
         paint:color([0x867765,0x74716b,0x555045][i%3])}),false);
   }
-  const tufts = new THREE.BufferGeometry();
-  tufts.setAttribute("position", new THREE.Float32BufferAttribute([
-    -.22, 0, .02, -.12, 1, .13, -.01, 0, .07,
-    -.09, 0, -.04, .07, .84, -.1, .11, 0, -.16,
-    .02, 0, .04, .28, .61, .1, .17, 0, .02
-  ], 3));
-  const bladeColors = [];
-  for (let i=0; i<3; i++) bladeColors.push(.46,.50,.44, 1.42,1.34,1.06, .57,.60,.49);
-  tufts.setAttribute("color", new THREE.Float32BufferAttribute(bladeColors, 3));
-  tufts.computeVertexNormals();
+  let tufts;
+  if (world.userData.ultra && isMax(world.userData.preset)) {
+    tufts = fieldTufts(world.userData.preset);
+  } else {
+    tufts = new THREE.BufferGeometry();
+    tufts.setAttribute("position", new THREE.Float32BufferAttribute([
+      -.22, 0, .02, -.12, 1, .13, -.01, 0, .07,
+      -.09, 0, -.04, .07, .84, -.1, .11, 0, -.16,
+      .02, 0, .04, .28, .61, .1, .17, 0, .02
+    ], 3));
+    const bladeColors = [];
+    for (let i=0; i<3; i++) bladeColors.push(.46,.50,.44, 1.42,1.34,1.06, .57,.60,.49);
+    tufts.setAttribute("color", new THREE.Float32BufferAttribute(bladeColors, 3));
+    tufts.computeVertexNormals();
+  }
   const meadow = std(0xffffff, 1, { vertexColors: true, side: THREE.DoubleSide });
   if (world.userData.ultra && !lowMotion) {
     const wind = world.userData.wind = {value:0};
@@ -658,8 +707,13 @@ function clearModel(model) {
   model.traverse(child => { if(!child.userData.shared)child.geometry?.dispose(); });
 }
 
-function chestGeometry() {
-  const m=new Model();
+function chestGeometry(craft,online) {
+  const m=craft?new craft.Craft("chest"):new Model();
+  if(online){
+    // Keep the same single box as every other online client.
+    m.box(0,.19,0,.93,.36,.58,0x885c3b);
+    return m.geometry();
+  }
   for(let j=0;j<4;j++)m.box(0,.062+.081*j,0,.92,.078,.577,[0x89532c,0x8f5b37,0x965d30,0x774225][j]);
   m.box(0,.365,0,.95,.059,.59,0x633b25);
   for(const y of [.059,.312])m.box(0,y,0,.947,.025,.589,0x393338);
@@ -672,14 +726,27 @@ function chestGeometry() {
       m.box(0,.306,z*1.06,.052,.069,.026,0xc9994e);
     }
   }
+  if(craft){
+    for(const sign of [-1,1]){
+      const x=sign*.46;
+      m.box(x,.227,0,.024,.094,.257,0x242729);
+      m.rod([x*1.063,.179,-.098],[x*1.063,.179,.098],.012,0xd5ac68);
+      for(const z of [-.098,.098])m.rod([x,.24,z],[x*1.063,.179,z],.012,0xd5ac68);
+      m.box(0,.395,sign*.115,.94,.005,.006,0x393338);
+      for(const z of [-.289,.289])m.box(x,.199,z,.019,.356,.024,0x393338);
+      if(craft.fine)for(let j=0;j<9;j++)m.lathe(sign*.36,.412,(j-4)*.064,[[.01,0],[.008,.005],[0,.008]],0xd5ac68,8);
+    }
+  }
   return m.geometry();
 }
 
-function bannerMesh() {
+function bannerMesh(preset) {
+  const scale = preset === "ultramax" ? 4 : isMax(preset) ? 2 : 1;
   const canvas = document.createElement("canvas");
-  canvas.width = 160;
-  canvas.height = 265;
+  canvas.width = 160 * scale;
+  canvas.height = 265 * scale;
   const g = canvas.getContext("2d");
+  g.scale(scale, scale);
   g.fillStyle = "#382922";
   g.fillRect(0, 0, 160, 265);
   g.fillStyle = "#b69855";
@@ -697,9 +764,49 @@ function bannerMesh() {
     g.lineTo(80 + Math.cos(angle) * 29, 108 + Math.sin(angle) * 29);
     g.stroke();
   }
+  if (scale > 1) {
+    // Woven threads and embroidered borders follow the fluttering cloth.
+    g.setLineDash([2,1]);
+    g.lineWidth = 1;
+    g.strokeStyle = "#ffffc8ad";
+    g.strokeRect(10,11,140,243);
+    g.strokeRect(21,22,118,221);
+    g.fillStyle = "#d9b974";
+    for (let i=0; i<8; i++) {
+      g.beginPath();
+      g.ellipse(80,190,6,25,i*Math.PI/4,0,Math.PI*2);
+      g.fill();
+    }
+    const weave = rng(331);
+    for (let i=0; i<160*scale; i++) {
+      const shade = Math.sin(i/scale*.21) + .43*Math.cos(i/scale*.51);
+      g.fillStyle = shade>0 ? "#ffefd0" : "#160f08";
+      g.globalAlpha = .05*weave()+Math.abs(shade)*(shade>0?.075:.17);
+      g.fillRect(i/scale,0,1/scale,265);
+    }
+    g.globalAlpha = .14;
+    for(let i=0; i<265*scale; i+=2) {
+      g.fillStyle = weave()>.78 ? "#dbc298" : "#190d04";
+      g.fillRect(0,i/scale,160,1/scale);
+    }
+  }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  if (scale > 1) tex.anisotropy = 8;
   return std(0xffffff, .9, { map: tex, side: THREE.DoubleSide });
+}
+
+function bannerPoles(region, stage) {
+  const poles = new Model();
+  for (const [x,z] of stage.banners) {
+    const y = groundHeight(x,z,true,stage);
+    poles.rod([x,y-.08,z],[x,y+5.12,z],.067,0x583526,.055,12);
+    for (const at of [.07,.32,2.91,3.49,4.14,4.92,5.1]) {
+      poles.rod([x,y+at-.033,z],[x,y+at+.033,z],.071,0xc19652,.071,12);
+    }
+    poles.lathe(x,y+5.1,z,[[.074,0],[.092,.042],[.057,.115],[0,.206]],0xd5aa5a);
+  }
+  poles.mesh(region,finish({roughness:.54,metalness:.25}));
 }
 
 export function createFieldScene(canvas, tags, preset = "auto") {
@@ -724,7 +831,14 @@ export function createFieldScene(canvas, tags, preset = "auto") {
   world.add(sun, sun.target);
 
   const dome = sky(world);
+  const lightDirection = V(-53, 37, -48).normalize();
+  let restoreLight;
+  function updateLight() {
+    restoreLight?.();
+    restoreLight = isMax(preset) ? outdoorLight(world, renderer, dome, sun, lightDirection, preset, "field") : null;
+  }
   let stage, region, flow, cameraOwner;
+  updateLight();
   const eyePoint = new THREE.Vector3(), head = new THREE.Vector3(), projected = new THREE.Vector3();
   let online = false, lighterRendering = false;
   let viewWidth = 0, viewHeight = 0;
@@ -753,14 +867,15 @@ export function createFieldScene(canvas, tags, preset = "auto") {
 
   function setQuality(next) {
     if (next === preset) return;
-    const rebuild = next === "ultra" || preset === "ultra";
-    if (detailed(preset) !== detailed(next)) {
+    const rebuild = isUltraOrHigher(next) || isUltraOrHigher(preset);
+    if (isMax(next) || isMax(preset) || detailed(preset) !== detailed(next)) {
       clearActors();
       clearModel(model);
       model = modelType = undefined;
     }
     preset = next;
     quality.select(next);
+    updateLight();
     sun.shadow.map?.dispose();
     sun.shadow.map = null;
     sun.shadow.mapSize.setScalar(quality.shadowSize());
@@ -773,30 +888,23 @@ export function createFieldScene(canvas, tags, preset = "auto") {
     if (stage === next && !rebuild) return;
     if (region) {
       region.removeFromParent();
-      const resources = new Set();
-      region.traverse(object => {
-        if (object.isInstancedMesh) resources.add(object);
-        if (object.geometry) resources.add(object.geometry);
-        if (object.material) {
-          resources.add(object.material);
-          if (object.material.map) resources.add(object.material.map);
-        }
-      });
-      for (const asset of resources) asset.dispose();
+      disposeMeshes(region);
     }
     stage = next;
     region = new THREE.Group();
     // Every online client builds the same cover, terrain, grass, trees and loot.
     // Local material quality never enters a match snapshot or the simulation.
     region.userData.online = online;
-    region.userData.polish = preset === "ultra";
+    region.userData.preset = preset;
+    region.userData.polish = isUltraOrHigher(preset);
     region.userData.ultra = region.userData.polish && !online;
     world.add(region);
     landscape(region, stage);
     flow = stream(region, stage);
     batchBuildings(region, stage);
     woodland(region, stage);
-    const banner = bannerMesh(), random = rng(388);
+    const banner = bannerMesh(preset), random = rng(388);
+    if (isMax(preset)) bannerPoles(region, stage);
     if(region.userData.ultra && !lowMotion) {
       const flutter=region.userData.flutter={value:0};
       banner.onBeforeCompile=shader=>{
@@ -814,14 +922,26 @@ export function createFieldScene(canvas, tags, preset = "auto") {
     }
     for (const [x, z] of stage.banners) {
       const y = groundHeight(x, z, true, stage);
-      box(region, banner, x, y + 2.55, z, .13, 5.2, .13);
+      if (!isMax(preset)) box(region, banner, x, y + 2.55, z, .13, 5.2, .13);
       const flag = new THREE.Mesh(new THREE.PlaneGeometry(1.26, 2.12, region.userData.ultra?20:6, region.userData.ultra?8:2), banner);
       flag.position.set(x + .65, y + 3.92, z);
+      flag.castShadow = isMax(preset);
       flag.rotation.y = random() * .17 - .08;
       region.add(flag);
     }
+    if(cache.size){
+      const items=Array.from(cache.values(),record=>record.item);
+      setProp([]);
+      setProp(items);
+    }
     resetCamera();
     renderer.shadowMap.needsUpdate = true;
+  }
+  const cache = new Map(), beams = [];
+  let craft;
+  function getCraft() {
+    if(craft===undefined)craft=fieldCraft(preset);
+    return craft;
   }
   setStage(STAGES[DEFAULT_STAGE]);
 
@@ -835,7 +955,7 @@ export function createFieldScene(canvas, tags, preset = "auto") {
   tool.add(flash);
   const remote = [], patterns = new Map();
   function detailed(setting) {
-    return setting === "high" || setting === "ultra";
+    return setting === "high" || isUltraOrHigher(setting);
   }
   const templates = new Map();
   function displayModel(parent, type, hands) {
@@ -846,7 +966,7 @@ export function createFieldScene(canvas, tags, preset = "auto") {
       const holder = new THREE.Group();
       // Shared outlines in multiplayer. Only the close-up gets the full ornament count.
       template = decorate || online
-        ? ornateModel(holder, type, WEAPONS[type], hands, decorate)
+        ? ornateModel(holder, type, WEAPONS[type], hands, decorate, getCraft())
         : weaponModel(holder, type, hands);
       template.traverse(part => { part.userData.shared = true; });
       templates.set(key, template);
@@ -858,7 +978,7 @@ export function createFieldScene(canvas, tags, preset = "auto") {
   function makeActor(index) {
     if (!online && !detailed(preset)) return soldier(world,index);
     const style=index%4;
-    if(!patterns.has(style)) patterns.set(style,samurai(new THREE.Group(),style,!detailed(preset)));
+    if(!patterns.has(style)) patterns.set(style,samurai(new THREE.Group(),style,!detailed(preset),getCraft()));
     return copySamurai(world,patterns.get(style),index);
   }
   function clearActors() {
@@ -873,11 +993,22 @@ export function createFieldScene(canvas, tags, preset = "auto") {
       actor.group.removeFromParent();
     }
     for(const pattern of patterns.values()) resources.add(pattern.paint);
+    for(const template of templates.values())template.traverse(part=>{
+      if(part.geometry)resources.add(part.geometry);
+      if(part.material)resources.add(part.material);
+    });
+    templates.clear();
+    if(craft){
+      resources.delete(craft.surface);
+      craft.dispose();
+    }
+    craft=undefined;
+    chest?.dispose();
+    chest=undefined;
     for(const resource of resources) resource.dispose();
     remote.length=0;
     patterns.clear();
   }
-  const cache = new Map(), beams = [];
   const caseMaterial = std(0x755539, .88);
   const wood = finish({roughness:.73,metalness:.15});
   let chest;
@@ -937,6 +1068,7 @@ export function createFieldScene(canvas, tags, preset = "auto") {
   }
 
   function setProp(items) {
+    const detail=items.length && getCraft();
     const ids = new Set(items.map(item => item.id));
     for (const [id, record] of cache) {
       if (ids.has(id)) continue;
@@ -956,8 +1088,8 @@ export function createFieldScene(canvas, tags, preset = "auto") {
       const armor = ARMOR[item.type];
       const glow = new THREE.MeshBasicMaterial({ color: armor?.color ?? lootColor[k] });
       group.position.set(item.x, groundHeight(item.x, item.z, true, stage), item.z);
-      if(region.userData.ultra){
-        const crate=new THREE.Mesh(chest ??= chestGeometry(),wood);
+      if(region.userData.ultra || detail){
+        const crate=new THREE.Mesh(chest ??= chestGeometry(detail,online),detail?.surface ?? wood);
         crate.castShadow=crate.receiveShadow=true;
         crate.userData.shared=true;
         group.add(crate);
@@ -969,7 +1101,7 @@ export function createFieldScene(canvas, tags, preset = "auto") {
       const signal = new THREE.Mesh(new THREE.OctahedronGeometry(.18), glow);
       group.add(signal);
       world.add(group);
-      cache.set(item.id, { group, type: item.type, glow, signal });
+      cache.set(item.id, { group, item, type: item.type, glow, signal });
     }
   }
 
@@ -1050,15 +1182,16 @@ export function createFieldScene(canvas, tags, preset = "auto") {
       camera.updateProjectionMatrix();
     }
     sun.target.position.set(fighter.x, point, fighter.z);
-    sun.position.set(fighter.x - 53, point + 66, fighter.z - 48);
+    if (isMax(preset)) sun.position.copy(sun.target.position).addScaledVector(lightDirection, 98);
+    else sun.position.set(fighter.x - 53, point + 66, fighter.z - 48);
     if (modelType !== type) {
       clearModel(model);
-      model = weapon ? displayModel(tool, type, true) : null;
+      model = weapon || (SUPPLIES[type] && getCraft()) ? displayModel(tool, type, true) : null;
       modelType = type;
       const at = -.74 * (weapon?.size ?? 1);
       flash.position.z = lamp.position.z = at;
     }
-    tool.visible = Boolean(me?.alive && weapon && !spectating);
+    tool.visible = Boolean(me?.alive && model && !spectating);
     const recoil = pulse && !lowMotion ? Math.max(0, 1 - (elapsed - pulse) * 7.6) : 0;
     const cut = swing && !lowMotion ? Math.max(0, 1 - (elapsed - swing) * 3.1) : 0;
     const reload = !spectating && kind === 0 && fighter.reloadAt > (snapshot?.time ?? 0) && load

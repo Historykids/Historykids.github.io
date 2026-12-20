@@ -1,9 +1,12 @@
-import { Model, finish, repeat, seeded, sides } from "./model-kit.mjs?v=1";
-import { grove, crag } from "./groves.mjs?v=1";
+import * as T from "../vendor/three.module.js";
+import { isMax } from "./scene-quality.mjs?v=3";
+import { Model, finish, repeat, seeded, sides, weathering, stoneAndWood } from "./model-kit.mjs?v=1";
+import { grove, crag, scenicTrees } from "./groves.mjs?v=2";
 import { nearShortcut } from "./touge-racing-tracks.mjs?v=29";
 
 const steel=0xacb7bb, frame=0x303944, shadow=0x141c25, white=0xeff6ef;
 function startBridge(scene,track){
+  const detailed = isMax(scene.userData.preset);
   const m=new Model(), light=new Model(), w=track.halfWidth+2.3;
   for(const side of sides) {
     const x=side*w;
@@ -19,13 +22,44 @@ function startBridge(scene,track){
     for(let i=0;i<28;i++)m.rod([(i/14-1)*w,6.24+(i%2)*1.52,side*.54],[((i+1)/14-1)*w,7.76-(i%2)*1.52,side*.54],.053,steel);
     for(let i=0;i<5;i++)for(let j=0;j<3;j++)m.box(side*(3.65+i*.48),6.44+j*.48,0,.474,.474,1.32,(j+i)%2?shadow:white);
   }
+  if (detailed) {
+    // Catwalk, edge trim, bolted climbing ladder and starting light visors.
+    m.box(0,6.04,0,2*w+1.5,.12,1.77,frame);
+    for (const side of sides) {
+      const x = side*w;
+      for (const sign of sides) {
+        m.box(x+sign*.28,4,-.74,.05,6.3,.06,steel);
+        m.box(x+sign*.47,1.03,0,.34,.11,1.48,frame);
+        for (const z of [-.6,.6]) m.box(x+sign*.47,1.11,z,.14,.09,.14,steel);
+      }
+      for (let i=0; i<15; i++) m.box(x,1.31+i*.407,-.74,.65,.05,.065,steel);
+      for (const y of [7.98,8.43]) m.box(0,y,side*.6,2*w+1.2,.046,.046,steel);
+      for (let i=-7; i<=7; i++) m.box(i*w/7,8.08,side*.6,.043,.77,.043,steel);
+    }
+    for (let i=-2; i<=2; i++) {
+      for (const y of [6.64,7.25]) {
+        m.surface(16,1,(u,v)=>{
+          const a = (u*.92+.04)*Math.PI;
+          return [i*1.18+.3*Math.cos(a),y+.3*Math.sin(a),-.86-v*.33];
+        },frame);
+        if (scene.userData.preset === "ultramax") {
+          for(let n=-2; n<=2; n++) for(let k=-2; k<=2; k++) {
+            if(n*n+k*k>5)continue;
+            light.box(i*1.18+n*.095,y+k*.095,-.923,.046,.046,.03,y>7?0xafffd7:0x234336);
+          }
+        }
+      }
+    }
+  }
   m.box(0,6.96,0,6.84,1.48,1.36,frame);
   for(let i=-2;i<=2;i++){
     m.box(i*1.18,6.95,-.712,.98,1.28,.172,shadow);
     for(let j=0;j<2;j++)light.surface(20,3,(u,v)=>[i*1.18+.252*v*Math.cos(u*6.283),6.64+.61*j+.252*v*Math.sin(u*6.283),-.91+.065*v*v],j?0x26ff8b:0x164437);
   }
   const p=track.sample(0);
-  for (const mesh of [m.mesh(scene,finish({metalness:.43})),light.mesh(scene,finish({emissive:0x11984c}),false)]) {
+  const bridge = m.mesh(scene,finish({metalness:.43}));
+  if(detailed) stoneAndWood(bridge,weathering(1.12),1.85);
+  for (const mesh of [bridge,light.mesh(scene,finish({emissive:0x11984c}),false)]) {
     mesh.position.set(p.x,track.heightAt?.(p.x,p.z)??0,p.z);
     mesh.rotation.y=Math.atan2(p.fx,p.fz);
   }
@@ -46,7 +80,57 @@ function streetLamp(){
   return m;
 }
 
+// Bake the lamp pools into two additive batches. No per-lamp shadows or
+// per-frame lighting loops, even on the long night circuits.
+function lampLight(scene, track, lights) {
+  if (!lights.length) return;
+  const glow = new T.BufferGeometry();
+  glow.setAttribute("position",new T.Float32BufferAttribute(lights.flat(),3));
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 64;
+  const ctx = canvas.getContext("2d");
+  const gradient = ctx.createRadialGradient(32,32,0,32,32,32);
+  gradient.addColorStop(0,"rgba(255,255,255,1)");
+  gradient.addColorStop(.11,"rgba(255,242,209,.76)");
+  gradient.addColorStop(.28,"rgba(255,229,168,.26)");
+  gradient.addColorStop(1,"rgba(255,211,144,0)");
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0,0,64,64);
+  const light = {transparent:true, depthWrite:false, blending:T.AdditiveBlending};
+  const halo = new T.PointsMaterial({...light, map:new T.CanvasTexture(canvas), size:4.3, opacity:.84});
+  scene.add(new T.Points(glow,halo));
+  if (track.theme !== "night") return;
+  const pools = new Model();
+  for (const [x,,z] of lights) {
+    pools.surface(16,5,(u,v) => {
+      const a = u*Math.PI*2;
+      const px = x+Math.cos(a)*v*10, pz = z+Math.sin(a)*v*10;
+      return [px,(track.heightAt?.(px,pz)??0)+.212,pz];
+    },0xffad55,(_,v) => (1-v*v)**4);
+  }
+  pools.mesh(scene,new T.MeshBasicMaterial({
+    ...light, vertexColors:true, side:T.DoubleSide, opacity:.13, toneMapped:false
+  }),false);
+}
+
+function guardRail(rail, a, b, side, bolts) {
+  // Pressed W-profile with a folded top lip and a recessed fastener.
+  const [x,y,z,yaw] = a, [nx,ny,nz,nextYaw] = b;
+  const profile = [[.09,.46],[.16,.53],[.16,.59],[.088,.65],[.16,.72],[.16,.78],[.09,.84],[.045,.84]];
+  const point = (depth,h) => [x+Math.cos(yaw)*side*depth,y+h,z-Math.sin(yaw)*side*depth];
+  const next = (depth,h) => [nx+Math.cos(nextYaw)*side*depth,ny+h,nz-Math.sin(nextYaw)*side*depth];
+  for (let i=1; i<profile.length; i++) {
+    const p = profile[i-1], q = profile[i];
+    rail.quad(point(...p),next(...p),next(...q),point(...q),i%3 ? steel : 0x7c8b97);
+  }
+  if (bolts) {
+    rail.rod(point(.08,.65),point(.132,.65),.041,frame,.04,6);
+    rail.box(x,y+.87,z,.19,.036,.19,steel);
+  }
+}
+
 export function raceScenery(scene,track){
+  const detailed = isMax(scene.userData.preset), lights = [];
   startBridge(scene,track);
   const rnd=seeded(107), trees=[], rocks=[], poles=[], rail=new Model(), lamps=new Model();
   const urban=["meridian","night","harbor"].includes(track.theme);
@@ -82,10 +166,13 @@ export function raceScenery(scene,track){
     const p=track.sample(s);
     for(const side of sides) {
       const offset=side*(track.halfWidth-.65);
-      studs.push([p.x+offset*p.rx,ground(p.x,p.z)+.154,p.z+offset*p.rz,1,1,1,Math.atan2(p.fx,p.fz)]);
+      const x = p.x+offset*p.rx, z = p.z+offset*p.rz;
+      const y = detailed ? ground(x,z) : ground(p.x,p.z);
+      studs.push([x,y+.154,z,1,1,1,Math.atan2(p.fx,p.fz)]);
     }
   }
   repeat(scene,reflectors,studs,finish({metalness:.28}),false);
+  if (detailed) scenicTrees(scene,track,trees,clear,edge);
   grove(scene,kind,trees);
   if (urban || track.id==="amalfi") avenue(scene,track,edge,clear,rnd);
   repeat(scene,crag(19,dry),rocks);
@@ -96,8 +183,9 @@ export function raceScenery(scene,track){
       if(!clear(x,z,1.65))continue;
       poles.push([x,y,z,1,1,1,angle+(side<0?Math.PI:0)]);
       if(urban){
-        const dir=side*1.51;
+        const dir=(detailed ? -side : side)*1.51;
         const px=x+dir*Math.cos(angle), pz=z-dir*Math.sin(angle);
+        if (detailed) lights.push([px,y+6.49,pz]);
         lamps.box(px,y+6.59,pz,.42,.12,.42,0xffedb9);
       }
     }
@@ -106,10 +194,12 @@ export function raceScenery(scene,track){
       const turn=a.fx*b.fz-a.fz*b.fx;
       if(!urban && (side*turn>-.031 || s%128>108))continue;
       const offset=side*(track.halfWidth+1.68);
-      const [x,y,z]=edge(s,offset),[nx,ny,nz]=edge(s+4,offset);
+      const start=edge(s,offset), end=edge(s+4,offset);
+      const [x,y,z]=start,[nx,ny,nz]=end;
       if(!clear(x,z,.72)||!clear(nx,nz,.72)) continue;
       rail.box(x,y+.42,z,.13,1.21,.14,frame);
-      for(const h of [.54,.79]) rail.rod([x,y+h,z],[nx,ny+h,nz],.106,steel,.106,6);
+      if(detailed) guardRail(rail,start,end,side,scene.userData.preset === "ultramax");
+      else for(const h of [.54,.79]) rail.rod([x,y+h,z],[nx,ny+h,nz],.106,steel,.106,6);
       rail.box(x,y+.97,z,.17,.123,.173,side===1?0xff6434:white);
       if(Math.abs(turn)>.13 && (s-9)%16===0){
         const p=(u,v,bias=0)=>[x+a.rx*u-a.fx*bias,y+1.75+v,z+a.rz*u-a.fz*bias];
@@ -120,6 +210,7 @@ export function raceScenery(scene,track){
     }
   }
   repeat(scene,streetLamp(),poles,finish({metalness:.31}));
+  if(detailed) lampLight(scene,track,lights);
   if(rail.indices.length)rail.mesh(scene,finish({metalness:.46,roughness:.38}));
   if(lamps.indices.length)lamps.mesh(scene,finish({emissive:0xffbc68,emissiveIntensity:1.65}),false);
 }

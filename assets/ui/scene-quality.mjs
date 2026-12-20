@@ -1,14 +1,20 @@
 import * as THREE from "../vendor/three.module.js";
 
+export const isMax = preset => preset === "max" || preset === "ultramax";
+export const isUltraOrHigher = preset => preset === "ultra" || isMax(preset);
+
 // Use real frame intervals, independent of the simulation clock and its dt clamp.
 export function qualityControl(renderer, preset = "auto") {
   let width = 1, height = 1, cap = 1, level = 0;
   let previous, total = 0, frames = 0, fast = 0, shadowAt = 0;
   const pixels = navigator.hardwareConcurrency <= 4 ? 1450000 : 2600000;
   const modes = {
-    low:   { scale: .85, pixels: 950000, shadow: 768, interval: 100 },
-    high:  { scale: 1.75, pixels: 4200000, shadow: 2048, interval: 32 },
-    ultra: { scale: 2.5, pixels: 8294400, shadow: 4096, interval: 0 }
+    low:      { scale: .85, pixels: 950000, shadow: 768, interval: 100 },
+    high:     { scale: 1.75, pixels: 4200000, shadow: 2048, interval: 32 },
+    ultra:    { scale: 2.5, pixels: 8294400, shadow: 4096, interval: 0 },
+    // Keep shadow memory bounded. Concentrate the same texels near the player.
+    max:      { scale: 2.75, pixels: 9437184, shadow: 4096, interval: 0 },
+    ultramax: { scale: 3, pixels: 11059200, shadow: 4096, interval: 0 }
   };
   let mode = modes[preset];
   const limit = Math.min(renderer.capabilities?.maxTextureSize || 8192, renderer.capabilities?.maxCubemapSize || 8192);
@@ -101,4 +107,20 @@ export function cloudMap() {
   const map = new THREE.CanvasTexture(canvas);
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
   return map;
+}
+
+// A material, including its height/roughness map, can serve many instances.
+// Release the whole batch once when replacing a stage or a racing preview.
+export function disposeMeshes(root) {
+  const resources = new Set();
+  root.traverse(object => {
+    if (object.isInstancedMesh) resources.add(object);
+    if (object.geometry) resources.add(object.geometry);
+    const material = object.material;
+    if (material && !resources.has(material)) {
+      resources.add(material);
+      for (const map of Object.values(material)) if (map?.isTexture) resources.add(map);
+    }
+  });
+  for (const resource of resources) resource.dispose();
 }

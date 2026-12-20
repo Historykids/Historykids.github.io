@@ -1,4 +1,4 @@
-import { mountGraphics } from "./graphics-picker.mjs?v=1";
+import { mountGraphics } from "./graphics-picker.mjs?v=2";
 import { connectHomeChat } from "./arcade-chat.mjs?v=4";
 import { getTrack } from "./touge-racing-tracks.mjs?v=29";
 import { createRacer, ROOM_CODE } from "./touge-racing-rules.mjs?v=29";
@@ -56,7 +56,7 @@ const portal = document.querySelector(".race-portal");
 const graphics = mountGraphics(portal, "touge", () => buildPreview?.());
 portal.querySelector(".portal-hero").after(portal.querySelector(".graphics-picker"));
 try {
-  const { createScene } = await import("./touge-racing-scene.js?v=34");
+  const { createScene } = await import("./touge-racing-scene.js?v=35");
   const track = getTrack("fuji");
   const observer = new ResizeObserver(() => {
     if (!canvas.clientWidth || !canvas.clientHeight || !preview) return;

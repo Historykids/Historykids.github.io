@@ -1,6 +1,50 @@
 import * as T from "../vendor/three.module.js";
 import {Model, finish, seeded, tau} from "./model-kit.mjs?v=1";
+import {surfaceScan} from "./woodland.mjs?v=1";
 const {sin,cos,PI,floor}=Math;
+
+// Project the scans at a constant world scale for both the hilly terrain and
+// the classic course's single ground box. Keep the existing relief and colors
+// until an image loads, including in offline or blocked-image browsers.
+export function terrainFinish(mesh,track,preset) {
+  const snow=["firn","snow"].includes(track.theme);
+  const urban=["night","meridian","harbor"].includes(track.theme);
+  const gravel=["desert","volcano","puna"].includes(track.theme);
+  const name=snow?"snow_03":urban?"concrete_pavement_02":gravel?"gravel_floor_04":"leafy_grass";
+  const scale=urban?3.6:gravel?4.5:3.2;
+  const {geometry,material}=mesh, p=geometry.attributes.position;
+  const uv=new Float32Array(p.count*2);
+  for(let i=0;i<p.count;i++){
+    uv[2*i]=p.getX(i)/scale;
+    uv[2*i+1]=p.getZ(i)/scale;
+  }
+  geometry.setAttribute("uv",new T.BufferAttribute(uv,2));
+  mesh.receiveShadow=true;
+  const tint=new T.Color(track.colors[2]);
+  const mean=snow?[.34,.33,.31]:urban?[.24,.20,.16]:gravel?[.27,.18,.12]:[.31,.23,.1];
+  // Retain the course palette while moving snow lines toward a cool white.
+  if(snow)tint.lerp(new T.Color(0xe3effa),.57);
+  const rgb=tint.toArray().map((x,i)=>x/mean[i]);
+  const bump=(preset==="ultramax"?.042:.026)*(urban?.45:snow?1.5:1);
+  surfaceScan(material,name,rgb,bump,()=>mesh.parent?.userData.invalidate?.());
+}
+
+// Long-range grass stays in the existing single instanced draw. Taper each
+// blade through a curved midrib so it also holds up at first-person height.
+export function fieldTufts(preset){
+  const m=new Model(), rng=seeded(775);
+  for(let i=0;i<(preset==="ultramax"?8:5);i++){
+    const a=i*2.4, x=cos(a), z=sin(a);
+    const h=.42+.48*rng(), r=.17*rng(), bend=.09+.25*rng(), w=.015+.016*rng();
+    const k=m.positions.length/3;
+    for(const [t,side] of [[0,-1],[0,1],[.58,-1],[.58,1],[1,0]]){
+      const along=r+t*t*bend, width=w*side*(1-.58*t);
+      m.point([along*x-z*width,h*t-.052,along*z+x*width],i%2?0xfff0b0:0xeafaec,.29+t*1.28);
+    }
+    m.indices.push(k,k+1,k+2,k+2,k+1,k+3,k+2,k+3,k+4);
+  }
+  return m.geometry();
+}
 
 function tuft(colors,seed,stalks=0){
   const rng=seeded(seed), m=new Model();
@@ -81,7 +125,8 @@ function stones(snow) {
 // Retain compact placements in world cells. Only copy nearby cells into a
 // bounded set of GPU buffers, and only after the camera travels several metres.
 export function groundCover(parent,theme,lowMotion) {
-  const cells=new Map(), batches=new Map(), wind={value:0};
+  const cells=new Map(), batches=new Map(), wind=parent.userData.foliageWind ?? {value:0};
+  const fine=parent.userData.preset==="ultramax", detailed=fine || parent.userData.preset==="max";
   const dry=["desert","volcano","puna"].includes(theme);
   const snow=theme==="snow"||theme==="firn";
   const plants=[
@@ -99,6 +144,7 @@ export function groundCover(parent,theme,lowMotion) {
     if(batches.has(type))return;
     const mat=finish({roughness:.98});
     const radius=type===0?32:type===1?39:26;
+    if(detailed)mat.customProgramCacheKey=()=>"ground-cover-tones";
     mat.onBeforeCompile=shader=>{
       shader.uniforms.breeze=wind;
       shader.uniforms.rangeLimit={value:radius};
@@ -109,6 +155,12 @@ export function groundCover(parent,theme,lowMotion) {
         float wave=breeze+dot(rootXZ,vec2(.32,.51));
         transformed.x += .19*position.y*position.y*(sin(wave)+.43*sin(2.17*wave));
         transformed *= fade;
+      `);
+      if(detailed)shader.vertexShader=shader.vertexShader.replace("#include <color_vertex>",`
+        #include <color_vertex>
+        vec2 soilXZ=instanceMatrix[3].xz;
+        float warmth=sin(soilXZ.x*.37+sin(soilXZ.y*.59))*.5+cos(soilXZ.y*.8)*.35;
+        vColor.rgb *= vec3(.91+.26*warmth,.91+.096*warmth,.84-.14*warmth);
       `);
     };
     const capacity=[3100,860,420,420,370,900,1650][type];
@@ -187,9 +239,11 @@ export function fieldFloor(region,stage,ground,river,path,lowMotion){
 
 export function verge(scene,track,lowMotion,online=false){
   const cover=groundCover(scene,track.theme,lowMotion),rand=seeded(842);
+  const fine=!online && scene.userData.preset==="ultramax";
+  const dense=fine || (!online && scene.userData.preset==="max");
   const dry=["desert","volcano","snow","firn","puna"].includes(track.theme);
   const urban=["night","meridian","harbor"].includes(track.theme);
-  for(let d=0;d<track.length;d+=.65){
+  for(let d=0;d<track.length;d+=fine?.38:dense?.5:.65){
     const p=track.sample(d);
     for(const side of [-1,1])for(let j=0;j<5;j++){
       const lane=side*(track.halfWidth+1.45+rand()*(j===0?.86:3.8*j));

@@ -30,7 +30,45 @@ class LightArmor extends Model {
   }
 }
 
-function headModel(helmet,accent,style,Shape) {
+// Lacquered half-mask fitted under the visor. Build it in helmet space,
+// together with the cheek lacing so moving heads retain a single draw call.
+function menpo(m,accent,fine) {
+  const shell=(u,v)=>{
+    const a=(u-.5)*2.56;
+    const r=.108+.058*Math.sin(.39+1.08*v);
+    const y=-.001+v*.106+Math.abs(a)*.023;
+    return [r*sin(a),y,-.013-r*cos(a)];
+  };
+  m.surface(fine?36:24,9,shell,steel,(_,v)=>.5+.5*v);
+  for (const v of [.04,.31,.97]) {
+    m.surface(24,1,(u,t)=>{
+      const [x,y,z]=shell(u,v+.03*t);
+      return [x*1.018,y,z*1.018];
+    },v===.97?gold:accent);
+  }
+  // Flared nose guard, slotted mouth plate and the eyes behind the helmet.
+  m.surface(16,5,(u,v)=>{
+    const a=(u-.5)*PI;
+    return [(.035-.022*v)*sin(a),.078+.055*v,-.17-(.041-.029*v)*cos(a)+.015*v];
+  },steel);
+  for(const side of sides) {
+    const x=side*.058;
+    oval(m,x,.129,-.144,.038,.012,.008,black,10);
+    oval(m,x,.129,-.148,.026,.006,.006,0xe6ceb0,10);
+    oval(m,x,.129,-.154,.007,.007,.003,black,8);
+    m.rod([side*.019,.143,-.158],[side*.091,.16,-.13],.009,black,.004);
+    for(let j=0;j<(fine?5:3);j++) {
+      const [px,y,pz]=shell(.5+side*(.24+.05*j),.83);
+      oval(m,px*1.02,y,pz*1.02,.005,.005,.005,gold,6);
+    }
+  }
+  for(let i=-3;i<=3;i++){
+    const z=-.168+.0012*i*i;
+    m.rod([i*.013,.043,z+.005],[i*.014,.062,z-.004],.004,black,.004,5);
+  }
+}
+
+function headModel(helmet,accent,style,Shape,craft) {
   const m=new Shape();
   const face=new T.Mesh(new T.IcosahedronGeometry(.21,1),new T.MeshStandardMaterial({color:0xb88f72,roughness:.84}));
   face.position.set(0,.14,-.015);
@@ -71,11 +109,44 @@ function headModel(helmet,accent,style,Shape) {
   }
   oval(m,0,.241,-.183,.044,.044,.015,gold,16);
   oval(m,0,.241,-.197,.028,.028,.006,accent);
-  const shell=m.mesh(helmet,finish({roughness:.46,metalness:.28}));
+  if(craft){
+    menpo(m,accent,craft.fine);
+    // The visor casts a soft shade, even
+    // when a long-range shadow map cannot resolve the helmet.
+    const {position}=face.geometry.attributes, tint=[];
+    for(let i=0;i<position.count;i++){
+      const shade=1-.44*Math.max(0,Math.min(1,(position.getY(i)+.04)*9));
+      tint.push(shade,shade,shade);
+    }
+    face.geometry.setAttribute("color",new T.Float32BufferAttribute(tint,3));
+    face.material.vertexColors=true;
+    m.surface(36,2,(u,v)=>{
+      const a=2*u-1;
+      return [.18*a,.174+.024*(1-a*a)-v*.007,-.077-.145*(1-a*a)];
+    },gold);
+    for(const s of sides){
+      // Folded cheek guards, silk edges and knotted chin straps.
+      m.surface(8,6,(u,v)=>[s*(.112+.058*u+.012*v),.003+.134*v+.023*u,
+        -.129+.072*u-.018*sin(v*PI)],accent);
+      m.rod([s*.115,.006,-.129],[s*.128,.139,-.129],.005,gold);
+      m.rod([s*.115,.033,-.131],[s*.013,-.029,-.095],.011,rope);
+      if(craft.fine)for(let i=0;i<4;i++){
+        const y=.018+.029*i;
+        m.rod([s*.113,y,-.142],[s*.14,y+.011,-.135],.004,hemp);
+      }
+    }
+    oval(m,0,-.029,-.099,.021,.014,.016,rope);
+    // Raised gold petals around the central crest.
+    for(let i=0;i<8;i++){
+      const a=tau*i/8;
+      m.rod([.009*sin(a),.241+.009*cos(a),-.203],[.025*sin(a),.241+.025*cos(a),-.2],.006,gold,.002);
+    }
+  }
+  const shell=m.mesh(helmet,craft?.surface ?? finish({roughness:.46,metalness:.28}));
   shell.scale.set(1.34,1.32,1.4);
   shell.position.set(0,-.046,-.01);
 }
-function torsoModel(parent,accent,fabric,Shape) {
+function torsoModel(parent,accent,fabric,Shape,craft) {
   const m=new Shape(), rank=new Shape();
   oval(m,0,.319,0,.254,.319,.147,fabric);
   ring(m,.51,.097,.1,.149,black);
@@ -110,7 +181,17 @@ function torsoModel(parent,accent,fabric,Shape) {
       const y=.504-i*.055,x=side*(.299+i*.016);
       m.surface(8,3,(u,v)=>[x+side*(.048*sin(PI*u)-.043*v),y+.07*v,.33*(u-.5)],i%2?accent:steel);
       m.rod([x,y,-.163],[x,y,.163],.007,i===5?gold:black);
-      for(let j=0;j<5;j++)m.rod([x+side*.002,y+.016,(j-2)*.064],[x+side*.064,y+.016,(j-2)*.064],.008,gold,.004,5);
+      for(let j=0;j<5;j++){
+        const z=(j-2)*.064;
+        if(!craft)m.rod([x+side*.002,y+.016,z],[x+side*.064,y+.016,z],.008,gold,.004,5);
+        else{
+          const stud=x+side*(.048*cos(PI*z/.33)-.008);
+          m.rod([stud,y+.016,z],[stud+side*.012,y+.016,z],.009,gold,.004,7);
+          m.rod([stud+side*.002,y+.023,z],[stud-side*.019,y+.059,z+.009],.005,hemp,.005,4);
+          if(craft.fine)m.rod([stud+side*.003,y+.023,z],[stud-side*.019,y+.059,z-.009],.005,rope,.005,4);
+        }
+      }
+      if(craft)for(const z of [-.166,.166])m.rod([x,y,z],[x-side*.043,y+.07,z],.005,gold);
     }
     m.rod([side*.148,.48,-.122],[side*.062,.538,-.122],.034,accent);
     oval(m,side*.148,.453,-.146,.025,.026,.019,gold);
@@ -125,14 +206,28 @@ function torsoModel(parent,accent,fabric,Shape) {
     for(let j=0;j<3;j++)oval(m,.039*sin(j*tau/3),.36+.039*cos(j*tau/3),side*.192,.025,.026,.006,gold);
     oval(m,0,.36,side*.195,.012,.013,.005,hemp);
   }
-  m.mesh(parent,finish({roughness:.52,metalness:.24}));
+  if(craft)for(const s of sides){
+    for(const y of [.236,.46])m.surface(20,1,(u,v)=>{
+      const a=(u-.5)*1.05;
+      return [.257*sin(a),y+v*.009+.032*abs(2*u-1),s*.189*cos(a)];
+    },gold);
+    for(let j=0;j<4;j++){
+      const x=.132+j*.016;
+      m.rod([s*x,.5,-.139],[s*(x+.049),.411,-.121],.008,j%2?hemp:rope);
+    }
+    // Knotted waist sash and hanging ends, within the existing skirt.
+    m.rod([s*.058,.06,-.181],[0,.022,-.19],.016,rope);
+    m.rod([0,.022,-.19],[s*.08,-.139,-.241],.012,rope,.017);
+    for(let j=0;j<4;j++)m.rod([s*.08,-.139,-.241],[s*(.057+.013*j),-.19,-.273],.004,hemp);
+  }
+  m.mesh(parent,craft?.surface ?? finish({roughness:.52,metalness:.24}));
   const paint=finish({roughness:.37,metalness:.44});
   const equipped=rank.mesh(parent,paint);
   equipped.visible=false;
   return {paint,equipped};
 }
 
-function limb(parent,side,accent,fabric,Shape) {
+function limb(parent,side,accent,fabric,Shape,craft) {
   const hip=joint(parent,side*.128,0,0), knee=joint(hip,0,-.4,0);
   const ankle=joint(knee,0,-.405,0);
   const thigh=new Shape(), calf=new Shape(), shoe=new Shape();
@@ -146,10 +241,22 @@ function limb(parent,side,accent,fabric,Shape) {
     calf.rod([.084*sin(a),-.064,-.084*cos(a)],[.056*sin(a),-.351,-.056*cos(a)],.017,steel,.011);
   }
   for(const y of [-.12,-.27,-.325])ring(calf,y,.101+.095*y,.101+.095*y,.019,hemp);
+  if(craft)for(let i=-2;i<=2;i++){
+    const a=i*.37;
+    calf.rod([.087*sin(a),-.048,-.034-.097*cos(a)],[.082*sin(a),.042,-.032-.101*cos(a)],.009,steel);
+  }
   calf.mesh(knee);
   oval(shoe,0,-.028,-.052,.084,.066,.158,black);
   oval(shoe,0,-.077,-.061,.09,.022,.163,0x885e35);
   for(const s of sides)shoe.rod([s*.088,-.055,-.026],[0,.018,-.136],.012,hemp);
+  if(craft){
+    for(let i=0;i<4;i++){
+      const z=-.114+i*.031;
+      shoe.rod([-.082,-.047,z],[.018,.042,z-.029],.008,hemp);
+      shoe.rod([.082,-.047,z],[0,.042,z-.029],.008,hemp);
+    }
+    ring(shoe,-.079,.089,.16,.014,hemp,0,-.061);
+  }
   shoe.mesh(ankle);
   const arm=joint(parent,side*.24,.458,0);
   const sleeve=new Shape();
@@ -162,18 +269,23 @@ function limb(parent,side,accent,fabric,Shape) {
     sleeve.rod(at(i*.15),at(i*.15+.048),.089-i*.004,i===5?gold:black);
   }
   oval(sleeve,...hand,.061,.071,.076,0x473531);
+  if(craft){
+    for(let i=0;i<4;i++)oval(sleeve,hand[0]-side*.041,hand[1]-.01,hand[2]+.031*i-.043,.03,.044,.018,0x473531,6);
+    for(let i=-1;i<=1;i++)sleeve.rod([elbow[0]+.034*i,elbow[1]+.071,elbow[2]],
+      [hand[0]+.027*i,hand[1]+.054,hand[2]+.031],.013,steel,.008);
+  }
   sleeve.mesh(arm);
   return {hip,knee,ankle,arm,side};
 }
 
-export function samurai(world,index,light=false) {
-  const Shape=light?LightArmor:Model;
+export function samurai(world,index,light=false,craft) {
+  const Shape=light?LightArmor:craft?.Craft ?? Model;
   const group=joint(world,0,0,0), pelvis=joint(group,0,.9,0), trunk=joint(pelvis,0,0,0);
   const helmet=joint(trunk,0,.568,0);
   const [accent,fabric]=styles[index%styles.length];
-  const {paint,equipped}=torsoModel(trunk,accent,fabric,Shape);
-  headModel(helmet,accent,index,Shape);
-  const limbs=sides.map(s=>limb(pelvis,s,accent,fabric,Shape));
+  const {paint,equipped}=torsoModel(trunk,accent,fabric,Shape,craft);
+  headModel(helmet,accent,index,Shape,craft);
+  const limbs=sides.map(s=>limb(pelvis,s,accent,fabric,Shape,craft));
   const hands=joint(pelvis,.195,.322,-.278);
   return {group,trunk,pelvis,helmet,hands,limbs,equipped,paint,armor:null,type:null,weapon:null,
     pace:0,phase:index*.73,stance:0,headHeight:2.01};

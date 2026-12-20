@@ -1,5 +1,5 @@
 // Geometric scenery used by both the WebGL and Canvas renderers.
-export function worldScenery(track, enhanced = false) {
+export function worldScenery(track, enhanced = false, detailedTrees = false) {
   const shapes = [];
   const scale = track.layoutScale ?? 1;
   const mesh = (color, vertices, faces) => shapes.push({
@@ -130,7 +130,7 @@ export function worldScenery(track, enhanced = false) {
         const x=-168+9*i,z=-99-(i*17)%21;
         tower(x,z,19,15,0,9+(i*13)%17,.66,i%2?"#534c49":"#645a54",7);
       }
-      for(let i=0;i<27;i++){
+      if(!detailedTrees)for(let i=0;i<27;i++){
         const x=-145+11*i,z=coast(i)-6;
         beam([x,0,z],[x+1,6,z+.4],.48,"#796854");
         for(let j=0;j<7;j++){
@@ -173,7 +173,7 @@ export function worldScenery(track, enhanced = false) {
     case "fuji":
       tower(204, 115, 145, 118, 0, 58, .39, "#647d9a", 10);
       tower(204, 115, 57, 46, 58, 37, 0, "#eff9fc", 10);
-      for (let i = 0; i < 12; i++) {
+      if(!detailedTrees)for (let i = 0; i < 12; i++) {
         const x = -60 + i * 14, z = 104 + (i % 3) * 4;
         box(x,z,.6,.6,0,4.2,"#6c413f");
         tower(x,z,5.5,5.5,3,4,.44, i % 2 ? "#ecb0cf" : "#d78fa9", 7);
@@ -237,7 +237,7 @@ export function worldScenery(track, enhanced = false) {
       box(192,123,2.9,2.4,44,12,"#f4e5d7");
       box(192,123,15,2,52,2.1,"#f4e5d7");
       tower(221,152,33,27,0,40,.42,"#557d63",8);
-      for(let i=0;i<10;i++) {
+      if(!detailedTrees)for(let i=0;i<10;i++) {
         const x=151+i*9,z=108+(i%2)*7;
         box(x,z,1,1,0,6,"#866147");
         tower(x,z,8,6,5.5,3,.38,"#497b59",7);

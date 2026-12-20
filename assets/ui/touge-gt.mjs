@@ -1,10 +1,11 @@
 import * as T from "../vendor/three.module.js";
 import { Model, finish, sides, tau } from "./model-kit.mjs?v=1";
+import { coachwork } from "./touge-coachwork.mjs?v=1";
 
 const white=0xffffff, rubber=0x16181d, carbon=0x222730, alloy=0xc3c9cc;
 const {sin,cos,abs,sqrt,max,pow} = Math;
 
-function wheelGeometry() {
+function wheelGeometry(detail=false) {
   const wheel = new Model();
   function ring(profile,tint) {
     wheel.surface(48,profile.length-1,(u,v)=>{
@@ -35,6 +36,19 @@ function wheelGeometry() {
     },alloy);
     if(i%2===0) wheel.rod([.174,.041*cos(a),.041*sin(a)],[.192,.041*cos(a),.041*sin(a)],.009,alloy,.004);
   }
+  if (detail) {
+    // Diamond-cut lips, inset sidewall ribs and the centre cap spin with the rim.
+    for (const r of [.278,.326]) ring([[.161,r-.003],[.163,r],[.161,r+.003]],0x34373c);
+    ring([[.166,.248],[.17,.253],[.165,.261]],0xf3f5ff);
+    ring([[.181,0],[.181,.024],[.184,.029],[.181,.032]],0x33383e);
+    for (let i=0;i<10;i++) {
+      const a=tau*i/10;
+      wheel.surface(1,5,(u,v)=>{
+        const r=.066+v*.18, angle=a+.16*v+(u-.5)*.009/r;
+        return [.176-.024*sin(v*Math.PI),r*cos(angle),r*sin(angle)];
+      },0x3b444c);
+    }
+  }
   return wheel.geometry();
 }
 
@@ -54,7 +68,10 @@ function arch(z) {
   const dz=abs(abs(z)-1.31);
   return dz<.447 ? .393+sqrt(.447**2-dz**2) : .205;
 }
-export function grandTourer(group,paint) {
+export function grandTourer(group,paint,preset,scene) {
+  if (preset==="max" || preset==="ultramax") {
+    return coachwork(group,paint,preset,scene,wheelGeometry);
+  }
   const shell=new Model(), windows=new Model(), trim=new Model(), lamps=new Model();
   paint.side=T.DoubleSide;
   paint.vertexColors=true;

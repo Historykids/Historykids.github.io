@@ -1,13 +1,123 @@
+import { isMax } from "./scene-quality.mjs?v=3";
 import * as T from "../vendor/three.module.js";
-import { Model, finish, repeat, seeded, sides, tau } from "./model-kit.mjs?v=1";
+import { Model, finish, repeat, seeded, sides, tau, weathering } from "./model-kit.mjs?v=1";
+
+// Tile the aggregate in road coordinates. Rubber polishes the wheel paths,
+// while dust, slush or grit collects on the porous outer shoulder.
+export function roadFinishes(track, scene) {
+  const size = scene.userData.preset === "ultramax" ? 1024 : 512;
+  const random = seeded(5211);
+  const wet = track.theme === "night";
+  const ice = track.theme === "snow" || track.theme === "firn";
+  const sand = ["desert", "volcano", "meridian"].includes(track.theme);
+  const asphalt = new Uint8Array(size * size * 4);
+  const relief = new Uint8Array(asphalt.length);
+  const patch = new Float32Array(size * size);
+
+  // Periodic, multi-scale variations in binder coverage. All the noise is
+  // baked on scene construction, independent of frame rate and race state.
+  for (let n = 4; n <= size / 2; n *= 2) {
+    const grid = Float32Array.from({ length: n*n }, () => random() - .5);
+    for (let y = 0; y < size; y++) {
+      const v = y*n/size, row = Math.floor(v), t = v-row;
+      const a = row*n, b = (row+1)%n*n;
+      for (let x = 0; x < size; x++) {
+        const u = x*n/size, left = Math.floor(u), right = (left+1)%n, s = u-left;
+        patch[y*size+x] += (1-t)*(grid[a+left]*(1-s) + grid[a+right]*s)
+                         + t*(grid[b+left]*(1-s) + grid[b+right]*s);
+      }
+    }
+  }
+  const byte = x => Math.min(255, Math.max(0, x));
+  const tint = ice ? [147,161,170] : sand ? [98,68,32] : [46,35,20];
+  const gloss = wet ? 100 : ice ? 138 : track.id === "meridian" ? 149 : 192;
+  const value = track.id === "meridian" ? 96 : ice ? 85 : 72;
+  const streaks = Float32Array.from({ length:size }, () => random()-.5);
+  for (let y = 0; y < size; y++) {
+    const wave = Math.sin(y*tau/size)*.13 + Math.sin(y*3*tau/size)*.046;
+    for (let x = 0; x < size; x++) {
+      const i = y*size+x, k = 4*i;
+      const lane = (2*x/size-1)*track.halfWidth;
+      const drift = Math.abs(lane+wave) - track.halfWidth*.46;
+      const worn = Math.max(0, 1-Math.abs(Math.abs(drift)-.98)/.66);
+      const stain = patch[i];
+      const dust = Math.max(0, 1-(track.halfWidth-Math.abs(lane))/(ice ? 2.9 : 1.65) + stain*.19);
+      const grit = random()-.5;
+      const stone = grit>.43 ? 32 : grit<-.38 ? -21 : 0;
+      const tar = Math.abs(lane+.05*stain) < .03 ? 19 : 0;
+      const shade = value + stain*14 + grit*45 + stone - tar - worn*(19+streaks[x]*14);
+      asphalt[k]   = byte(shade + dust*tint[0]);
+      asphalt[k+1] = byte(shade + dust*tint[1] + 2);
+      asphalt[k+2] = byte(shade + dust*tint[2] + 5);
+      asphalt[k+3] = 255;
+      // Red is height and green is perceptual roughness in MeshStandardMaterial.
+      relief[k] = byte(131 + grit*113 + stone - tar + stain*16);
+      relief[k+1] = byte(gloss - worn*43 + dust*26 + stain*27 + grit*45);
+      relief[k+3] = 255;
+    }
+  }
+  function tile(pixels) {
+    const map = new T.DataTexture(pixels, size, size);
+    map.generateMipmaps = true;
+    map.minFilter = T.LinearMipmapLinearFilter;
+    map.magFilter = T.LinearFilter;
+    map.anisotropy = size === 1024 ? 16 : 8;
+    map.wrapS = map.wrapT = T.RepeatWrapping;
+    map.needsUpdate = true;
+    return map;
+  }
+  const map = tile(asphalt), bumpMap = tile(relief);
+  map.colorSpace = T.SRGBColorSpace;
+  const road = new T.MeshStandardMaterial({
+    map, bumpMap, bumpScale: .012, roughnessMap: bumpMap, roughness: 1
+  });
+  // Blend in the scanned surface once decoded. The generated material also
+  // works before it arrives and when local image loading is unavailable.
+  if (typeof Image !== "undefined") {
+    const scan = new Image();
+    scan.crossOrigin = "anonymous";
+    scan.onload = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = size;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.drawImage(scan, 0, 0, size, size);
+      const pixels = ctx.getImageData(0, 0, size, size).data;
+      for (let i = 0; i < pixels.length; i+=4) {
+        const tone = pixels[i+1] - 101;
+        for (let j=0; j<3; j++) asphalt[i+j] = byte(asphalt[i+j]+(pixels[i+j]-101)*.87);
+        relief[i] = byte(relief[i]+tone*1.8);
+        relief[i+1] = byte(relief[i+1]+tone*.83);
+      }
+      map.needsUpdate = bumpMap.needsUpdate = true;
+      scene.userData.invalidate?.();
+    };
+    road.addEventListener("dispose", () => { scan.onload = null; });
+    scan.src = new URL("../textures/aerial_asphalt_01.webp", import.meta.url).href;
+  }
+  const concrete = weathering(1.88);
+  concrete.repeat.setScalar(2.8);
+  const paint = (color, roughness = .53) => new T.MeshStandardMaterial({
+    color, roughness, map: concrete, bumpMap: concrete, bumpScale: .015
+  });
+  return {
+    road, paint,
+    shoulder: paint(ice ? 0xb1bfca : sand ? 0x988061 : 0x675f57, .94),
+    red: paint(track.signature ? track.colors[5] : 0xb23328),
+    kerb: paint(0xf2e7d6), white: paint(0xf9f8e9, .41), lanes: paint(0xe2bc66)
+  };
+}
 
 export function roadDetails(scene,track) {
+  const sculpted = isMax(scene.userData.preset);
   const random=seeded(574), rails=[], drains=[], flags=[];
   const curb=new Model(), post=new Model(), grate=new Model(), scraps=new Model();
   const edge=track.halfWidth;
   const pAt=(s,offset,h)=>{
     const p=track.sample(s);
-    return [p.x+p.rx*offset,(track.heightAt?.(p.x,p.z)??0)+h,p.z+p.rz*offset,Math.atan2(p.fx,p.fz)];
+    const x = p.x+p.rx*offset, z = p.z+p.rz*offset;
+    const height = sculpted ? track.heightAt?.(x,z) : track.heightAt?.(p.x,p.z);
+    return [x,(height??0)+h,z,Math.atan2(p.fx,p.fz)];
   };
   // Corrugated drain covers sit just outside the kerbs.
   grate.box(0,0,0,.45,.02,1.28,0x141d20);
@@ -28,6 +138,14 @@ export function roadDetails(scene,track) {
       if(d%48===11)drains.push([gx,gy,gz,1,1,1,yaw]);
       else rails.push([gx,gy,gz,1,1,1,yaw]);
       if(d%36===11)flags.push([x,y,z,1,1,1,yaw]);
+    }
+    if (sculpted) {
+      const count = Math.round(track.length/3.6);
+      for (let i=0; i<count; i++) {
+        const s = i*track.length/count;
+        const at = (u, v) => pAt(s+.036*u, sign*(edge+.65*v), .159).slice(0,3);
+        curb.quad(at(0,0),at(1,0),at(1,1),at(0,1),0x665d53);
+      }
     }
     // A beveled kerb edge closes the gap between the paint and the shoulder.
     const steps=Math.ceil(track.length/1.1);

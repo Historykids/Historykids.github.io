@@ -1,4 +1,5 @@
 import { Model, repeat, seeded, tau } from "./model-kit.mjs?v=1";
+import { woodlandBatches } from "./woodland.mjs?v=1";
 const {sin,cos,abs,pow,PI} = Math;
 
 // Normalized, deterministic tree models. Model axes are never tied to the camera.
@@ -81,7 +82,6 @@ function blossom(){
 
 export function grove(parent,kind,points) {
   if(!points.length)return;
-  const tree=kind==="bamboo"?bamboo():kind==="sakura"?blossom():kind==="palm"?palm():pine(kind==="snow");
   // Local batches keep groves behind the camera out of the render list.
   const cells=new Map();
   for (const p of points) {
@@ -89,12 +89,41 @@ export function grove(parent,kind,points) {
     if(!cells.has(key)) cells.set(key,[]);
     cells.get(key).push(p);
   }
+  const preset=parent.userData.preset;
+  if(preset==="max" || preset==="ultramax")return woodlandBatches(parent,kind,cells);
+  const tree=kind==="bamboo"?bamboo():kind==="sakura"?blossom():kind==="palm"?palm():pine(kind==="snow");
   let first;
   for(const batch of cells.values()){
     if(!first) first=repeat(parent,tree,batch);
     else {
       const copy=repeat(parent,{geometry:()=>first.geometry},batch,first.material);
       copy.receiveShadow=true;
+    }
+  }
+}
+
+// Reuse the same local batches for avenues, windbreaks and outlying trees.
+// The course's clearance check excludes all road ribbons, shortcuts and lots.
+export function scenicTrees(scene,track,trees,clear,edge) {
+  const fine=scene.userData.preset==="ultramax", rng=seeded(1227);
+  const grove=["sakura","forest","firn","highland","snow","castle"].includes(track.theme);
+  const coast=["puna","coast","harbor"].includes(track.theme);
+  if(!grove && !coast)return;
+  const add=(x,y,z,h)=>{
+    if(!clear(x,z,Math.max(5,h*.43)))return;
+    if(trees.some(p=>(p[0]-x)**2+(p[2]-z)**2<20))return;
+    const width=h*(.79+rng()*.33);
+    trees.push([x,y-.12,z,width,h,width,tau*rng()]);
+  };
+  for(let d=17;d<track.length;d+=grove?11:24){
+    const side=sin(d*.012)>0?1:-1;
+    const [x,y,z]=edge(d,side*(track.halfWidth+7+.89*rng()));
+    add(x,y,z,6.8+rng()*3.1);
+    if(!grove || rng()>.44)continue;
+    const base=track.halfWidth+34+rng()*35;
+    for(let k=0;k<(fine?5:3);k++){
+      const [px,py,pz]=edge(d+25*rng(),-side*(base+24*rng()));
+      add(px,py,pz,8+8*rng());
     }
   }
 }

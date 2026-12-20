@@ -1,3 +1,4 @@
+import { isMax } from "./scene-quality.mjs?v=3";
 import * as T from "../vendor/three.module.js";
 import {Model, finish, repeat, sides, seeded, tau, weathering, stoneAndWood} from "./model-kit.mjs?v=1";
 
@@ -222,7 +223,7 @@ function beacon(m,l){
 
 // Facades point towards the nearest stretch of road. Each repeated building
 // shares its geometry and finishes with the other copies in the district.
-function district(m,l,style,variant,detailed){
+function district(m,l,style,variant,detailed,windows,ornate){
   const chalet=["lodge","station","fjord"].includes(style);
   const hot=["coast","rio","island"].includes(style);
   const wall=chalet?[0x834332,0x824f34,0x506257][variant]:
@@ -236,7 +237,7 @@ function district(m,l,style,variant,detailed){
     for(let j=-2;j<=2;j++){
       const x=j*1.9,door=!floor&&!j;
       m.box(x,y-(door?.42:0),3.58,1.32,door?2.89:1.84,.17,door?oak:ivory);
-      const pane=(floor+j+variant)%3===0?l:m;
+      const pane=(floor+j+variant)%3===0?l:windows;
       pane.box(x,y,3.69,1.13,1.57,.09,pane===l?sun:glass);
       if(!detailed)continue;
       m.box(x,y,3.76,.078,1.62,.087,oak);
@@ -245,8 +246,16 @@ function district(m,l,style,variant,detailed){
       m.box(x,y-.94,3.68,1.55,.15,.43,stone);
       if(style==="paris")arch(m,x,y+.85,3.68,.59,ivory);
     }
-    for(const s of sides)for(let i=-1;i<=1;i++)m.box(5.04*s,y,i*2.1,.106,1.63,1.14,glass);
-    m.box(0,y, -3.56,8.84,1.27,.12,glass);
+    for(const s of sides)for(let i=-1;i<=1;i++){
+      windows.box(5.04*s,y,i*2.1,.106,1.63,1.14,glass);
+      if (windows!==m) {
+        m.box(5.1*s,y-.87,i*2.1,.33,.144,1.45,stone);
+        m.box(5.11*s,y+.32,i*2.1,.069,.087,1.21,ivory);
+        if (ornate) m.box(5.11*s,y,i*2.1,.064,1.68,.087,ivory);
+      }
+    }
+    windows.box(0,y,-3.56,8.84,1.27,.12,glass);
+    if (windows!==m) for(let i=-4; i<=4; i++)m.box(i*1.1,y,-3.65,.094,1.42,.095,ivory);
     if(style==="shrine"){
       for(let i=-3;i<=3;i++)m.box(i*1.65,y,3.89,.15,3.15,.16,oak);
       for(const sign of sides)m.box(sign*4.15,y,3.87,.19,3.15,.21,oak);
@@ -264,6 +273,16 @@ function district(m,l,style,variant,detailed){
   }
   gable(m,0,h,0,5.68,4.48,chalet?3.64:1.84,hot?0xa74c31:chalet?0xe1e9f4:slate);
   m.box(3.4,h+1,1,1.02,4.68,.92,red);
+  if (windows!==m) {
+    m.box(3.4,h+3.31,1,1.24,.23,1.17,stone);
+    m.box(0,h+(chalet?3.67:1.87),0,11.57,.17,.28,slate);
+    for(const sign of sides) {
+      m.rod([sign*4.84,0,3.87],[sign*4.84,h,3.87],.083,slate);
+      if (ornate) for(let k=-10;k<=10;k++) {
+        m.rod([k*.54,h+.04,sign*4.48],[k*.54,h+(chalet?3.68:1.88),0],.062,hot?0x84352a:slate,.059,4);
+      }
+    }
+  }
   if(chalet)for(let j=0;j<18;j++)m.box(0,j*.34+.55,3.513,9.96,.037,.038,oak);
   if(hot || style==="paris")for(let j=0;j<16;j++){
     const x=-4.8+j*.6;
@@ -311,9 +330,9 @@ function depot(m,l,style,i){
     for(const s of sides)m.box(s*6.61,2.07,7.95,.23,4.14,.23,ivory);
   }
 }
-function marina(m,l,i){
+function marina(m,l,i,windows){
   const h=16+i*6;
-  m.lathe(0,0,0,[[6,-2],[6,h],[5.46,h+1.25],[0,h+1.25]],glass,22);
+  windows.lathe(0,0,0,[[6,-2],[6,h],[5.46,h+1.25],[0,h+1.25]],glass,22);
   for(let j=0;j<h/2;j++)(j%3?m:l).lathe(0,j*2,0,[[6.27,0],[6.27,.23]],j%3?ivory:0x8ae3ff,22);
   for(let j=0;j<12;j++){
     const a=tau*j/12;
@@ -332,7 +351,8 @@ export function courseArchitecture(scene,track,detailed) {
   const spec=designs[track.id];
   if(!spec)return ()=>false;
   const [landmark,radius,style]=spec, lots=[],road=[],rand=seeded(track.id.charCodeAt(1)*117);
-  const texture=detailed?weathering(.68):null;
+  const enhanced=isMax(scene.userData.preset);
+  const texture=detailed?weathering(enhanced ? 1.19 : .68):null;
   const occupied=(x,z,r)=>lots.some(a=>(a.x-x)**2+(a.z-z)**2<(r+a.r+2)**2);
   for(let s=0;s<track.length;s+=3)road.push(track.sample(s));
   function site(s,side,r,space){
@@ -348,12 +368,18 @@ export function courseArchitecture(scene,track,detailed) {
   function build(fn,variant,places,label){
     if(!places.length)return;
     const m=new Model(),l=new Model();
-    fn(m,l,variant);
+    const windows = enhanced ? new Model() : m;
+    fn(m,l,variant,windows);
     const transforms=places.map(([x,y,z,yaw])=>[x,y,z,1,1,1,yaw]);
     const solid=repeat(scene,m,transforms,finish({roughness:.76}));
     solid.name=label;
     const parts=[solid];
     if(texture)stoneAndWood(solid,texture,3.8);
+    if (enhanced && windows.indices.length) {
+      const panes=repeat(scene,windows,transforms,finish({roughness:.15,metalness:.55,envMapIntensity:1.6}),false);
+      panes.name=label;
+      parts.push(panes);
+    }
     if(l.indices.length){
       const lights=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,toneMapped:false});
       const glow=repeat(scene,l,transforms,lights,false);
@@ -374,7 +400,7 @@ export function courseArchitecture(scene,track,detailed) {
   }
   rows.forEach((places,i)=>{
     const type=style==="shrine"&&i===0?torii:style==="marina"?marina:style==="ruins"?m=>colonnade(m,detailed):
-      ["garage","port"].includes(style)?(m,l)=>depot(m,l,style,i):(m,l)=>district(m,l,style,i,detailed);
+      ["garage","port"].includes(style)?(m,l)=>depot(m,l,style,i):(m,l,variant,windows)=>district(m,l,style,variant,detailed,windows,scene.userData.preset==="ultramax");
     build(type,i,places,track.id+"-street");
   });
   // Free driving has no wall collisions here. Hide the single lot between
